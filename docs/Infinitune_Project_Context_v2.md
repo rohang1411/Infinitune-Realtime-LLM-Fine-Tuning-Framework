@@ -330,7 +330,7 @@ Read this narrowly: one run per cell, one small model (distilgpt2, 50k vocabular
 
 ### 8.1 Test totals
 
-Final full run on the committed branch (Python 3.13, CPU, 2026-12-03, `pytest tests -rs`): **609 passed, 2 skipped, 0 failed** in 353 s (MEASURED); fabrication lint clean. The 2 skips are the gated Llama-3.1-8B catalog check (`GatedRepoError`, so UNVERIFIED) and an optional comparison against the `river` package (not installed). Earlier in the work, two failures (an old test pinned `kafka-python==2.0.2`; two lint findings) were fixed and re-run. **CI (`.github/workflows/ci.yml`) was written but has never run.**
+Final full run on the committed branch (Python 3.13, CPU, 2026-12-03, `pytest tests -rs`, after the executor, resume, preference-objective and probe work): **621 passed, 2 skipped, 0 failed** in 314 s (MEASURED); fabrication lint clean. The 2 skips are the gated Llama-3.1-8B catalog check (`GatedRepoError`, so UNVERIFIED) and an optional comparison against the `river` package (not installed). Earlier in the work, two failures (an old test pinned `kafka-python==2.0.2`; two lint findings) were fixed and re-run. **CI (`.github/workflows/ci.yml`) was written but has never run.**
 
 ---
 
