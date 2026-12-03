@@ -42,9 +42,7 @@ FIXES = {
     "promotion_enabled": "enable the promotion gate",
     "json_schema_given": "provide a JSON Schema for the outputs",
 }
-IMPLEMENTATION_NOTE = {
-    "bertscore": "needs an embedding model (not bundled, not downloaded by default); every other registry metric except the pairwise judge call itself is implemented",
-}
+IMPLEMENTATION_NOTE: dict = {}          # every registry metric has an implementation; bertscore additionally needs configure_bertscore(...) at run time
 
 
 @dataclass

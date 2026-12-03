@@ -12,11 +12,11 @@ def run(mid, rows, **kw):
     return compute_metric(mid, rows, **kw)
 
 
-def test_everything_in_the_registry_is_implemented_except_bertscore():
+def test_everything_in_the_registry_is_implemented():
     import yaml
     from infinitune.catalog import load_catalog
     ids = {m["id"] for m in load_catalog("eval_registry")["metrics"]}
-    assert ids - IMPLEMENTED == {"bertscore"}
+    assert ids - IMPLEMENTED == set()
 
 
 def test_bleu_identical_is_100_and_matches_the_hand_value():
@@ -167,3 +167,58 @@ def test_judge_aggregates_count_position_flips_as_ties():
     assert r.value == 0.5
     assert run("judge_pairwise_winrate", [{"verdict_ab": "X", "verdict_ba": "A"}]).status == "error"
     assert run("judge_rubric_score", [{"rubric_score": 3}, {"rubric_score": 5}]).value == 4.0
+
+
+# ------------------------------------------------------------------ BERTScore (greedy cosine matching over a supplied encoder)
+
+_TOY_VOCAB: dict = {}                                   # shared across calls so a word has the same vector in reference and prediction
+
+
+def _toy_encoder(texts):
+    """Deterministic one-hot token vectors: identical tokens are identical vectors, different tokens are orthogonal."""
+    import numpy as np
+    vocab = _TOY_VOCAB
+    out = []
+    for s in texts:
+        toks = str(s).lower().split()
+        vs = []
+        for t in toks:
+            vocab.setdefault(t, len(vocab))
+            v = np.zeros(64)
+            v[vocab[t] % 64] = 1.0
+            vs.append(v)
+        out.append(np.array(vs).reshape(len(toks), 64))
+    return out
+
+
+def test_bertscore_is_not_run_without_an_encoder_and_exact_with_a_toy_one():
+    from infinitune.eval._metrics_extra import configure_bertscore
+    rows = [{"label": "the cat sat", "prediction": "the cat sat"}, {"label": "the cat sat", "prediction": "a dog ran"}]
+    configure_bertscore(None)
+    assert run("bertscore", rows).status == "not_run"
+    configure_bertscore(_toy_encoder)
+    try:
+        r = run("bertscore", rows)
+        assert r.status == "ok" and r.value == pytest.approx(0.5)             # identical row F1 = 1, disjoint row F1 = 0
+        half = run("bertscore", [{"label": "the cat sat", "prediction": "the cat ran"}])
+        assert half.value == pytest.approx(2 / 3)                              # P = R = 2/3
+        assert run("bertscore", [{"label": "", "prediction": "x"}]).value == 0.0       # empty reference never divides by zero
+    finally:
+        configure_bertscore(None)
+
+
+def test_bertscore_with_a_real_small_encoder_prefers_the_closer_paraphrase():
+    from infinitune.eval._metrics_extra import configure_bertscore, hf_token_encoder
+    try:
+        enc = hf_token_encoder("sentence-transformers/all-MiniLM-L6-v2")
+    except Exception as exc:                                   # noqa: BLE001  (offline / not cached)
+        pytest.skip(f"MiniLM encoder unavailable: {exc}")
+    configure_bertscore(enc)
+    try:
+        ref = "The film was wonderful and moving."
+        close = run("bertscore", [{"label": ref, "prediction": "The movie was wonderful and moving."}]).value
+        far = run("bertscore", [{"label": ref, "prediction": "Quarterly tax filings are due in April."}]).value
+        assert run("bertscore", [{"label": ref, "prediction": ref}]).value == pytest.approx(1.0, abs=1e-4)
+        assert close > far
+    finally:
+        configure_bertscore(None)

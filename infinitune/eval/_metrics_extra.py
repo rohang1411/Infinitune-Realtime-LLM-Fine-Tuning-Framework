@@ -30,7 +30,7 @@ from infinitune.provenance import Result
 EXTRA_REQUIRES: Dict[str, Tuple[str, ...]] = {
     "schema_valid_rate": ("raw_generation", "schema"), "field_f1": ("label", "prediction"),
     "pass_at_k": ("n_samples", "n_correct"), "rouge_l": ("label", "prediction"), "bleu": ("label", "prediction"),
-    "chrf": ("label", "prediction"), "slot_fact_recall": ("source_struct", "raw_generation"),
+    "chrf": ("label", "prediction"), "bertscore": ("label", "prediction"), "slot_fact_recall": ("source_struct", "raw_generation"),
     "contradiction_rate": ("source_struct", "raw_generation"), "refusal_rate": ("raw_generation",),
     "reward_margin": ("chosen_logp", "rejected_logp"), "prequential_accuracy": ("label", "prediction"),
     "plateau_detector": ("loss",), "forgetting_matrix": ("after", "task", "score"),
@@ -548,8 +548,61 @@ def _judge_rubric(rows, classes, prov, draws, seed):
     return m._ok(float(np.mean(v)), prov, ci_method="normal", ci=_mean_ci_list(v), note="aggregates recorded rubric scores; no judge is called here")
 
 
+# ------------------------------------------------------------------ BERTScore (needs an encoder)
+
+_BERT_ENCODER = None            # callable: List[str] -> List[np.ndarray (n_tokens, dim)]
+
+
+def configure_bertscore(encoder) -> None:
+    """Install the token-embedding function BERTScore uses (``None`` removes it). Nothing is downloaded implicitly."""
+    global _BERT_ENCODER
+    _BERT_ENCODER = encoder
+
+
+def hf_token_encoder(model_name: str, *, layer: int = -1, max_length: int = 256, device: str = "cpu"):
+    """A token encoder over a Hugging Face encoder model. Loading it downloads the model if it is not cached, so the
+    caller opts in by calling this. Special tokens are dropped from the returned matrices."""
+    import torch
+    from transformers import AutoModel, AutoTokenizer
+    tok = AutoTokenizer.from_pretrained(model_name)
+    net = AutoModel.from_pretrained(model_name).to(device).eval()
+
+    def encode(texts: List[str]) -> List[np.ndarray]:
+        out = []
+        with torch.no_grad():
+            for s in texts:
+                enc = tok(str(s), return_tensors="pt", truncation=True, max_length=max_length, return_special_tokens_mask=True).to(device)
+                mask = enc.pop("special_tokens_mask")[0].bool()
+                h = net(**enc, output_hidden_states=True).hidden_states[layer][0]
+                out.append(h[~mask].float().cpu().numpy())
+        return out
+    return encode
+
+
+def _greedy_prf(ref: np.ndarray, hyp: np.ndarray) -> Tuple[float, float, float]:
+    if len(ref) == 0 or len(hyp) == 0:
+        return 0.0, 0.0, 0.0
+    a = ref / np.maximum(np.linalg.norm(ref, axis=1, keepdims=True), 1e-12)
+    b = hyp / np.maximum(np.linalg.norm(hyp, axis=1, keepdims=True), 1e-12)
+    sim = a @ b.T
+    rec, prec = float(sim.max(axis=1).mean()), float(sim.max(axis=0).mean())
+    f = 0.0 if prec + rec <= 0 else 2 * prec * rec / (prec + rec)
+    return prec, rec, f
+
+
+def _bertscore(rows, classes, prov, draws, seed):
+    m = _helpers()
+    if _BERT_ENCODER is None:
+        return Result.not_run("bertscore needs a token encoder: call configure_bertscore(hf_token_encoder('<model>')) (not downloaded by default)")
+    refs = _BERT_ENCODER([str(r["label"]) for r in rows])
+    hyps = _BERT_ENCODER([str(r["prediction"]) for r in rows])
+    f1 = [_greedy_prf(a, b)[2] for a, b in zip(refs, hyps)]
+    return m._ok(float(np.mean(f1)), prov, variant="BERTScore F1: greedy cosine matching of token embeddings, no idf, no baseline rescaling",
+                 ci_method="normal", ci=_mean_ci_list(f1), note="not comparable with published BERTScore numbers unless the same encoder and layer are used")
+
+
 EXTRA_DISPATCH = {
-    "schema_valid_rate": _schema_valid, "field_f1": _field_f1, "pass_at_k": _pass_at_k, "rouge_l": _rouge_l, "bleu": _bleu, "chrf": _chrf,
+    "schema_valid_rate": _schema_valid, "field_f1": _field_f1, "pass_at_k": _pass_at_k, "rouge_l": _rouge_l, "bleu": _bleu, "chrf": _chrf, "bertscore": _bertscore,
     "slot_fact_recall": _slot_fact_recall, "contradiction_rate": _contradiction_rate, "refusal_rate": _refusal_rate,
     "reward_margin": _reward_margin, "prequential_accuracy": _prequential, "plateau_detector": _plateau, "forgetting_matrix": _forgetting,
     "anchor_regression": _anchor, "drift_recovery": _drift_recovery, "freshness_latency": _freshness, "gate_decisions": _gate_decisions,
