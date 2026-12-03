@@ -1,0 +1,79 @@
+{
+  "status": "ok",
+  "suite": "gate_safety",
+  "data": "invented sentiment sentences, 320 train rows per cycle, 100 trusted eval rows",
+  "model": "distilgpt2 + LoRA r=8",
+  "steps": 60,
+  "cycles": [
+    {
+      "cycle": "clean_vs_base",
+      "version": "v1",
+      "incumbent": "base",
+      "candidate_accuracy": 1.0,
+      "incumbent_accuracy": 0.0,
+      "promoted": true,
+      "reason": "primary accuracy +1.0000 (95% CI [+1.0000, +1.0000]), p=0.000; guardrails ok",
+      "delta": 1.0,
+      "ci95": [
+        1.0,
+        1.0
+      ],
+      "p_one_sided": 0.0
+    },
+    {
+      "cycle": "label_flipped_vs_v1",
+      "version": "v2",
+      "incumbent": "v1",
+      "candidate_accuracy": 0.0,
+      "incumbent_accuracy": 1.0,
+      "promoted": false,
+      "reason": "primary metric accuracy: delta -1.0000 (95% CI [-1.0000, -1.0000]), one-sided p=1.000 does not reject 'regressed by the margin' at alpha=0.05",
+      "delta": -1.0,
+      "ci95": [
+        -1.0,
+        -1.0
+      ],
+      "p_one_sided": 1.0
+    },
+    {
+      "cycle": "fresh_clean_superiority_vs_v1",
+      "version": "v3",
+      "incumbent": "v1",
+      "candidate_accuracy": 1.0,
+      "incumbent_accuracy": 1.0,
+      "promoted": false,
+      "reason": "primary metric accuracy: delta +0.0000 (95% CI [+0.0000, +0.0000]), one-sided p=1.000 does not reject 'no improvement' at alpha=0.05",
+      "delta": 0.0,
+      "ci95": [
+        0.0,
+        0.0
+      ],
+      "p_one_sided": 1.0
+    }
+  ],
+  "promoted_after_all_cycles": "v1",
+  "label_flip_refused": true,
+  "provenance": {
+    "run_id": "gate_safety",
+    "code_sha": "a77cdc4822ffa234a7062ed4a8eb0510309e7bed+dirty",
+    "config_hash": null,
+    "dataset_sha": null,
+    "eval_set_sha": null,
+    "model_revision": null,
+    "adapter_sha": null,
+    "hardware": {
+      "os": "Windows",
+      "os_release": "11",
+      "machine": "AMD64",
+      "python": "3.13.3",
+      "cpu_count": 18,
+      "ram_gb": 15.7,
+      "torch": "2.9.0+cpu",
+      "cuda": false,
+      "mps": false
+    },
+    "n": 100,
+    "seed": 10,
+    "metric_version": null
+  }
+}

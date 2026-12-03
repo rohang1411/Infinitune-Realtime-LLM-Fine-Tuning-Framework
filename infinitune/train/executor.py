@@ -86,6 +86,24 @@ def load_records(cfg: Dict[str, Any]):
     return records, det, lm, {"read": dlq_read.report(), "normalize": dlq_norm.report()}
 
 
+def canonical_of(records) -> str:
+    """Canonical data kind of already-normalized records (the same rule load_records applies through the detector)."""
+    r0 = records[0]
+    return ("preference" if "chosen" in r0 else "unpaired_preference" if ("label" in r0 and "prompt" in r0) else "classification" if "label" in r0
+            else "conversational" if "messages" in r0 else "prompt_completion" if "prompt" in r0 else "language_modeling")
+
+
+def make_run_splits(cfg: Dict[str, Any], records, canonical: str):
+    """The split a run trains on. One definition so that scoring a finished run reproduces exactly the dev rows the run saw."""
+    from infinitune.data.sources import content_hash
+    from infinitune.data.splits import make_splits
+    hashes = [content_hash(r) for r in records]
+    labels = [r.get("label") for r in records] if canonical == "classification" else None
+    sp = make_splits(hashes, seed=cfg["splits"]["seed"], labels=labels, dev_frac=cfg["splits"]["dev_frac"], test_frac=cfg["splits"]["test_frac"],
+                     min_eval=min(cfg["splits"]["min_eval"], max(1, len(records) // 10)), max_eval=cfg["splits"]["max_eval"])
+    return hashes, sp
+
+
 def _lr_lambda(step: int, total: int, warmup: int, min_ratio: float, kind: str) -> float:
     if warmup and step < warmup:
         return (step + 1) / warmup
@@ -169,18 +187,13 @@ def _train(store, run_id, cfg, d: Path, tokenizer, model, records, max_dev_gen, 
         records, det, lm, report = load_records(cfg)
         canonical = det.canonical
     else:
-        r0 = records[0]
-        canonical = ("preference" if "chosen" in r0 else "unpaired_preference" if ("label" in r0 and "prompt" in r0) else "classification" if "label" in r0
-                     else "conversational" if "messages" in r0 else "prompt_completion" if "prompt" in r0 else "language_modeling")
+        canonical = canonical_of(records)
     obj = get_objective(obj_cfg["type"], response_only=obj_cfg["response_only_logits"])
     if canonical not in obj.canonical:
         raise RunFailed(f"objective {obj_cfg['type']!r} needs {'/'.join(obj.canonical)} data but the data is {canonical!r}")
     store.emit(run_id, "data", {"canonical": canonical, "rows": len(records), "dlq": report})
 
-    hashes = [content_hash(r) for r in records]
-    labels = [r.get("label") for r in records] if canonical == "classification" else None
-    sp = make_splits(hashes, seed=cfg["splits"]["seed"], labels=labels, dev_frac=cfg["splits"]["dev_frac"], test_frac=cfg["splits"]["test_frac"],
-                     min_eval=min(cfg["splits"]["min_eval"], max(1, len(records) // 10)), max_eval=cfg["splits"]["max_eval"])
+    hashes, sp = make_run_splits(cfg, records, canonical)
     train_idx, dev_idx = sp.indices("train"), sp.indices("dev")
     if not train_idx:
         raise RunFailed(f"no training rows after splitting: {len(set(hashes))} distinct rows out of {len(records)} (identical rows always share a split); add more varied data")
@@ -344,7 +357,7 @@ def _train(store, run_id, cfg, d: Path, tokenizer, model, records, max_dev_gen, 
         "dev_other_rate": dev_acc["other_rate"] if dev_acc else None,
         "step_seconds_median": order_s[len(order_s) // 2] if order_s else None, "train_seconds": train_seconds,
         "tokens_per_second": tokens_seen / max(train_seconds, 1e-9), "peak_rss_gb": None if math.isnan(peak_rss) else round(peak_rss, 3),
-        "device": device, "precision": precision, "wall_seconds": time.time() - t_start,
+        "device": device, "precision": precision, "wall_seconds": time.time() - t_start, "template_hash": engine.template_hash,
         "provenance": Provenance.capture(run_id=run_id, config_hash=store.get(run_id)["config_hash"], seed=cfg["splits"]["seed"],
                                         model_revision=mdl.get("revision"), dataset_sha=sp.frozen_sha, n=len(records)).to_dict(),
     }
@@ -353,39 +366,50 @@ def _train(store, run_id, cfg, d: Path, tokenizer, model, records, max_dev_gen, 
     return summary
 
 
-def _dev_accuracy(net, tok, engine, recs, cfg, device, lm) -> Dict[str, Any]:
-    """Greedy generation on dev rows; a prediction that is not one of the label words counts as an error (and as 'other')."""
+def dev_predictions(net, tok, engine, recs, cfg, device) -> List[Optional[str]]:
+    """Greedy generation per row; the label word the output starts with, or None when it is not one of the label words."""
     import torch
     from infinitune.data.templates import _render_jinja
     pt = cfg["preprocessing"]["prompt_template"]
     words = sorted({r["label"] for r in recs})
     longest = max(len(tok.encode(" " + w, add_special_tokens=False)) for w in words) + 1
+    was_training = net.training
     net.eval()
-    correct = other = 0
+    out_preds: List[Optional[str]] = []
     for r in recs:
         prompt = _render_jinja(pt, input=r["input"], label="", target="")
         ids = torch.tensor([engine.generation_prompt_ids(prompt)], device=device)
         with torch.no_grad():
             out = net.generate(input_ids=ids, attention_mask=torch.ones_like(ids), max_new_tokens=longest, do_sample=False, pad_token_id=tok.pad_token_id)
         text = tok.decode(out[0, ids.shape[1]:], skip_special_tokens=True).strip().lower()
-        pred = next((w for w in words if text.startswith(str(w).lower())), None)
-        correct += int(pred == r["label"])
-        other += int(pred is None)
-    net.train()
+        out_preds.append(next((w for w in words if text.startswith(str(w).lower())), None))
+    if was_training:
+        net.train()
+    return out_preds
+
+
+def _dev_accuracy(net, tok, engine, recs, cfg, device, lm) -> Dict[str, Any]:
+    """Accuracy on dev rows; a prediction that is not one of the label words counts as an error (and as 'other')."""
+    preds = dev_predictions(net, tok, engine, recs, cfg, device)
     n = len(recs)
-    return {"accuracy": correct / n, "other_rate": other / n, "n": n}
+    return {"accuracy": sum(p == r["label"] for p, r in zip(preds, recs)) / n, "other_rate": sum(p is None for p in preds) / n, "n": n}
 
 
 _ACTIVE: Dict[str, threading.Thread] = {}
 _LOCK = threading.Lock()
 
 
-def start_in_thread(store: RunStore, run_id: str) -> bool:
-    """Run in a background thread. One run at a time per process (a second request returns False)."""
+def start_exclusive(name: str, fn) -> bool:
+    """Run ``fn()`` in a daemon thread unless something heavy (a run, a probe, a cycle) is already running in this process."""
     with _LOCK:
         if any(t.is_alive() for t in _ACTIVE.values()):
             return False
-        t = threading.Thread(target=lambda: execute_run(store, run_id), name=f"run-{run_id}", daemon=True)
-        _ACTIVE[run_id] = t
+        t = threading.Thread(target=fn, name=name, daemon=True)
+        _ACTIVE[name] = t
         t.start()
         return True
+
+
+def start_in_thread(store: RunStore, run_id: str) -> bool:
+    """Run in a background thread. One run at a time per process (a second request returns False)."""
+    return start_exclusive(f"run-{run_id}", lambda: execute_run(store, run_id))

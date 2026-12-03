@@ -303,6 +303,104 @@ def create_app(root: str | Path, *, token: Optional[str] = None, allowed_hosts: 
                 sub.close()
         return StreamingResponse(gen(), media_type="text/event-stream", headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
 
+    # ------------------------------------------------------------------ api: background jobs (probe, cycle) and the model registry
+    jobs: Dict[str, Dict[str, Any]] = {}
+    registry_path = root / "registry.json"
+
+    def _start_job(kind: str, fn) -> Dict[str, Any]:
+        from infinitune.train.executor import start_exclusive
+        jid = secrets.token_hex(6)
+        job = {"job_id": jid, "kind": kind, "state": "running", "started": time.time(), "result": None}
+
+        def work():
+            try:
+                job["result"] = fn()
+                job["state"] = "done"
+            except BaseException as exc:                                    # noqa: BLE001 - the job reports the failure; the service stays up
+                job["state"], job["result"] = "failed", {"status": "error", "reason": f"{type(exc).__name__}: {str(exc)[:400]}"}
+            job["finished"] = time.time()
+        if not start_exclusive(f"{kind}-{jid}", work):
+            return {"error": {"code": "busy", "message": "another run, probe or cycle is executing in this process; wait for it to finish"}}
+        jobs[jid] = job
+        return job
+
+    @app.post("/api/probe")
+    def probe_start(body: Dict[str, Any] = Body(...)):
+        """Run a few real steps in a child process and compare peak memory with the estimate. Returns a job to poll at /api/jobs/{id}."""
+        from infinitune.fit.probe import default_log, probe as run_probe
+        resolve(raw=body["config"])                                         # reject an invalid config before spawning anything
+        job = _start_job("probe", lambda: run_probe(body["config"], steps=int(body.get("steps", 3)), max_rows=int(body.get("max_rows", 200)),
+                                                    log=default_log(), allow_network=allow_network))
+        return _err(409, "busy", job["error"]["message"]) if "error" in job else job
+
+    @app.post("/api/cycles")
+    def cycle_start(body: Dict[str, Any] = Body(...)):
+        """Train a candidate, score it and the incumbent on the same trusted rows, and apply the promotion gate. Poll /api/jobs/{id}."""
+        from infinitune.eval.gate import GateConfig, ModelRegistry
+        from infinitune.train.cycle import run_cycle
+        from infinitune.train.executor import load_records
+        res = resolve(raw=body["config"], overrides=body.get("overrides") or [])
+        g = body.get("gate") or {}
+        known = set(GateConfig.__dataclass_fields__)
+        bad = sorted(set(g) - known)
+        if bad:
+            raise ValueError(f"unknown gate field(s): {', '.join(bad)}")
+        gate = GateConfig(**{"primary": "auto", **g})
+        eval_path = body.get("eval_path")
+
+        def work():
+            records, _, lm, _ = load_records(res.data)
+            eval_records = None
+            if eval_path:
+                ecfg = {**res.data, "dataset": {**res.data["dataset"], "name": eval_path}}
+                eval_records = load_records(ecfg)[0]
+            reg = ModelRegistry.load(registry_path)
+            out = run_cycle(store, reg, res.data, records=records, gate=gate, eval_records=eval_records, max_eval_rows=int(body.get("max_eval_rows", 200)),
+                            version=body.get("version"), registry_path=registry_path)
+            return out.to_dict()
+        job = _start_job("cycle", work)
+        return _err(409, "busy", job["error"]["message"]) if "error" in job else job
+
+    @app.get("/api/jobs/{job_id}")
+    def job_get(job_id: str):
+        job = jobs.get(SAFE_NAME.sub("", job_id))
+        if not job:
+            return _err(404, "job_not_found", "no such job (jobs are kept in memory until the service restarts)")
+        return job
+
+    @app.get("/api/registry")
+    def registry_get():
+        from infinitune.eval.gate import ModelRegistry
+        return ModelRegistry.load(registry_path).to_dict()
+
+    @app.post("/api/registry/promote")
+    def registry_promote(body: Dict[str, Any] = Body(...)):
+        """Manual promotion (overrides the gate; recorded as manual with the stated reason)."""
+        from infinitune.eval.gate import ModelRegistry
+        reason = str(body.get("reason") or "").strip()
+        if not reason:
+            raise ValueError("a manual promotion needs a reason; it is written to the audit trail")
+        reg = ModelRegistry.load(registry_path)
+        try:
+            reg.promote(str(body["version"]), None, manual=True, actor="ui:" + reason[:200])
+        except KeyError:
+            return _err(404, "version_not_found", "no such version")
+        except PermissionError as exc:
+            return _err(409, "incompatible", str(exc))
+        reg.save(registry_path)
+        return {"promoted": reg.promoted}
+
+    @app.post("/api/registry/rollback")
+    def registry_rollback(body: Dict[str, Any] = Body(default={})):
+        from infinitune.eval.gate import ModelRegistry
+        reg = ModelRegistry.load(registry_path)
+        try:
+            prev = reg.rollback(str(body.get("reason") or "")[:200])
+        except RuntimeError as exc:
+            return _err(409, "nothing_to_roll_back", str(exc))
+        reg.save(registry_path)
+        return {"promoted": prev}
+
     @app.on_event("shutdown")
     def _close():
         store.close()

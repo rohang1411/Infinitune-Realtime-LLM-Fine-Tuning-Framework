@@ -156,7 +156,7 @@ def train_memory(a: Arch, *, base: str = "bf16", r: int = 16, targets: Any = "al
     acts = (a.L * sb * a.h * act_bytes + per_layer_full) if grad_ckpt else a.L * per_layer_full
     lt = (logit_tokens if logit_tokens is not None else seq) * mb
     logits = lt * a.vocab * (act_bytes + 4 + 4)
-    overhead = (0.6 if device == "cuda" else 0.3) * GB
+    overhead = (0.6 if device == "cuda" else 0.45) * GB          # CPU: measured 0.39 GB resident after importing torch + transformers + peft
     total = (w + lora_state + acts + logits) * 1.10 + overhead
     out = dict(weights=w, lora_params=float(n_lora), lora_state=lora_state, activations=acts, logits=logits, overhead=overhead, total=total)
     if calibration and calibration.n:

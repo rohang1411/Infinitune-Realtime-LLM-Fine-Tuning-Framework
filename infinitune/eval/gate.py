@@ -9,9 +9,12 @@ Every decision is explainable: it lists each check, the numbers, and why it pass
 
 from __future__ import annotations
 
+import json
 import math
+import os
 import time
 from dataclasses import asdict, dataclass, field
+from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence
 
 import numpy as np
@@ -121,11 +124,44 @@ class ModelRegistry:
         self.history: List[Dict[str, Any]] = []
         self.promoted: Optional[str] = None
 
-    def register(self, version: str, *, adapter_sha: str, template_hash: str, base_model: str, metrics: Optional[Dict[str, Any]] = None) -> None:
+    def register(self, version: str, *, adapter_sha: str, template_hash: str, base_model: str, metrics: Optional[Dict[str, Any]] = None,
+                 adapter_path: Optional[str] = None, run_id: Optional[str] = None) -> None:
         if version in self.versions:
             raise ValueError(f"version {version} already registered")
         self.versions[version] = {"adapter_sha": adapter_sha, "template_hash": template_hash, "base_model": base_model,
-                                  "metrics": metrics or {}, "registered": time.time()}
+                                  "metrics": metrics or {}, "registered": time.time(), "adapter_path": adapter_path, "run_id": run_id}
+
+    def next_version(self) -> str:
+        n = 1
+        while f"v{n}" in self.versions:
+            n += 1
+        return f"v{n}"
+
+    # ---- persistence: a registry that forgets its promoted pointer on restart would silently serve the wrong model
+    def to_dict(self) -> Dict[str, Any]:
+        return {"format": 1, "versions": self.versions, "history": self.history, "promoted": self.promoted}
+
+    @classmethod
+    def from_dict(cls, d: Dict[str, Any]) -> "ModelRegistry":
+        if d.get("format") != 1:
+            raise ValueError(f"unsupported registry format {d.get('format')!r}")
+        r = cls()
+        r.versions, r.history, r.promoted = dict(d["versions"]), list(d["history"]), d.get("promoted")
+        if r.promoted is not None and r.promoted not in r.versions:
+            raise ValueError(f"registry points at {r.promoted!r}, which is not a registered version (file damaged?)")
+        return r
+
+    def save(self, path: "os.PathLike[str] | str") -> None:
+        p = Path(path)
+        p.parent.mkdir(parents=True, exist_ok=True)
+        tmp = p.with_suffix(p.suffix + ".tmp")
+        tmp.write_text(json.dumps(self.to_dict(), indent=2, default=str), encoding="utf-8")
+        os.replace(tmp, p)                                   # atomic: readers see the old or the new file, never half of one
+
+    @classmethod
+    def load(cls, path: "os.PathLike[str] | str") -> "ModelRegistry":
+        p = Path(path)
+        return cls.from_dict(json.loads(p.read_text(encoding="utf-8"))) if p.is_file() else cls()
 
     def promote(self, version: str, decision: Optional[GateDecision], *, manual: bool = False, actor: str = "gate") -> None:
         if version not in self.versions:
