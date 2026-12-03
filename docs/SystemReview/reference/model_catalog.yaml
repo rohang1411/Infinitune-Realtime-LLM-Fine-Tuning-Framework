@@ -1,0 +1,24 @@
+# InfiniTune model catalog (reference data, 2026-12-03)
+# Purpose: presets and offline "what fits" planning. At run time the estimator reads the
+# model's own config.json (a few KB, no weights download) and ignores this file.
+# Architecture values are from the models' published config.json as I recall them; they were
+# NOT re-fetched today (huggingface.co is blocked from this container). WP-3.2 adds a CI test
+# that loads each entry's config via huggingface_hub and fails on any mismatch.
+schema_version: 1
+fields: [params, layers, hidden, heads, kv_heads, intermediate, vocab, tied_embeddings, mlp, chat_template, license_gate]
+models:
+  distilgpt2:                {params: 82e6,  layers: 6,  hidden: 768,  heads: 12, kv_heads: 12, intermediate: 3072,  vocab: 50257,  tied_embeddings: true,  mlp: gelu,   chat_template: false, license_gate: false, role: "test/smoke only"}
+  gpt2-medium:               {params: 355e6, layers: 24, hidden: 1024, heads: 16, kv_heads: 16, intermediate: 4096,  vocab: 50257,  tied_embeddings: true,  mlp: gelu,   chat_template: false, license_gate: false, role: "legacy E2E runs"}
+  HuggingFaceTB/SmolLM2-360M-Instruct: {params: 362e6, layers: 32, hidden: 960, heads: 15, kv_heads: 5, intermediate: 2560, vocab: 49152, tied_embeddings: true, mlp: swiglu, chat_template: true, license_gate: false, role: "CPU laptop default instruct"}
+  Qwen/Qwen2.5-0.5B-Instruct: {params: 494e6, layers: 24, hidden: 896,  heads: 14, kv_heads: 2,  intermediate: 4864,  vocab: 151936, tied_embeddings: true,  mlp: swiglu, chat_template: true, license_gate: false, role: "CPU/Mac default"}
+  Qwen/Qwen2.5-1.5B-Instruct: {params: 1.54e9, layers: 28, hidden: 1536, heads: 12, kv_heads: 2, intermediate: 8960,  vocab: 151936, tied_embeddings: true,  mlp: swiglu, chat_template: true, license_gate: false, role: "Mac / T4"}
+  Qwen/Qwen2.5-3B-Instruct:   {params: 3.09e9, layers: 36, hidden: 2048, heads: 16, kv_heads: 2, intermediate: 11008, vocab: 151936, tied_embeddings: true,  mlp: swiglu, chat_template: true, license_gate: false, role: "Mac 24GB (MLX 4-bit) / T4 QLoRA"}
+  Qwen/Qwen2.5-7B-Instruct:   {params: 7.62e9, layers: 28, hidden: 3584, heads: 28, kv_heads: 4, intermediate: 18944, vocab: 152064, tied_embeddings: false, mlp: swiglu, chat_template: true, license_gate: false, role: "24GB+ GPU"}
+  meta-llama/Llama-3.2-1B-Instruct: {params: 1.24e9, layers: 16, hidden: 2048, heads: 32, kv_heads: 8, intermediate: 8192, vocab: 128256, tied_embeddings: true, mlp: swiglu, chat_template: true, license_gate: true, role: "gated: needs HF token + license acceptance"}
+  meta-llama/Llama-3.2-3B-Instruct: {params: 3.21e9, layers: 28, hidden: 3072, heads: 24, kv_heads: 8, intermediate: 8192, vocab: 128256, tied_embeddings: true, mlp: swiglu, chat_template: true, license_gate: true}
+  meta-llama/Llama-3.1-8B-Instruct: {params: 8.03e9, layers: 32, hidden: 4096, heads: 32, kv_heads: 8, intermediate: 14336, vocab: 128256, tied_embeddings: false, mlp: swiglu, chat_template: true, license_gate: true}
+notes:
+  - "Newer families (Qwen3, Qwen3.5 0.8B-27B, Gemma 3, Llama 4, Phi-4-mini) are supported generically through config.json; add presets only after a smoke run passes."
+  - "Unsloth reports Qwen3.5 4-bit QLoRA is not recommended (larger quantization error) and MoE QLoRA is not recommended (bitsandbytes limits): https://unsloth.ai/docs/models/qwen3.5/fine-tune. The advisor must carry per-family exceptions like this as data, not code."
+  - "Gemma chat templates reject a system role; the template layer must merge system text into the first user turn for such models."
+  - "Large vocab (Qwen 151,936; Llama 128,256) makes the logits tensor the largest activation for small models; see memory_model.md."

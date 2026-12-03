@@ -1,0 +1,119 @@
+# Eval metric registry (reference, 2026-12-03). Becomes infinitune/evals/registry.yaml (WP-2.0).
+# The EvalPlanner derives a TaskProfile from config + data inspection, then sorts every metric into:
+#   recommended (on in Auto mode) | optional (valid, off by default) | not_applicable (hidden, with reason)
+#   | unavailable (valid but a requirement is missing, e.g. no logprobs on this backend; shows the fix).
+# Custom mode lets the user toggle recommended/optional; not_applicable needs an explicit "force" and is
+# labeled "forced, not meaningful for this task" in every report.
+# Sources: lm-evaluation-harness output types/metrics (docs/task_guide.md); SQuAD EM/F1 (Rajpurkar 2016);
+# pass@k unbiased estimator (Chen et al. 2021, arXiv 2107.03374); ECE (Guo et al. 2017, arXiv 1706.04599);
+# LLM-judge biases: position, verbosity, self-enhancement (Zheng et al. 2023, arXiv 2306.05685);
+# MCC preferred to accuracy/F1 for imbalanced binary (Chicco & Jurman 2020); bits-per-byte for
+# tokenizer-independent LM comparison (lm-eval-harness). Paired bootstrap (Koehn 2004), McNemar.
+schema_version: 1
+
+task_profile_signals:           # how each signal is derived (data inspector + config + backend probe)
+  output_kind: "closed_label | multi_label | ordinal_score | short_span | numeric_answer | structured_json | code | free_text | preference_pair | none(LM)"
+  n_classes: "from label map / distinct values"
+  imbalance: "majority share; > 0.6 counts as imbalanced"
+  has_reference: "target text exists for eval rows"
+  has_source_struct: "a structured source exists to check facts against (e.g. E2E meaning representations)"
+  multi_turn: "conversational rows with > 1 assistant turn"
+  logprobs_available: "backend can score label sequences (torch-peft, vLLM: yes; some servers: no)"
+  judge_configured: "a judge model/endpoint is set in config"
+  tests_available: "unit tests per item (code tasks)"
+  continual: "streaming mode or task sequence configured"
+  tokenizer_differs_from_baseline: "comparing models with different tokenizers"
+  eval_n: "eval rows available; drives CI width warnings"
+
+metrics:
+  # ---- universal ----
+  - {id: heldout_loss,        kind: forward,   output_kinds: [all],          default: recommended, cost: low,  ci: bootstrap, note: "response-token loss only"}
+  - {id: bits_per_byte,       kind: forward,   output_kinds: [none, free_text], default: optional, cost: low, recommend_if: tokenizer_differs_from_baseline, note: "use instead of perplexity across tokenizers"}
+  - {id: perplexity,          kind: forward,   output_kinds: [none, free_text], default: optional, cost: low, not_applicable_if: tokenizer_differs_from_baseline}
+  - {id: stop_rate,           kind: generate,  output_kinds: [all_generative], default: recommended, cost: low, note: "share of generations that emit EOS before max_new_tokens; catches rambling"}
+  - {id: format_valid_rate,   kind: generate,  output_kinds: [closed_label, numeric_answer, structured_json, short_span], default: recommended, cost: low, note: "generalizes today's other_rate"}
+  - {id: length_stats,        kind: generate,  output_kinds: [free_text, short_span], default: recommended, cost: low}
+  # ---- closed-label classification ----
+  - {id: accuracy,            kind: generate,  output_kinds: [closed_label], default: recommended, cost: low, ci: wilson, always_show_with: majority_baseline}
+  - {id: forced_choice_accuracy, kind: logprob, output_kinds: [closed_label], default: recommended, requires: [logprobs_available], cost: low, note: "argmax over label sequence log-probs; separates knowledge from formatting"}
+  - {id: macro_f1,            kind: generate,  output_kinds: [closed_label, multi_label], default: recommended, cost: low, ci: bootstrap, note: "computed over real classes only; invalid outputs reported separately (fixes the 33% dilution artefact)"}
+  - {id: mcc,                 kind: generate,  output_kinds: [closed_label], default: recommended, recommend_if: "imbalance or n_classes == 2", cost: low, ci: bootstrap}
+  - {id: balanced_accuracy,   kind: generate,  output_kinds: [closed_label], default: optional, recommend_if: imbalance, cost: low}
+  - {id: per_class_f1,        kind: generate,  output_kinds: [closed_label], default: recommended, warn_if: "any class has < 30 eval rows", cost: low}
+  - {id: confusion_matrix,    kind: generate,  output_kinds: [closed_label], default: recommended, cost: low}
+  - {id: ece,                 kind: logprob,   output_kinds: [closed_label], default: optional, requires: [logprobs_available], cost: low, note: "15 equal-mass bins; report with reliability diagram"}
+  - {id: auroc,               kind: logprob,   output_kinds: [closed_label], default: optional, requires: [logprobs_available], applicable_if: "n_classes == 2 (or one-vs-rest)"}
+  - {id: hamming_loss,        kind: generate,  output_kinds: [multi_label], default: recommended}
+  - {id: subset_accuracy,     kind: generate,  output_kinds: [multi_label], default: optional}
+  # ---- ordinal or numeric scores (ratings 1-10, star ratings) ----
+  - {id: mae,                 kind: generate,  output_kinds: [ordinal_score], default: recommended, ci: bootstrap}
+  - {id: spearman,            kind: generate,  output_kinds: [ordinal_score], default: recommended, ci: bootstrap}
+  - {id: within_1_accuracy,   kind: generate,  output_kinds: [ordinal_score], default: optional}
+  # ---- short answers / extraction / maths ----
+  - {id: exact_match,         kind: generate,  output_kinds: [short_span, numeric_answer], default: recommended, ci: wilson, note: "after task-specific normalization (case, punctuation, numbers)"}
+  - {id: token_f1,            kind: generate,  output_kinds: [short_span], default: recommended, ci: bootstrap}
+  - {id: numeric_answer_accuracy, kind: generate, output_kinds: [numeric_answer], default: recommended, note: "extract final number via regex; tolerance configurable"}
+  - {id: json_valid_rate,     kind: generate,  output_kinds: [structured_json], default: recommended}
+  - {id: schema_valid_rate,   kind: generate,  output_kinds: [structured_json], default: recommended, requires: [json_schema_given]}
+  - {id: field_f1,            kind: generate,  output_kinds: [structured_json], default: recommended, requires: [has_reference]}
+  - {id: pass_at_k,           kind: generate,  output_kinds: [code], default: recommended, requires: [tests_available, sandbox_enabled], cost: high, note: "unbiased estimator; sandboxed execution only"}
+  # ---- free text with references ----
+  - {id: rouge_l,             kind: generate,  output_kinds: [free_text], default: optional, requires: [has_reference], recommend_if: "summarization", cost: low}
+  - {id: chrf,                kind: generate,  output_kinds: [free_text], default: optional, requires: [has_reference], recommend_if: "translation or data_to_text", cost: low}
+  - {id: bleu,                kind: generate,  output_kinds: [free_text], default: optional, requires: [has_reference], recommend_if: "translation", note: "sacreBLEU signature recorded"}
+  - {id: bertscore,           kind: generate,  output_kinds: [free_text], default: optional, requires: [has_reference], cost: medium}
+  - {id: slot_fact_recall,    kind: generate,  output_kinds: [free_text], default: recommended, requires: [has_source_struct], note: "existing e2e_facts.py 3-state scorer"}
+  - {id: contradiction_rate,  kind: generate,  output_kinds: [free_text], default: recommended, requires: [has_source_struct]}
+  # ---- free text without references / chat ----
+  - {id: judge_pairwise_winrate, kind: judge,  output_kinds: [free_text], default: recommended, requires: [judge_configured], cost: high, note: "vs previous promoted version and base; both orders (position swap); ties allowed; labeled 'model-judged'"}
+  - {id: judge_rubric_score,  kind: judge,     output_kinds: [free_text], default: optional, requires: [judge_configured], cost: high}
+  - {id: repetition_rate,     kind: generate,  output_kinds: [free_text], default: recommended, cost: low, note: "distinct-n / repeated n-gram share"}
+  - {id: refusal_rate,        kind: generate,  output_kinds: [free_text], default: optional, note: "regex + optional classifier"}
+  # ---- preference objectives ----
+  - {id: preference_accuracy, kind: logprob,   output_kinds: [preference_pair], default: recommended, requires: [logprobs_available], note: "implicit reward: chosen > rejected on held-out pairs"}
+  - {id: reward_margin,       kind: logprob,   output_kinds: [preference_pair], default: optional}
+  # ---- continual / system promise ----
+  - {id: prequential_accuracy, kind: stream,   output_kinds: [closed_label, short_span, numeric_answer], default: recommended, requires: [continual]}
+  - {id: plateau_detector,    kind: stream,    output_kinds: [all], default: recommended, requires: [continual]}
+  - {id: forgetting_matrix,   kind: suite,     output_kinds: [all], default: recommended, requires: [task_sequence_or_anchor]}
+  - {id: anchor_regression,   kind: suite,     output_kinds: [all], default: recommended, requires: [instruct_model], note: "small general-ability set via lm-eval-harness; catches damage outside the task"}
+  - {id: drift_recovery,      kind: suite,     output_kinds: [all], default: optional, requires: [continual, temporal_or_domain_shift_data]}
+  - {id: freshness_latency,   kind: system,    output_kinds: [all], default: recommended, requires: [continual, serving_enabled]}
+  - {id: gate_decisions,      kind: system,    output_kinds: [all], default: recommended, requires: [promotion_enabled]}
+  # ---- serving / cost (always measured, never estimated) ----
+  - {id: train_tokens_per_s,  kind: system,    output_kinds: [all], default: recommended}
+  - {id: peak_memory,         kind: system,    output_kinds: [all], default: recommended, note: "also feeds fit-estimator calibration"}
+  - {id: ttft_itl_latency,    kind: system,    output_kinds: [all_generative], default: optional, requires: [serving_enabled, streaming]}
+
+not_applicable_rules:   # shown to the user as the reason a metric is hidden
+  - {metric: [bleu, rouge_l, chrf, bertscore], when: "output_kind in [closed_label, multi_label]", reason: "n-gram overlap on a 1-word label just re-measures accuracy, worse"}
+  - {metric: [accuracy, macro_f1, mcc], when: "output_kind == free_text", reason: "no closed answer set; use reference metrics or a judge"}
+  - {metric: [perplexity], when: "tokenizer_differs_from_baseline", reason: "perplexity depends on the tokenizer; use bits_per_byte"}
+  - {metric: [auroc], when: "n_classes > 2 and not one_vs_rest", reason: "binary metric"}
+  - {metric: [forgetting_matrix], when: "single task and no anchor set", reason: "BWT needs at least two tasks; within-task 'BWT' is late-run variability"}
+  - {metric: [per_class_f1], when: "n_classes > 50", reason: "too many classes to read; use macro_f1 + worst-10 classes"}
+
+primary_metric_rules:   # proposed before training; user may change; fixed once training starts
+  - {when: "output_kind == closed_label and imbalance", primary: macro_f1, alt: mcc}
+  - {when: "output_kind == closed_label and not imbalance", primary: accuracy}
+  - {when: "output_kind == multi_label", primary: macro_f1}
+  - {when: "output_kind == ordinal_score", primary: mae}
+  - {when: "output_kind in [short_span]", primary: token_f1}
+  - {when: "output_kind == numeric_answer", primary: numeric_answer_accuracy}
+  - {when: "output_kind == structured_json", primary: field_f1}
+  - {when: "output_kind == code", primary: pass_at_k}
+  - {when: "output_kind == free_text and has_source_struct", primary: slot_fact_recall}
+  - {when: "output_kind == free_text and judge_configured", primary: judge_pairwise_winrate}
+  - {when: "output_kind == free_text and has_reference and not judge_configured", primary: chrf}
+  - {when: "output_kind == preference_pair", primary: preference_accuracy}
+  - {when: "output_kind == none", primary: heldout_loss}
+guardrails_default: [format_valid_rate, stop_rate, anchor_regression]
+decision_policy: "Gate, early stopping and checkpoint selection use the primary metric on DEV with a pre-declared one-sided paired test (bootstrap or McNemar); Holm correction if several metrics gate; TEST touched only at run end or promotion, access counted."
+
+sizing:   # EvalPlanner rules
+  ci_target_halfwidth: 0.015       # n = z^2 p(1-p) / h^2 ; ~2,200 at p=0.85
+  min_n_warning: 200               # below this, every number is shown with "n too small" and its CI
+  canary_n: 200                    # every checkpoint
+  full_eval: "promotion candidates only"
+  eval_budget_share: 0.20          # warn when eval time is > 20% of wall time; suggest smaller canary or less cadence
+  cache_key: [adapter_sha, eval_set_sha, decoding_config_hash, metric_version]   # never re-score an identical triple

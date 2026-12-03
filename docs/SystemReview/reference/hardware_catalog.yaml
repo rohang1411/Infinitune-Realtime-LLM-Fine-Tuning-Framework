@@ -1,0 +1,60 @@
+# InfiniTune hardware catalog (reference data, collected 2026-12-03)
+# Purpose: planning "what if I ran this on X" BEFORE the user has the machine, and
+# sanity-checking doctor results. On a real machine `infinitune doctor` MEASURES
+# memory, matmul throughput and bandwidth; measured values always override this file.
+# Numbers are vendor datasheet values (dense, no sparsity). `tflops_bf16` uses
+# FP32 accumulate (what PyTorch uses). null = not verified; never invent a value.
+# Sources: NVIDIA datasheets/whitepapers (T4, L4, A100, H100, GA102, AD102),
+# Apple product pages (unified-memory bandwidth), Colab GPU list:
+# https://fastero.com/blog/google-colab-gpu (Colab dialog checked 11 Nov 2026).
+schema_version: 1
+refresh_policy: "Re-check yearly or when a new GPU is added. Add entries, never edit history silently."
+
+nvidia:
+  - {id: t4,       name: "Tesla T4",           mem_gb: 16, bw_gbs: 320,  tflops_bf16: null, tflops_fp16: 65,  bf16: false, arch: turing,    notes: "No bf16: use fp16 + loss scaling. Free Colab GPU. No FlashAttention-2."}
+  - {id: l4,       name: "L4",                 mem_gb: 24, bw_gbs: 300,  tflops_bf16: 121,  tflops_fp16: 121, bf16: true,  arch: ada,       notes: "Colab paid. Low bandwidth: decode-bound serving is slow."}
+  - {id: a100_40,  name: "A100 40GB",          mem_gb: 40, bw_gbs: 1555, tflops_bf16: 312,  tflops_fp16: 312, bf16: true,  arch: ampere}
+  - {id: a100_80,  name: "A100 80GB",          mem_gb: 80, bw_gbs: 2039, tflops_bf16: 312,  tflops_fp16: 312, bf16: true,  arch: ampere}
+  - {id: h100_sxm, name: "H100 SXM 80GB",      mem_gb: 80, bw_gbs: 3350, tflops_bf16: 989,  tflops_fp16: 989, bf16: true,  arch: hopper}
+  - {id: rtx3060,  name: "RTX 3060 12GB",      mem_gb: 12, bw_gbs: 360,  tflops_bf16: null, tflops_fp16: null, bf16: true, arch: ampere, notes: "Consumer; GeForce halves FP32-accumulate tensor rate."}
+  - {id: rtx3090,  name: "RTX 3090",           mem_gb: 24, bw_gbs: 936,  tflops_bf16: 71,   tflops_fp16: 71,  bf16: true,  arch: ampere}
+  - {id: rtx4090,  name: "RTX 4090",           mem_gb: 24, bw_gbs: 1008, tflops_bf16: 165,  tflops_fp16: 165, bf16: true,  arch: ada}
+  - {id: rtx5090,  name: "RTX 5090",           mem_gb: 32, bw_gbs: 1792, tflops_bf16: null, tflops_fp16: null, bf16: true, arch: blackwell}
+  - {id: rtxpro6000, name: "RTX PRO 6000 Blackwell (Colab G4)", mem_gb: 96, bw_gbs: null, tflops_bf16: null, tflops_fp16: null, bf16: true, arch: blackwell, notes: "Colab Pro+ only since Aug 2026."}
+
+apple:   # unified memory; GPU may use only part of it (see usable_fraction)
+  usable_fraction_default: 0.67   # assumption until measured: doctor reads torch.mps.recommended_max_memory() / mlx device info
+  chips:
+    - {id: m1,     bw_gbs: 68}
+    - {id: m1_pro, bw_gbs: 200}
+    - {id: m1_max, bw_gbs: 400}
+    - {id: m2,     bw_gbs: 100}
+    - {id: m2_pro, bw_gbs: 200}
+    - {id: m2_max, bw_gbs: 400}
+    - {id: m3,     bw_gbs: 100}
+    - {id: m3_pro, bw_gbs: 150}
+    - {id: m3_max, bw_gbs: [300, 400]}
+    - {id: m4,     bw_gbs: 120, notes: "Rohan's MacBook Air M4 and MacBook Pro M4, 24 GB each"}
+    - {id: m4_pro, bw_gbs: 273}
+    - {id: m4_max, bw_gbs: [410, 546]}
+  notes: "MPS has no bitsandbytes (no QLoRA via bnb); use MLX 4-bit for quantized training on Mac. MPS bf16 needs macOS 14+ and recent torch; doctor tests it with a real op."
+
+cpu:
+  notes: >
+    CPU training is compute-bound; throughput varies 10x across chips. Never estimate CPU
+    speed from this file; doctor runs a 5-second matmul probe (fp32 and bf16) instead.
+    Intel client chips (e.g. Core Ultra) have no AMX; bf16 on them may be slower than fp32.
+    Integrated Intel Arc GPUs are reachable through PyTorch XPU on supported drivers; they
+    share system RAM.
+  rohan_laptop: {os: windows, ram_gb: 16, cpu: "Intel Core Ultra 5 (integrated Arc)", gpu: integrated}
+
+colab:   # as of 11 Nov 2026
+  free: [cpu, t4, tpu_v5e_1]
+  paid: [l4, a100_40, a100_80]
+  pro_plus_only: [h100_sxm, rtxpro6000]
+  units_per_hour_user_measured: {t4: 1.1, l4: 1.5, a100_40: 5.3, a100_80: 7.0, rtxpro6000: 9, h100_sxm: 18}
+
+overheads:
+  cuda_context_gb: [0.3, 0.8]     # context + cuBLAS workspace; doctor measures it after first CUDA op
+  allocator_fragmentation: 0.10
+  os_reserve_cpu_gb: 3.0          # leave for OS + browser on laptops before declaring a fit

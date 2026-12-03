@@ -14,7 +14,7 @@
 
 v1 was a streaming LoRA fine-tuning demo (Kafka → trainer → live inference server) whose headline numbers were partly produced by code that did not run a model. v2 keeps that idea but wraps it in a **control plane**: a data layer that accepts messy input and says what it found, one chat-template/label-mask engine shared by training, evaluation and serving, a typed config, a run store with an event stream, a task-aware evaluation framework with a statistical promotion gate, a hardware **fit checker** that says *Runs / Tight / Won't run* before a download, a local web service and CLI, adapter export with integrity and compatibility checks, a feedback store, and an OpenAI-compatible serving layer with micro-batching and canary routing. Every number the system writes carries provenance, and a CI lint bans the patterns that fabricated results in v1.
 
-What v2 does **not** yet do: it has not been run on a GPU, an Apple-silicon Mac or Colab; its trainer executor, probe/calibration loop, GGUF/MLX export and most UI pages are not built. See §12.
+What v2 does **not** yet do: it has not been run on a GPU, an Apple-silicon Mac or Colab; its probe/calibration loop, GGUF/MLX export and most UI pages are not built; and the one real training run through its own executor was a tiny CPU smoke test (§4.5, §6). See §12.
 
 ---
 
@@ -184,7 +184,7 @@ The single most error-prone part of LLM fine-tuning is "what exactly did we comp
 - `lm_head.py` **response-only lm_head**: for short answers and labels, the vocabulary projection is applied only at positions that carry a label. TESTED: loss and gradients match the full path to 1e-5. **Memory and speed gains are ESTIMATED, not measured** (the plan estimated ~3 GB less peak memory on Qwen2.5-0.5B at run10 settings; no measurement was made).
 - `objectives.py` natively implements **sft, cpt, dpo, orpo, kto** (sequence-level log-probs with masks, reference log-probs computed with the adapter disabled). **Classification-head training is NOT IMPLEMENTED.** TRL is installed but deliberately not used (see §7). GRPO is NOT IMPLEMENTED.
 - `runtime.py` runtime guards: auto micro-batch back-off on OOM, swap-use watch (warns and pauses when the OS starts swapping), sleep inhibitor on Windows/macOS so a laptop does not suspend mid-run, step-time/ETA tracking. TESTED with simulated conditions; not exercised on real memory pressure.
-- **There is no run executor.** `POST /api/runs` validates, fit-checks and registers a run, and it waits in `queued` (the API says `executor: not_implemented`). Training in v2 happens through the v1 trainer or code that calls these library pieces.
+- **`executor.py` runs a registered run for real** (added late; 5 tests): read rows → detect → normalize (DLQ stop rule) → hash-ranked splits → tokenizer/model → LoRA (GPT-2's Conv1D layers handled) → shared template engine → objective → AdamW loop with warm-up/cosine schedule, gradient accumulation, OOM back-off, swap watch, sleep inhibitor, step-level heartbeats, checkpoints every N steps and `final`, dev loss, a stop request that saves a checkpoint and ends `stopped`, and a `summary.json` with measured step time, tokens/s, peak memory and provenance. Failures end `failed` with the reason. It supports objectives **sft, cpt, classification** on fp32/bf16/fp16 (cpu/cuda/mps code paths; only CPU fp32 was run); **dpo/orpo/kto, nf4/int8 training, multi-process and multi-GPU are refused with a message**. `POST /api/runs` with `"execute": true` starts it in a background thread, one run at a time; without it the run stays `queued`. Resume from a checkpoint is **not** implemented (the state machine allows it, the loop starts from step 0).
 
 ### 4.6 `infinitune/fit/` — will it run, and what to change
 
@@ -266,7 +266,7 @@ Every step writes status + provenance; a failure at any step is a structured err
 
 | Optimisation | Where | Evidence |
 |---|---|---|
-| Response-only vocabulary projection | `train/lm_head.py` | Equality of loss/gradients TESTED (1e-5); memory/compute saving ESTIMATED only |
+| Response-only vocabulary projection | `train/lm_head.py` | Equality TESTED (1e-5). **MEASURED once, CPU:** see the table below this one |
 | Streaming readers, bounded line/field sizes, content-addressed cache | `data/` | TESTED on large and malformed fixtures; no throughput benchmark |
 | Hash-ranked splits (O(1) per row, stable under appends) | `data/splits.py` | TESTED for stability |
 | MinHash for near-duplicate/contamination (sub-quadratic) | `data/splits.py` | TESTED on constructed duplicates; recall on real corpora NOT MEASURED |
@@ -277,6 +277,18 @@ Every step writes status + provenance; a failure at any step is a structured err
 | Bounded event queues; replay from the log, not the queue | `store/events.py` | TESTED |
 | Single SQLite index, run state in files | `store/` | TESTED (reindex from directories) |
 | Auto micro-batch back-off, swap watch, sleep inhibitor | `train/runtime.py` | TESTED with simulation; not on real pressure |
+
+**Measured smoke run (executor, CPU).** `benchmarks/measure_executor.py`: distilgpt2 + LoRA r8, fp32, batch 8, 60 steps, 600 **invented** sentiment rows (each variant in its own process, one run each; raw summaries in `reports/measured/`). Windows 11, Python 3.13, torch 2.9 CPU, 18 logical cores, 15.7 GB RAM.
+
+| | response-only head ON | OFF (full logits) | Change |
+|---|---|---|---|
+| Peak working set | 1.201 GB | 1.477 GB | −19% |
+| Median step time | 1.20 s | 1.56 s | −23% |
+| Tokens/s | 264 | 202 | +31% |
+| First loss / last loss | 7.2054 / 3.5e-7 | 7.2054 / 3.5e-7 | identical |
+| Dev accuracy (invented data) | 1.0 | 1.0 | — |
+
+Read this narrowly: one run per cell, one small model (distilgpt2, 50k vocabulary), a one-word label, a trivially separable task (so the final loss and accuracy show the loop learns, nothing about model quality), and CPU only. The gain depends on vocabulary size relative to hidden size and on how few positions carry a label; Qwen2.5-0.5B and GPU numbers are **NOT measured**. Peak working set is the OS-reported process peak (includes the model and tokenizer, not only training memory).
 
 ---
 
@@ -364,12 +376,12 @@ Final full run on the committed branch (Python 3.13, CPU, 2026-12-03, `pytest te
 - Any GPU, Apple-silicon/MPS/MLX, or Colab run. No hardware-matrix results.
 - The CI workflow.
 - Kafka paths (producer, trainer, inference) with the v2 packages; all SDE-1…6 suites.
-- A real training run through v2's objectives; response-only lm_head memory/speed on Qwen2.5-0.5B.
+- Any real training run beyond the CPU smoke test in §6 (no GPU/Mac run; response-only lm_head memory/speed on Qwen2.5-0.5B not measured).
 - Real ablation, drift (ADWIN) and prequential-streaming runs (the code is real; no run was made).
 - Hub push (dry-run only).
 
 **Not implemented**
-- Run executor (`POST /api/runs` leaves the run `queued`); probe run and calibration loop (only the math); hardware auto-profiles applied at training time.
+- Resume-from-checkpoint in the executor; executor support for dpo/orpo/kto; probe run and calibration loop (only the math); hardware auto-profiles applied at training time.
 - QLoRA/nf4 **training**; classification-head objective; GRPO / online RL; base-model migration.
 - Trainer backends (MLX, Unsloth); MLX↔PEFT converter; GGUF/MLX/merged-weight export.
 - vLLM, llama.cpp, MLX serving backends; throughput comparison.
@@ -388,7 +400,7 @@ Final full run on the committed branch (Python 3.13, CPU, 2026-12-03, `pytest te
 ## 13. Suggested next steps (in order)
 
 1. Run the suite and CI on a clean Python 3.11/3.12 and a GPU machine; fix whatever breaks.
-2. Build the run executor and probe/calibration loop; **measure** peak memory and tokens/s on at least CPU, one NVIDIA GPU and one Mac; update the advisor's claims with those numbers.
+2. Build the probe/calibration loop and executor resume; **measure** peak memory and tokens/s on at least CPU, one NVIDIA GPU and one Mac; update the advisor's claims with those numbers.
 3. Investigate the re-score discrepancy (evaluate with the original `evaluate.py` path on the same pool).
 4. Wire the gate and registry to a real train → evaluate → promote loop, then run the gate-safety test (label-flip injection) against a live loop.
 5. Add the vLLM backend and **measure** serving throughput and swap latency; re-run SDE suites.
