@@ -184,7 +184,7 @@ The single most error-prone part of LLM fine-tuning is "what exactly did we comp
 - `lm_head.py` **response-only lm_head**: for short answers and labels, the vocabulary projection is applied only at positions that carry a label. TESTED: loss and gradients match the full path to 1e-5. **Memory and speed gains are ESTIMATED, not measured** (the plan estimated ~3 GB less peak memory on Qwen2.5-0.5B at run10 settings; no measurement was made).
 - `objectives.py` natively implements **sft, cpt, dpo, orpo, kto** (sequence-level log-probs with masks, reference log-probs computed with the adapter disabled). **Classification-head training is NOT IMPLEMENTED.** TRL is installed but deliberately not used (see §7). GRPO is NOT IMPLEMENTED.
 - `runtime.py` runtime guards: auto micro-batch back-off on OOM, swap-use watch (warns and pauses when the OS starts swapping), sleep inhibitor on Windows/macOS so a laptop does not suspend mid-run, step-time/ETA tracking. TESTED with simulated conditions; not exercised on real memory pressure.
-- **`executor.py` runs a registered run for real** (added late; 5 tests): read rows → detect → normalize (DLQ stop rule) → hash-ranked splits → tokenizer/model → LoRA (GPT-2's Conv1D layers handled) → shared template engine → objective → AdamW loop with warm-up/cosine schedule, gradient accumulation, OOM back-off, swap watch, sleep inhibitor, step-level heartbeats, checkpoints every N steps and `final`, dev loss, a stop request that saves a checkpoint and ends `stopped`, and a `summary.json` with measured step time, tokens/s, peak memory and provenance. Failures end `failed` with the reason. It supports objectives **sft, cpt, classification** on fp32/bf16/fp16 (cpu/cuda/mps code paths; only CPU fp32 was run); **dpo/orpo/kto, nf4/int8 training, multi-process and multi-GPU are refused with a message**. `POST /api/runs` with `"execute": true` starts it in a background thread, one run at a time; without it the run stays `queued`. Resume from a checkpoint is **not** implemented (the state machine allows it, the loop starts from step 0).
+- **`executor.py` runs a registered run for real** (added late; 8 tests): read rows → detect → normalize (DLQ stop rule) → hash-ranked splits → tokenizer/model → LoRA (GPT-2's Conv1D layers handled) → shared template engine → objective → AdamW loop with warm-up/cosine schedule, gradient accumulation, OOM back-off, swap watch, sleep inhibitor, step-level heartbeats, checkpoints every N steps and `final`, dev loss, a stop request that saves a checkpoint and ends `stopped`, and a `summary.json` with measured step time, tokens/s, peak memory and provenance. Failures end `failed` with the reason. It supports objectives **sft, cpt, classification, dpo, orpo, kto** on fp32/bf16/fp16 (cpu/cuda/mps code paths; only CPU fp32 was run; dpo/orpo/kto ran 6 steps each on invented pairs, which shows the loop works and says nothing about quality); **nf4/int8 training, multi-process and multi-GPU are refused with a message**. `POST /api/runs` with `"execute": true` starts it in a background thread, one run at a time; without it the run stays `queued`. **Resume works** (`resume=True`): checkpoints store the adapter plus optimizer, scheduler, RNG state and data order; a test stops a 16-step run at step 8, resumes it, and gets the same adapter weights (max difference < 1e-5, CPU) as an uninterrupted run. Only CPU was tested; a crash in the middle of writing a checkpoint is not tested.
 
 ### 4.6 `infinitune/fit/` — will it run, and what to change
 
@@ -381,7 +381,7 @@ Final full run on the committed branch (Python 3.13, CPU, 2026-12-03, `pytest te
 - Hub push (dry-run only).
 
 **Not implemented**
-- Resume-from-checkpoint in the executor; executor support for dpo/orpo/kto; probe run and calibration loop (only the math); hardware auto-profiles applied at training time.
+- Probe run and calibration loop (only the math); hardware auto-profiles applied at training time.
 - QLoRA/nf4 **training**; classification-head objective; GRPO / online RL; base-model migration.
 - Trainer backends (MLX, Unsloth); MLX↔PEFT converter; GGUF/MLX/merged-weight export.
 - vLLM, llama.cpp, MLX serving backends; throughput comparison.
@@ -400,7 +400,7 @@ Final full run on the committed branch (Python 3.13, CPU, 2026-12-03, `pytest te
 ## 13. Suggested next steps (in order)
 
 1. Run the suite and CI on a clean Python 3.11/3.12 and a GPU machine; fix whatever breaks.
-2. Build the probe/calibration loop and executor resume; **measure** peak memory and tokens/s on at least CPU, one NVIDIA GPU and one Mac; update the advisor's claims with those numbers.
+2. Build the probe/calibration loop; **measure** peak memory and tokens/s on at least CPU, one NVIDIA GPU and one Mac; update the advisor's claims with those numbers.
 3. Investigate the re-score discrepancy (evaluate with the original `evaluate.py` path on the same pool).
 4. Wire the gate and registry to a real train → evaluate → promote loop, then run the gate-safety test (label-flip injection) against a live loop.
 5. Add the vLLM backend and **measure** serving throughput and swap latency; re-run SDE suites.
