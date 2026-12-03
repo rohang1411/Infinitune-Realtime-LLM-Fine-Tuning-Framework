@@ -252,7 +252,7 @@ def create_app(root: str | Path, *, token: Optional[str] = None, allowed_hosts: 
 
     @app.post("/api/runs")
     def create_run(body: Dict[str, Any] = Body(...)):
-        """Validate, fit-check and register a run. Execution is NOT implemented in this build: the run waits in ``queued``."""
+        """Validate, fit-check and register a run. It waits in ``queued`` unless the body says ``"execute": true``, which trains it in a background thread (one run at a time)."""
         res = resolve(raw=body["config"], overrides=body.get("overrides") or [])
         mach = resolve_machine(body.get("machine"), local=_machine() if body.get("machine") in (None, "local") else None)
         chk = run_check(body["config"], profile=body.get("profile"), machine=mach, allow_network=allow_network)
@@ -263,8 +263,14 @@ def create_app(root: str | Path, *, token: Optional[str] = None, allowed_hosts: 
         store.transition(rid, "validating")
         store.transition(rid, "fit_check", fit=adv["verdict"])
         store.transition(rid, "queued", "waiting for an executor")
-        store.emit(rid, "note", {"executor": "not_implemented", "message": "This build registers and validates runs but does not execute them yet."})
-        return {"run_id": rid, "state": store.get(rid)["state"], "advice": adv, "executor": "not_implemented"}
+        if body.get("execute"):
+            from infinitune.train.executor import start_in_thread
+            if start_in_thread(store, rid):
+                return {"run_id": rid, "state": store.get(rid)["state"], "advice": adv, "executor": "thread"}
+            store.emit(rid, "note", {"executor": "busy", "message": "Another run is executing in this process; this one stays queued."})
+            return {"run_id": rid, "state": store.get(rid)["state"], "advice": adv, "executor": "busy"}
+        store.emit(rid, "note", {"executor": "not_started", "message": "Registered and validated. Pass \"execute\": true to train it in this process (sft, cpt and classification; single process)."})
+        return {"run_id": rid, "state": store.get(rid)["state"], "advice": adv, "executor": "not_started"}
 
     @app.get("/api/runs/{run_id}")
     def run_get(run_id: str):

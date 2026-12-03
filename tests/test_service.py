@@ -111,7 +111,7 @@ def test_eval_plan_endpoint(client):
 
 def test_run_lifecycle_events_and_honest_executor_status(client):
     r = client.post("/api/runs", json={"config": CFG, "machine": {"cpu_ram_gb": 16}, "name": "demo"}, headers=H).json()
-    assert r["executor"] == "not_implemented" and r["state"] == "queued"
+    assert r["executor"] == "not_started" and r["state"] == "queued"
     rid = r["run_id"]
     assert client.get(f"/api/runs/{rid}", headers=H).json()["state"] == "queued"
     assert [x["run_id"] for x in client.get("/api/runs", headers=H).json()] == [rid]

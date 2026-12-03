@@ -1,0 +1,349 @@
+"""Run executor: takes a registered run (config in the run directory) and trains it for real.
+
+Pipeline: read rows -> detect -> normalize (DLQ stops above the bad-row rate) -> hash-ranked splits -> tokenizer/model ->
+LoRA -> shared template engine -> objective -> AdamW loop with accumulation, auto micro-batch on OOM, checkpoints, dev loss,
+stop requests, swap watch -> summary with provenance. Every number written comes from this process: step times, losses and
+peak resident memory are measured, never estimated.
+
+Supported here: objectives sft, cpt, classification; precision fp32/bf16/fp16 on cpu/cuda/mps. NOT supported (the run fails
+with a message, it is never silently downgraded): dpo/orpo/kto (the objectives exist but their pair data path is not wired
+into this loop), nf4/int8 training, multi-process or multi-GPU.
+"""
+
+from __future__ import annotations
+
+import math
+import os
+import threading
+import time
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+import yaml
+
+from infinitune.provenance import Provenance, STATUS_ERROR, STATUS_OK
+from infinitune.store.runs import RunStore
+
+SUPPORTED_OBJECTIVES = ("sft", "cpt", "classification")
+SUPPORTED_PRECISION = ("fp32", "bf16", "fp16", "auto")
+
+
+class RunFailed(RuntimeError):
+    """A run cannot proceed; the message says why and what to change."""
+
+
+def _device(pref: Optional[str]) -> str:
+    import torch
+    if pref and pref != "auto":
+        return pref
+    if torch.cuda.is_available():
+        return "cuda"
+    if getattr(torch.backends, "mps", None) and torch.backends.mps.is_available():
+        return "mps"
+    return "cpu"
+
+
+def _dtype(precision: str, device: str):
+    import torch
+    if precision == "auto":
+        precision = "bf16" if device == "cuda" and torch.cuda.is_bf16_supported() else ("fp16" if device in ("cuda", "mps") else "fp32")
+    if precision in ("nf4", "int8"):
+        raise RunFailed(f"precision {precision!r} is not supported by this executor (QLoRA training is not implemented); use fp32, bf16 or fp16")
+    return {"fp32": torch.float32, "bf16": torch.bfloat16, "fp16": torch.float16}[precision], precision
+
+
+def _rss_gb() -> float:
+    try:
+        import psutil
+        return psutil.Process(os.getpid()).memory_info().rss / 1e9
+    except Exception:                                               # noqa: BLE001 - psutil is optional; the metric is then absent, not zero
+        return float("nan")
+
+
+def load_records(cfg: Dict[str, Any]):
+    """Rows -> canonical records, with the DLQ stop rule. Returns (records, detection, label_map, report)."""
+    from infinitune.data.detect import detect_format
+    from infinitune.data.dlq import DeadLetterQueue
+    from infinitune.data.normalize import LabelMap, Normalizer, normalize_rows
+    from infinitune.data.sources import read_rows
+    ds, rate = cfg["dataset"], cfg["splits"]["max_bad_row_rate"]
+    dlq_read, dlq_norm = DeadLetterQueue(), DeadLetterQueue()
+    rows = list(read_rows(ds["name"], dlq=dlq_read, hf_config=ds.get("config_name"), hf_split=ds.get("split")))
+    dlq_read.check(rate)
+    det = detect_format(rows, expect=None)
+    if det.status not in ("ok", "confirmed"):
+        raise RunFailed(f"data format is {det.status!r}; resolve it in the data inspector first ({det.to_dict().get('questions') or det.to_dict().get('reason') or 'no detail'})")
+    lm = None
+    if det.canonical == "classification":
+        col = det.columns.get("label")
+        raw = [r.get(col) for r in rows if isinstance(r, dict)]
+        lm = LabelMap.from_user(ds["label_map"]) if ds.get("label_map") else LabelMap.from_values(raw)
+    records = list(normalize_rows(rows, Normalizer(det, label_map=lm), dlq_norm))
+    dlq_norm.check(rate)
+    if not records:
+        raise RunFailed("no row survived normalization")
+    return records, det, lm, {"read": dlq_read.report(), "normalize": dlq_norm.report()}
+
+
+def _lr_lambda(step: int, total: int, warmup: int, min_ratio: float, kind: str) -> float:
+    if warmup and step < warmup:
+        return (step + 1) / warmup
+    if kind == "constant":
+        return 1.0
+    p = (step - warmup) / max(1, total - warmup)
+    if kind == "linear":
+        return max(min_ratio, 1.0 - p * (1.0 - min_ratio))
+    return min_ratio + (1.0 - min_ratio) * 0.5 * (1.0 + math.cos(math.pi * min(1.0, p)))
+
+
+def _peft_model(model, cfg: Dict[str, Any]):
+    from peft import LoraConfig, get_peft_model
+    lo = cfg["lora"]
+    targets = lo["target_modules"]
+    kw: Dict[str, Any] = {}
+    if getattr(model.config, "model_type", "") in ("gpt2",) and targets == "all-linear":
+        targets, kw["fan_in_fan_out"] = ["c_attn", "c_proj", "c_fc"], True        # GPT-2 uses Conv1D, which "all-linear" skips
+    lc = LoraConfig(r=lo["r"], lora_alpha=lo["alpha"], lora_dropout=lo["dropout"], bias=lo["bias"], target_modules=targets, task_type="CAUSAL_LM", **kw)
+    return get_peft_model(model, lc)
+
+
+def execute_run(store: RunStore, run_id: str, *, tokenizer=None, model=None, records=None, max_dev_gen: int = 200) -> Dict[str, Any]:
+    """Run to completion. Transitions the run queued -> running -> finishing -> completed, or -> failed/stopped. Returns the summary."""
+    import torch
+    t_start = time.time()
+    d = store.path(run_id)
+    cfg = yaml.safe_load((d / "config.resolved.yaml").read_text(encoding="utf-8"))
+    try:
+        if store.get(run_id)["state"] != "queued":
+            raise RunFailed(f"run is {store.get(run_id)['state']!r}, not queued")
+        store.transition(run_id, "running")
+        summary = _train(store, run_id, cfg, d, tokenizer, model, records, max_dev_gen, t_start)
+        return summary
+    except _Stopped:
+        store.transition(run_id, "stopped", "stop requested")
+        return {"status": "not_run", "reason": "stopped by request"}
+    except BaseException as exc:                                    # noqa: BLE001 - the run is marked failed with the reason, then the error is reported
+        reason = f"{type(exc).__name__}: {exc}"[:500]
+        try:
+            store.write_run_summary(run_id, {"status": STATUS_ERROR, "reason": reason})
+            if store.get(run_id)["state"] in ("queued", "running", "finishing"):
+                store.transition(run_id, "failed", reason)
+        except Exception:                                           # noqa: BLE001 - never mask the original error
+            pass
+        if isinstance(exc, (RunFailed, KeyboardInterrupt)):
+            return {"status": STATUS_ERROR, "reason": reason}
+        raise
+
+
+class _Stopped(Exception):
+    pass
+
+
+def _train(store, run_id, cfg, d: Path, tokenizer, model, records, max_dev_gen, t_start) -> Dict[str, Any]:
+    import torch
+    from transformers import AutoModelForCausalLM, AutoTokenizer
+    from infinitune.data.sources import content_hash
+    from infinitune.data.splits import make_splits
+    from infinitune.data.templates import TemplateEngine, _render_jinja
+    from infinitune.train.objectives import get_objective
+    from infinitune.train.runtime import SwapWatch, SleepInhibitor, is_oom, OutOfMemoryAtMinimum
+
+    tr, obj_cfg, mdl = cfg["training"], cfg["objective"], cfg["model"]
+    if obj_cfg["type"] not in SUPPORTED_OBJECTIVES:
+        raise RunFailed(f"objective {obj_cfg['type']!r} is not supported by this executor (supported: {', '.join(SUPPORTED_OBJECTIVES)})")
+    device = _device(mdl.get("device"))
+    dtype, precision = _dtype(mdl["precision"], device)
+    torch.manual_seed(cfg["splits"]["seed"])
+
+    det = lm = report = None
+    if records is None:
+        records, det, lm, report = load_records(cfg)
+        canonical = det.canonical
+    else:
+        canonical = "classification" if records and "label" in records[0] else ("conversational" if "messages" in records[0] else ("prompt_completion" if "prompt" in records[0] else "language_modeling"))
+    obj = get_objective(obj_cfg["type"], response_only=obj_cfg["response_only_logits"])
+    if canonical not in obj.canonical:
+        raise RunFailed(f"objective {obj_cfg['type']!r} needs {'/'.join(obj.canonical)} data but the data is {canonical!r}")
+    store.emit(run_id, "data", {"canonical": canonical, "rows": len(records), "dlq": report})
+
+    hashes = [content_hash(r) for r in records]
+    labels = [r.get("label") for r in records] if canonical == "classification" else None
+    sp = make_splits(hashes, seed=cfg["splits"]["seed"], labels=labels, dev_frac=cfg["splits"]["dev_frac"], test_frac=cfg["splits"]["test_frac"],
+                     min_eval=min(cfg["splits"]["min_eval"], max(1, len(records) // 10)), max_eval=cfg["splits"]["max_eval"])
+    train_idx, dev_idx = sp.indices("train"), sp.indices("dev")
+    if not train_idx:
+        raise RunFailed("no training rows after splitting")
+    store.emit(run_id, "splits", sp.to_dict())
+
+    tok = tokenizer or AutoTokenizer.from_pretrained(mdl["name"], revision=mdl.get("revision"))
+    if tok.pad_token_id is None:
+        tok.pad_token = tok.eos_token
+    obj.pad_id = tok.pad_token_id
+    engine = TemplateEngine(tok, max_seq_length=mdl["max_seq_length"], label_masking=obj_cfg["label_masking"], truncation_side=obj_cfg["truncation_side"])
+    if obj_cfg["type"] == "classification":
+        obj.prompt_template, obj.response_template = cfg["preprocessing"]["prompt_template"], cfg["preprocessing"]["response_template"]
+    base = model or AutoModelForCausalLM.from_pretrained(mdl["name"], revision=mdl.get("revision"), torch_dtype=dtype)
+    base = base.to(device)
+    net = _peft_model(base, cfg)
+    net.train()
+    trainable = [p for p in net.parameters() if p.requires_grad]
+    n_train_params = sum(p.numel() for p in trainable)
+    if dtype != torch.float32:
+        for p in trainable:
+            p.data = p.data.float()                                 # adapter weights in fp32 even when the base is bf16/fp16
+
+    enc_train = [obj.encode(engine, records[i]) for i in train_idx]
+    enc_dev = [obj.encode(engine, records[i]) for i in dev_idx]
+    store.emit(run_id, "model", {"trainable_params": n_train_params, "device": device, "precision": precision, "base_params": sum(p.numel() for p in base.parameters())})
+
+    opt = torch.optim.AdamW(trainable, lr=tr["learning_rate"], weight_decay=0.0)
+    sch = tr["lr_scheduler"]
+    sched = torch.optim.lr_scheduler.LambdaLR(opt, lambda s: _lr_lambda(s, tr["max_steps"], sch["warmup_steps"], sch["min_lr_ratio"], sch["type"]))
+    mb, ga = tr["batch_size"], tr["gradient_accumulation_steps"]
+    gen = torch.Generator().manual_seed(cfg["splits"]["seed"])
+    order: List[int] = []
+    swap = SwapWatch()
+    peak_rss, step_times, losses, tokens_seen = _rss_gb(), [], [], 0
+    save_every, ckpt_on = tr["save_checkpoints"]["save_every_steps"], tr["save_checkpoints"]["enabled"]
+    eval_every = cfg["evaluation"]["eval_interval"]
+
+    def dev_loss() -> Optional[float]:
+        if not enc_dev:
+            return None
+        net.eval()
+        tot, n = 0.0, 0
+        with torch.no_grad():
+            for i in range(0, len(enc_dev), max(1, mb)):
+                b = {k: v.to(device) for k, v in obj.collate(enc_dev[i:i + mb]).items()}
+                tot += float(obj.loss(net, b)) * len(enc_dev[i:i + mb]); n += len(enc_dev[i:i + mb])
+        net.train()
+        return tot / n
+
+    def save(name: str) -> None:
+        out = d / "checkpoints" / name
+        net.save_pretrained(str(out))
+        store.emit(run_id, "checkpoint", {"name": name})
+
+    def micro_step(cur_mb: int, cur_ga: int) -> float:
+        nonlocal order, tokens_seen
+        batch_enc = []
+        while len(batch_enc) < cur_mb * cur_ga:
+            if not order:
+                order = torch.randperm(len(enc_train), generator=gen).tolist()
+            batch_enc.append(enc_train[order.pop()])
+        total = 0.0
+        opt.zero_grad(set_to_none=True)
+        for j in range(0, len(batch_enc), cur_mb):
+            chunk = batch_enc[j:j + cur_mb]
+            b = {k: v.to(device) for k, v in obj.collate(chunk).items()}
+            loss = obj.loss(net, b) / cur_ga
+            loss.backward()
+            total += float(loss.detach())
+            tokens_seen += int(b["attention_mask"].sum())
+        torch.nn.utils.clip_grad_norm_(trainable, 1.0)
+        opt.step()
+        return total
+
+    with SleepInhibitor():
+        step = 0
+        t_train = time.perf_counter()
+        while step < tr["max_steps"]:
+            if store.stop_requested(run_id):
+                if ckpt_on:
+                    save(f"step_{step:06d}")
+                raise _Stopped()
+            t0 = time.perf_counter()
+            try:
+                loss = micro_step(mb, ga)
+            except BaseException as exc:                            # noqa: BLE001 - halve the micro-batch once on OOM, else re-raise
+                if is_oom(exc) and mb > 1:
+                    ga, mb = ga * 2, max(1, mb // 2)
+                    store.emit(run_id, "oom_backoff", {"micro_batch": mb, "grad_accum": ga})
+                    if device == "cuda":
+                        torch.cuda.empty_cache()
+                    continue
+                if is_oom(exc):
+                    raise OutOfMemoryAtMinimum("out of memory at micro-batch 1; see the fit advisor for a memory fix") from exc
+                raise
+            if not math.isfinite(loss):
+                raise RunFailed(f"loss became {loss} at step {step}; lower the learning rate or check the data")
+            sched.step()
+            step += 1
+            dt = time.perf_counter() - t0
+            step_times.append(dt); losses.append(loss)
+            peak_rss = max(peak_rss, _rss_gb()) if not math.isnan(peak_rss) else peak_rss
+            store.heartbeat(run_id)
+            warn = swap.check(dt)
+            if warn:
+                store.emit(run_id, "swap_warning", warn)
+            if step % tr["logging_steps"] == 0:
+                store.log_metrics(run_id, step, {"loss": loss, "lr": sched.get_last_lr()[0], "step_s": dt, "rss_gb": peak_rss, "path": obj.last_path})
+            if ckpt_on and step % save_every == 0:
+                save(f"step_{step:06d}")
+            if step % eval_every == 0:
+                dl = dev_loss()
+                if dl is not None:
+                    store.log_metrics(run_id, step, {"dev_loss": dl})
+        train_seconds = time.perf_counter() - t_train
+
+    store.transition(run_id, "finishing")
+    dl = dev_loss()
+    dev_acc = None
+    if canonical == "classification" and dev_idx:
+        dev_acc = _dev_accuracy(net, tok, engine, [records[i] for i in dev_idx[:max_dev_gen]], cfg, device, lm)
+    if tr["save_checkpoints"]["save_final"]:
+        save("final")
+    order_s = sorted(step_times)
+    summary = {
+        "status": STATUS_OK, "suite": "run", "run_id": run_id, "objective": obj_cfg["type"], "loss_path": obj.last_path,
+        "steps": step, "train_rows": len(train_idx), "dev_rows": len(dev_idx), "trainable_params": n_train_params,
+        "first_loss": losses[0], "last_loss": losses[-1], "mean_last10_loss": sum(losses[-10:]) / len(losses[-10:]),
+        "dev_loss": dl, "dev_accuracy": dev_acc["accuracy"] if dev_acc else None, "dev_accuracy_rows": dev_acc["n"] if dev_acc else None,
+        "dev_other_rate": dev_acc["other_rate"] if dev_acc else None,
+        "step_seconds_median": order_s[len(order_s) // 2], "train_seconds": train_seconds,
+        "tokens_per_second": tokens_seen / max(train_seconds, 1e-9), "peak_rss_gb": None if math.isnan(peak_rss) else round(peak_rss, 3),
+        "device": device, "precision": precision, "wall_seconds": time.time() - t_start,
+        "provenance": Provenance.capture(run_id=run_id, config_hash=store.get(run_id)["config_hash"], seed=cfg["splits"]["seed"],
+                                        model_revision=mdl.get("revision"), dataset_sha=sp.frozen_sha, n=len(records)).to_dict(),
+    }
+    store.write_run_summary(run_id, summary)
+    store.transition(run_id, "completed")
+    return summary
+
+
+def _dev_accuracy(net, tok, engine, recs, cfg, device, lm) -> Dict[str, Any]:
+    """Greedy generation on dev rows; a prediction that is not one of the label words counts as an error (and as 'other')."""
+    import torch
+    from infinitune.data.templates import _render_jinja
+    pt = cfg["preprocessing"]["prompt_template"]
+    words = sorted({r["label"] for r in recs})
+    longest = max(len(tok.encode(" " + w, add_special_tokens=False)) for w in words) + 1
+    net.eval()
+    correct = other = 0
+    for r in recs:
+        prompt = _render_jinja(pt, input=r["input"], label="", target="")
+        ids = torch.tensor([engine.generation_prompt_ids(prompt)], device=device)
+        with torch.no_grad():
+            out = net.generate(input_ids=ids, attention_mask=torch.ones_like(ids), max_new_tokens=longest, do_sample=False, pad_token_id=tok.pad_token_id)
+        text = tok.decode(out[0, ids.shape[1]:], skip_special_tokens=True).strip().lower()
+        pred = next((w for w in words if text.startswith(str(w).lower())), None)
+        correct += int(pred == r["label"])
+        other += int(pred is None)
+    net.train()
+    n = len(recs)
+    return {"accuracy": correct / n, "other_rate": other / n, "n": n}
+
+
+_ACTIVE: Dict[str, threading.Thread] = {}
+_LOCK = threading.Lock()
+
+
+def start_in_thread(store: RunStore, run_id: str) -> bool:
+    """Run in a background thread. One run at a time per process (a second request returns False)."""
+    with _LOCK:
+        if any(t.is_alive() for t in _ACTIVE.values()):
+            return False
+        t = threading.Thread(target=lambda: execute_run(store, run_id), name=f"run-{run_id}", daemon=True)
+        _ACTIVE[run_id] = t
+        t.start()
+        return True
