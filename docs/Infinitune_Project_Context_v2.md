@@ -14,7 +14,7 @@
 
 v1 was a streaming LoRA fine-tuning demo (Kafka → trainer → live inference server) whose headline numbers were partly produced by code that did not run a model. v2 keeps that idea but wraps it in a **control plane**: a data layer that accepts messy input and says what it found, one chat-template/label-mask engine shared by training, evaluation and serving, a typed config, a run store with an event stream, a task-aware evaluation framework with a statistical promotion gate, a hardware **fit checker** that says *Runs / Tight / Won't run* before a download, a local web service and CLI, adapter export with integrity and compatibility checks, a feedback store, and an OpenAI-compatible serving layer with micro-batching and canary routing. Every number the system writes carries provenance, and a CI lint bans the patterns that fabricated results in v1.
 
-What v2 does **not** yet do: it has not been run on a GPU, an Apple-silicon Mac or Colab; its probe has no UI button, GGUF/MLX export and most UI pages are not built; and the one real training run through its own executor was a tiny CPU smoke test (§4.5, §6). See §12.
+What v2 does **not** yet do: it has not been run on a GPU, an Apple-silicon Mac or Colab; the one real training run through its own executor family is a CPU run on invented data with distilgpt2 (§4.5, §6, §4.14); BERTScore, QLoRA/nf4 training, GRPO, MLX/Unsloth trainers, MLX serving and any real vLLM/llama.cpp run are not built or not run; and GGUF conversion is only planned unless llama.cpp is installed. See §12.
 
 ---
 
@@ -197,16 +197,17 @@ This is the component that answers "before I download 16 GB, can my laptop do it
 - **Probe + calibration (`probe.py`, `probe_worker.py`, 3 tests).** `probe(config)` runs a few REAL steps in a child process (so the OS peak is that run's), compares the peak working set with the static estimate for the same settings, appends the pair to a calibration log, and fits `Calibration` (median ratio) per machine key. A failed probe returns `status: error` with the reason and no number. Verdicts use `source: static_estimate` until a calibration is passed to `advise(..., calibration=)`; the advisor loads the log through `run_check` (next bullet).
 - **Validation done:** 33 unit tests; catalog parameter counts checked against Hub `config.json` for 9 of 10 models (**MEASURED, 2026-12-02**; `Llama-3.1-8B` is gated and **UNVERIFIED**); distilgpt2's computed parameter count is 1.1% off the real checkpoint (biases and learned positions), so the test tolerance is 2%.
 - **First real validation (MEASURED, CPU, distilgpt2 fp32, batch 8, seq 128, 5 steps; `reports/measured/probe_distilgpt2.json`, log in `reports/measured/calibration_log.jsonl`):** with the data profile supplied (so response lengths are known), the static estimate was **1.18 GB vs 1.33 GB measured with the response-only head (estimate 11% LOW, i.e. optimistic)** and **1.85 GB vs 1.66 GB with full logits (estimate 11% high)**. An earlier probe without the profile over-predicted the response-only case by 40%. Two points on one small model on one CPU: this does **not** establish the ≤ 15% median-error target, and the optimistic miss is the dangerous direction (a likely cause, not verified: the CPU process baseline of torch + transformers is larger than the 0.3 GB the estimator adds for overhead). Nothing is known for GPUs, a Mac or larger models.
-- **Calibration is now used.** `run_check` loads the calibration log for this machine's key (device, cores, RAM; a what-if machine never inherits it), passes it to the advisor, marks the verdict `calibrated` and adds a note with n and the median error. `infinitune probe CONFIG` runs the probe from the CLI and logs it (default `~/.infinitune/calibration.jsonl`, override with `INFINITUNE_CALIBRATION_LOG`). There is no UI button for it yet.
+- **Second validation after the padded-length fix (MEASURED, CPU fp32, batch 8, seq cap 128, 3 steps; `benchmarks/probe_estimate.py` → `reports/measured/probe_estimate.json`; the pre-fix run is kept as `probe_estimate_before_padded_seq.json`).** The first version of the memory model sized activations and logits at the *configured* sequence length, but batches pad only to their longest row. That made every estimate too high (12–38% above measured over 3 models × 2 loss paths; median error 31.9%). `Settings.padded_seq`/`mem_seq` now use the padded batch length from the data profile, and the CPU overhead constant moved from 0.30 to 0.45 GB (measured resident size after importing torch/transformers/peft was 0.39 GB). After the change, over the same 6 cases the estimate ranged from **9% below to 8% above** the measured peak, **median absolute error 3.3%**. Caveats that matter: (a) the fix was diagnosed on this same data, so these 6 points are **not an independent validation**; (b) one CPU, fp32 only, models of 82M–494M parameters, 3 steps each; (c) the 9%-low case (distilgpt2, response-only head) is the optimistic direction, so the TIGHT band (75–95%) is what protects users, and the verdict still says `source: static_estimate` until a calibration log exists; (d) no GPU, no bf16/nf4, no larger model, no Mac. The ≤15% median-error target is **met on this machine's sample, not established in general**.
+- **Calibration is now used.** `run_check` loads the calibration log for this machine's key (device, cores, RAM; a what-if machine never inherits it), passes it to the advisor, marks the verdict `calibrated` and adds a note with n and the median error. `infinitune probe CONFIG` runs the probe from the CLI and logs it (default `~/.infinitune/calibration.jsonl`, override with `INFINITUNE_CALIBRATION_LOG`). The UI Configure page has a probe button that runs the probe as a background job (`POST /api/probe`, poll `GET /api/jobs/{id}`; one heavy job at a time, a second start gets 409 `busy`). TESTED with a real 2-step probe on distilgpt2.
 - **Validation NOT done beyond that:** no GPU/Mac peaks, no larger model. The M4 7B 4-bit figure is 8.5 GB here (MLX group-scale overhead) versus 8.2 in the reference doc; neither was measured on a Mac.
 
 ### 4.7 `infinitune/eval/` — task-aware evaluation
 
 - **`planner.py`** profiles the task (output kind: closed label, short text, JSON, long text, preference…) and selects from `eval_registry.yaml` the metrics that apply, hides irrelevant ones **with a reason** (no BLEU on a sentiment label), picks **one primary metric** for decisions, and requires a baseline. Conditions in the registry are evaluated by a **safe AST evaluator** (names, comparisons, boolean ops, `+ - * /`; no calls, no attribute access). Unmeasured booleans must be defaulted to False because a bare unknown name evaluates as a truthy string — a known sharp edge, tested.
-- **`metrics.py`** implements 26 of the 49 metrics in the registry (MEASURED by counting `IMPLEMENTED` against `eval_registry.yaml`): accuracy, balanced accuracy, macro-F1, per-class F1, MCC, confusion matrix, AUROC, ECE, exact match, token F1, forced-choice accuracy, format-valid rate, JSON-valid rate, hamming loss, subset accuracy, MAE, Spearman, within-1 accuracy, numeric-answer accuracy, perplexity, held-out loss, bits-per-byte, length stats, repetition rate, stop rate, preference accuracy. Each returns a result with a CI where the registry declares one, or `not_run` naming the missing input. **The other 23 are NOT implemented** and return `not_run`: schema_valid_rate, field_f1, pass_at_k, rouge_l, chrf, bleu, bertscore, slot_fact_recall, contradiction_rate, judge pairwise/rubric, refusal_rate, reward_margin, prequential_accuracy, plateau_detector, forgetting_matrix, anchor_regression, drift_recovery, freshness_latency, gate_decisions, train_tokens_per_s, peak_memory, ttft_itl_latency.
+- **`metrics.py`** implements **48 of the 49** metrics in the registry (MEASURED by counting `IMPLEMENTED` against `eval_registry.yaml`; 26 in `metrics.py`, 22 added in `_metrics_extra.py`). Core: accuracy, balanced accuracy, macro-F1, per-class F1, MCC, confusion matrix, AUROC, ECE, exact match, token F1, forced-choice accuracy, format-valid, JSON-valid, hamming loss, subset accuracy, MAE, Spearman, within-1, numeric-answer accuracy, perplexity, held-out loss, bits-per-byte, length stats, repetition rate, stop rate, preference accuracy. Added: schema_valid_rate, field_f1, ROUGE-L, BLEU, chrF, slot_fact_recall, contradiction_rate, refusal_rate, reward_margin, prequential_accuracy, plateau_detector, forgetting_matrix, drift_recovery, freshness_latency, gate_decisions, train_tokens_per_s, peak_memory, ttft_itl_latency, pass_at_k, judge pairwise/rubric, anchor_regression. Each returns a result with a CI where the registry declares one, or `not_run` naming the missing input. **Honest limits:** BLEU and chrF are this repository's own implementations (edge cases tested: disjoint text scores 0, zero-length n-gram orders are skipped) and were **not cross-checked against sacreBLEU**; `pass_at_k`, the judge metrics and `anchor_regression` **aggregate results the caller supplies** (nothing here executes generated code, calls a judge model, or ships an anchor set; `anchor_regression` returns `not_run` without one); the contradiction detector only compares numeric slots; **BERTScore is the one metric still NOT implemented** (needs an encoder model download) and returns `not_run`.
 - **`gate.py`** decides promotion: one-sided paired bootstrap on identical example IDs, exact McNemar for 0/1 scores, and per-metric guardrail tolerances (an unmeasured guardrail cannot be waived). A candidate must beat the baseline by more than noise or it is not promoted. `ModelRegistry` keeps versions with promote/rollback.
 - **Why not leave evaluation to a library (lm-eval-harness etc.)?** They score fixed benchmarks; the gap here is *choosing metrics from the task and refusing weak evidence*. The planner can still call a library metric later.
-- The gate is **TESTED on synthetic outcomes**; the planned 5% label-flip gate-safety suite was **NOT run**. It has **not been run against a real candidate/baseline pair** inside a live loop.
+- The gate is **TESTED on synthetic outcomes** and now **on a live loop** (§4.14): a label-flip scenario was run end to end on CPU and the gate refused the poisoned candidate (`reports/measured/gate_safety.json`). That task is trivially easy (candidate accuracy 1.0 vs 0.0, so the confidence interval has zero width); it shows the plumbing works and that a catastrophic regression is refused, **not** that the gate is sensitive to small, realistic margins. A small-margin sensitivity test was **NOT run**.
 
 ### 4.8 `infinitune/store/` — run store and events
 
@@ -214,16 +215,17 @@ SQLite index + one directory per run: `config.resolved.yaml`, `manifest.json`, `
 
 ### 4.9 `infinitune/service/` and the UI
 
-- FastAPI app. Endpoints for health, machine, config resolve/schema, data upload/profile, fit check, eval plan, runs (create/list/show/stop/events), catalog.
+- FastAPI app. Endpoints: health, machine, config resolve/schema, data upload/profile (optional `sample`), fit check, eval plan, runs (create/list/show/stop/events), catalog; plus `POST /api/probe`, `POST /api/cycles`, `GET /api/jobs/{id}` (background jobs, one heavy job at a time), `/api/registry` (+ `promote` requiring a reason, `rollback`), `POST /api/feedback` and `GET /api/feedback/{tenant}`, `/api/playground/config` and `POST /api/playground` (proxy; loopback `http` targets only, so the UI cannot be used to reach other hosts).
 - **Security:** loopback bind only (`--allow-remote` is an explicit flag), per-launch random token accepted as header, Bearer, or HttpOnly + SameSite=Strict cookie (a `?token=` link sets the cookie and redirects), `Host` allow-list (DNS-rebinding defence), `Origin` check on mutating requests (cross-origin refused even with a valid token), body size caps, streamed uploads with a size cap that cleans up partial files, safe filenames, strict CSP (`script-src 'self'`, no inline scripts), structured errors without tracebacks. TESTED (15 tests; SSE tested against a live server).
-- **UI:** one static page (`index.html`, `app.css`, `app.js`) covering config check with a fit panel, data profile, and run list. **Not built:** Playground, Evals page, Configure form, Data studio, notifications, remote/Colab UI.
+- **UI:** a static page set (`index.html`, `app.css`, `app.js`, `pages.js`; no inline script, values written with `textContent` only, TESTED by a static check and a browser smoke test that found and fixed two rendering bugs). Pages: Check (config + fit panel), Data (profile with a sample showing how columns were read), Configure (validate, metric plan, probe and cycle buttons), Registry (versions, history, manual promote/rollback requiring a reason), Playground (loopback proxy to a serving URL), Feedback, notifications, and the run list. **Not built:** a Data-studio editor, remote/Colab UI.
 
 ### 4.10 `infinitune/export/`
 
 - `adapter.py`: `export_adapter` copies weights + config and writes `manifest.json` (base model, revision, template hash, rank, targets, per-file SHA-256, config with secrets scrubbed, metrics, provenance, licenses). Pickle (`.bin`) weights are flagged. `verify_adapter` returns problems for a missing file, a digest mismatch or an unknown format version. `ollama_modelfile` renders text. `push_to_hub` is **dry-run by default**, requires `confirm=True` to act, and **was never executed**.
 - `compat.py`: `check_adapter_compat` refuses base-model mismatch, rank above the engine limit, unsupported target modules, template-hash mismatch and pickle weights; revision problems are warnings.
 - `card.py`: renders a model card and screens dataset/model licenses (flags non-commercial or unknown).
-- **NOT IMPLEMENTED:** merged-weight export, GGUF/MLX conversion, MLX↔PEFT converter.
+- `merged.py`: `export_merged` verifies the bundle, loads the base model, merges the adapter and writes a plain `model.safetensors` plus `merge_manifest.json` (file digests, template hash), refusing a corrupt bundle, a base-model mismatch or an occupied target; **TESTED on a real distilgpt2 LoRA with a non-zero B matrix** (max logit difference vs the adapter model < 1e-3, merged model has no LoRA parameters). `gguf_plan` / `run_gguf` produce a GGUF only if llama.cpp's converter is found (`LLAMA_CPP_DIR`); otherwise the result is `not_run` with the reason, and a converter that exits 0 without writing a file is reported as an error. **GGUF conversion itself was never run against real llama.cpp** (tested with stub converters). `infinitune export SOURCE --out DIR [--merged [--gguf OUTTYPE]]` exposes these.
+- **NOT IMPLEMENTED:** MLX conversion and the MLX↔PEFT converter.
 
 ### 4.11 `infinitune/serve/` — serving
 
@@ -234,17 +236,34 @@ SQLite index + one directory per run: `config.resolved.yaml`, `manifest.json`, `
 - `peft_backend.py`: the reference engine (HF transformers + PEFT). Loads an adapter only after bundle-digest verification, base-model/template-hash compatibility, and an optional registry digest. Multi-adapter with an **LRU** (pinned promoted version), left-padded batches grouped per adapter and sampling settings, per-group error isolation.
 - CLI: `infinitune serve BASE -a NAME=PATH [--canary NAME --canary-pct N | --shadow] [--api-key K]`; refuses a non-loopback bind without a key.
 - **TESTED (15 tests):** batching, isolation, queue limits, routing determinism and canary share (17–23% accepted for a 20% setting over 4,000 keys), validation, auth, metrics, streaming, and a **real distilgpt2 PEFT adapter** (rejected on base/template mismatch and on a tampered digest; a random-init LoRA changes output vs "base"; left-padded batching gives the same greedy answer as a single request; LRU eviction).
-- **NOT MEASURED:** throughput gain from micro-batching on any real workload. **NOT IMPLEMENTED:** vLLM, llama.cpp and MLX backends (the interface exists so they can be added), hot-swap into a running vLLM, and the in-process adapter swap lock from v1's `inference.py` (v1's path is unchanged).
+- `remote_backends.py`: `VllmBackend` and `LlamaCppBackend` talk to a running vLLM / llama.cpp server over its OpenAI-compatible HTTP API behind the same `ServingBackend` interface. Bundle verification, digest and compatibility checks run in the control plane before anything is sent; a per-request failure fails only that request; 4xx is not retried. **TESTED against a fake HTTP server only (`tests/test_remote_backends.py`); never run against real vLLM or llama.cpp.** The `serve` CLI selects them with `--backend vllm|llamacpp --server-url … --server-model …`.
+- `api.py` also accepts `POST /v1/feedback` (see §4.12).
+- **NOT MEASURED:** throughput gain from micro-batching or from any engine. **NOT IMPLEMENTED:** MLX serving and hot-swap into a running vLLM; v1's in-process adapter swap lock in `inference.py` is unchanged.
 
 ### 4.12 `infinitune/feedback/`
 
-An event schema (`schemas/feedback_event.json`: accept/reject/edit/rating/preference with request id, adapter version, tenant), a per-tenant store (idempotent, optional redaction on the way in, retention, deterministic held-out slice), a review queue with a policy, and a train-trigger policy with a budget (new examples, drift, time since last train). TESTED (9 tests). **NOT IMPLEMENTED:** HTTP/Kafka ingestion endpoints, GRPO/online RL, scheduled retraining.
+An event schema (`schemas/feedback_event.json`: accept/reject/edit/rating/preference with request id, adapter version, tenant), a per-tenant store (idempotent, optional redaction on the way in, retention, deterministic held-out slice), a review queue with a policy, and a train-trigger policy with a budget (new examples, drift, time since last train). TESTED (9 store tests + HTTP tests). HTTP ingest exists on both the serving API (`POST /v1/feedback`) and the UI service (`POST /api/feedback`, per-tenant, idempotent, PII redaction on by default). **NOT IMPLEMENTED:** Kafka ingestion, GRPO/online RL, scheduled retraining.
 
 ### 4.13 `infinitune/cli.py`
 
-`doctor`, `check`, `quickstart`, `ui`, `serve`, `data inspect`, `config explain|validate|schema`, `eval plan`, `runs list|show`. Exit codes: 0 ok, 1 input problem, 2 the answer is "no" (won't run, invalid, unusable) so scripts can branch. TESTED (20 tests). **Not built:** `train`, `reproduce`, `doctor --fix`, `export` verbs.
+`doctor [--fix]`, `check`, `quickstart`, `ui [--serving-url --serving-key]`, `serve [--feedback-dir --backend --server-url --server-model]`, `probe`, `data inspect`, `config explain|validate|schema`, `eval plan`, `runs list|show`, `train`, `cycle`, `registry show|promote|rollback`, `export adapter|merged|gguf`, `reproduce`. `doctor --fix` only **prints** suggested commands; it never changes the machine. Exit codes: 0 ok, 1 input problem, 2 the answer is "no" (won't run, invalid, unusable) so scripts can branch. TESTED (`tests/test_cli*.py`, `test_cli_lifecycle.py`).
 
-### 4.14 What stayed from v1 (unchanged)
+### 4.14 `infinitune/train/cycle.py` — the train → score → gate → promote loop
+
+`run_cycle(store, registry, cfg, records=…, gate=GateConfig(…), eval_records=…)`:
+
+1. Split off trusted evaluation rows. Trusted `eval_records` **never feed training**; any row whose input also appears in training is removed by input hash, and a set that is entirely leaked is refused (`RunFailed`).
+2. Train through the executor, export the adapter bundle (manifest + digests).
+3. Score the **candidate from its on-disk bundle** and the **incumbent** (the promoted version, or the base model on the first cycle) on the *same* trusted rows. Scores are 0/1 correctness for classification, otherwise negative per-row loss. `GateConfig(primary="auto")` takes the metric from the scorer.
+4. Gate (paired bootstrap / exact McNemar / guardrails). Every candidate is registered with its decision, **promoted or not**, so a refusal is on the record. Promotion happens only if the gate allows (or `manual_promote=True`, which is marked `manual` in the history). A failed or diverged training run never reaches the gate.
+5. `ModelRegistry` persists atomically (`save/load`), refuses a damaged file (unknown promoted version, unsupported format).
+
+**Live gate-safety run (MEASURED, CPU, distilgpt2 + LoRA r8, 60 steps, 320 invented train rows per cycle, 100 trusted rows; `benchmarks/gate_safety.py` → `reports/measured/gate_safety.json`):** (1) clean candidate vs base model: accuracy 1.0 vs 0.0, promoted; (2) candidate trained on label-flipped feedback vs v1: accuracy 0.0 vs 1.0, **refused, promoted pointer stayed on v1**; (3) a fresh clean candidate under a superiority gate: 1.0 vs 1.0, not promoted ("no improvement"). Also TESTED in `tests/test_cycle.py` and over HTTP in `tests/test_service_jobs.py`.
+
+**Read this narrowly:** invented, trivially separable data; two extreme cases and one tie; a zero-width confidence interval. Gate sensitivity on small or noisy differences, real datasets, larger models and generative metrics is **NOT measured**.
+
+
+### 4.15 What stayed from v1 (unchanged)
 
 `producer.py`, `trainer.py`, `inference.py`, `evaluate.py`, `utils/` (stream protocol v2, checkpoint manager, stream filter, continual engine, serving router), the Colab notebooks, `output/` runs. See the v1 document for their detail. v2's new packages do not yet *replace* these; they are the foundation they should migrate onto.
 
@@ -255,8 +274,8 @@ An event schema (`schemas/feedback_event.json`: accept/reject/edit/rating/prefer
 1. `infinitune data inspect mydata.csv` → source reader (encoding fallbacks, DLQ) → format detection (`ok/ask/…` with evidence) → normalisation → profile (lengths, balance, duplicates, PII, contamination).
 2. `infinitune check config.yaml --data mydata.csv` → config resolve (typed, sources tracked) → data profile feeds token statistics → doctor (or catalog machine) → estimator → advisor → verdict, biggest consumer, ranked fixes, bottlenecks.
 3. `eval plan` → task profile → metrics shown/hidden with reasons → primary metric, baseline required.
-4. (Training: v1 trainer or library calls using `TemplateEngine`, `lm_head`, `objectives`; run state in `store/`.)
-5. `gate` compares the candidate with the baseline on identical IDs; `ModelRegistry` promotes or rolls back.
+4. `infinitune train CONFIG` (or `cycle`) → executor trains with `TemplateEngine`, `lm_head`, `objectives`; run state, events and summary go to `store/`.
+5. `infinitune cycle` / `POST /api/cycles` → `run_cycle` scores candidate and incumbent on the same trusted rows, the gate decides, `ModelRegistry` records every candidate and promotes or refuses; `registry promote|rollback` is the manual override (reason required).
 6. `export_adapter` writes the bundle + manifest + card; `infinitune serve` loads it after verification and serves `/v1/*`, optionally canarying a candidate.
 7. Feedback events accumulate in `feedback/` and, reviewed, become preference pairs for the next run.
 
@@ -279,6 +298,8 @@ Every step writes status + provenance; a failure at any step is a structured err
 | Bounded event queues; replay from the log, not the queue | `store/events.py` | TESTED |
 | Single SQLite index, run state in files | `store/` | TESTED (reindex from directories) |
 | Auto micro-batch back-off, swap watch, sleep inhibitor | `train/runtime.py` | TESTED with simulation; not on real pressure |
+| Padded-length memory model (activations/logits sized by the batch's longest row) | `fit/advisor.py`, `fit/estimator.py` | MEASURED on 6 CPU cases: median error 31.9% → 3.3% (§4.6); same data as the diagnosis, not independent |
+| Score the candidate from its exported bundle, not from memory | `train/cycle.py` | TESTED: round trip through disk gives the identical score |
 
 **Measured smoke run (executor, CPU).** `benchmarks/measure_executor.py`: distilgpt2 + LoRA r8, fp32, batch 8, 60 steps, 600 **invented** sentiment rows (each variant in its own process, one run each; raw summaries in `reports/measured/`). Windows 11, Python 3.13, torch 2.9 CPU, 18 logical cores, 15.7 GB RAM.
 
@@ -308,9 +329,9 @@ Read this narrowly: one run per cell, one small model (distilgpt2, 50k vocabular
 | Typed pydantic config with `extra=forbid` | Keep dict-of-dicts YAML; Hydra | Typos silently ignored in v1; suggestions are user-friendly. | Tests on typo, migration, layering. |
 | Adapters as signed bundles | Kafka frames (v1); object-store pointer only | Verifiable offline; engine-neutral; works with vLLM/llama.cpp loaders. | Digest-tamper test with a real adapter. |
 | Registry-driven metrics chosen by task | A fixed metric set | Prevents reporting irrelevant numbers (e.g. BLEU on a label). | Planner tests over task profiles. |
-| Paired bootstrap + exact McNemar for the gate | A fixed accuracy threshold; t-test | Same examples on both models; small-n correctness. | Synthetic-outcome tests only; no label-flip injection run. |
-| Static memory model first, probe/calibration later | Always run a probe | Instant answer before any download. | Parameter counts vs the Hub; then one real probe pair on distilgpt2 (estimate 11–40% above measured, §4.6); **memory accuracy unvalidated**. |
-| Reference PEFT backend + interface | Embed vLLM now | vLLM needs a GPU/Linux; the interface lets it plug in. | Interface exercised by a fake and a real backend. |
+| Paired bootstrap + exact McNemar for the gate | A fixed accuracy threshold; t-test | Same examples on both models; small-n correctness. | Synthetic-outcome tests, plus one live label-flip run on CPU (§4.14; trivially easy task, small-margin sensitivity not shown). |
+| Static memory model first, probe/calibration later | Always run a probe | Instant answer before any download. | Parameter counts vs the Hub; then one real probe pair on distilgpt2 (§4.6: first 11% low / 11% high, then after the padded-length fix 9% low to 8% above on 6 CPU cases, median 3.3%); **accuracy on GPUs, Macs and larger models unvalidated**. |
+| Reference PEFT backend + interface | Embed vLLM now | vLLM needs a GPU/Linux; the interface lets it plug in. | Interface exercised by a fake, a real PEFT backend, and HTTP backends against a fake server (never real vLLM/llama.cpp). |
 | Kafka optional | Keep mandatory | Most users have one machine. | Kafka code path untouched and untested here. |
 | Python 3.11+ only | Support 3.10 | `kafka-python 2.0.2` breaks on 3.12+; modern deps. | Suite passes on 3.13. |
 | Regex PII with Luhn | Presidio/NER | No heavy model dependency. | Tests on constructed cases; **misses names/addresses by design.** |
@@ -321,17 +342,22 @@ Read this narrowly: one run per cell, one small model (distilgpt2, 50k vocabular
 
 | Evidence | Result |
 |---|---|
-| Full test suite (`pytest tests`) | 609 passed, 2 skipped (§8.1) |
+| Full test suite (`pytest tests`) | 669 passed, 2 skipped (§8.1) |
 | Fabrication lint (`tools/lint_fabrication.py`) | Clean after two reviewed allowlist entries (best-effort span locator; best-effort unwrap of a PEFT model) |
 | Golden chat templates on real tokenizers | 5 families pass; 2 real bugs fixed |
 | Catalog vs Hub `config.json` | 9 of 10 verified 2026-12-02; Llama-3.1-8B UNVERIFIED (gated) |
 | Real adapter served through the PEFT backend | distilgpt2 + random LoRA: integrity, compatibility, isolation, LRU, streaming pass |
 | Real re-score of run10 checkpoints | Ran; gate failed (§1.4) |
+| Live label-flip gate-safety run | Ran on CPU: poisoned candidate refused, promoted pointer unchanged (§4.14; easy task) |
+| Padded-length memory model vs probe | 6 CPU cases: median error 31.9% → 3.3% (§4.6; not independent) |
+| Merged export | Real distilgpt2 LoRA: merged-model logits within 1e-3 of the adapter model |
+| Registry / cycle / probe over HTTP | Real 2-step probe and a real cycle ran as service jobs (`tests/test_service_jobs.py`) |
+| UI | Static checks (no inline script, no innerHTML) and one browser smoke test; no automated browser test suite |
 | Quickstart (`infinitune quickstart`) | Ran end-to-end on this machine in a scratch folder (not committed) |
 
 ### 8.1 Test totals
 
-Final full run on the committed branch (Python 3.13, CPU, 2026-12-03, `pytest tests -rs`, after the executor, resume, preference-objective and probe work): **621 passed, 2 skipped, 0 failed** in 314 s (MEASURED); fabrication lint clean. The 2 skips are the gated Llama-3.1-8B catalog check (`GatedRepoError`, so UNVERIFIED) and an optional comparison against the `river` package (not installed). Earlier in the work, two failures (an old test pinned `kafka-python==2.0.2`; two lint findings) were fixed and re-run. **CI (`.github/workflows/ci.yml`) was written but has never run.**
+Final full run on the committed branch (Python 3.13, CPU, 2026-12-03, `pytest tests -q -rs`, after the cycle, CLI lifecycle, UI, feedback, memory-model and remote-backend work): **669 passed, 2 skipped, 0 failed** in 425 s (MEASURED); fabrication lint clean. The 2 skips are the gated Llama-3.1-8B catalog check (`GatedRepoError`, so UNVERIFIED) and an optional comparison against the `river` package (not installed). Earlier in the work, failures (an old test pinned `kafka-python==2.0.2`; lint findings; a recursion bug in `make_run_splits`; two UI rendering bugs; wrong BLEU/chrF edge cases) were found and fixed, then re-run. A passing suite shows the code does what the tests check; most model-facing tests use distilgpt2 on CPU and small invented data. **CI (`.github/workflows/ci.yml`) was written but has never run.****
 
 ---
 
@@ -354,6 +380,11 @@ Final full run on the committed branch (Python 3.13, CPU, 2026-12-03, `pytest te
 .venv\Scripts\python.exe -m infinitune.cli check path\to\config.yaml --data path\to\data.csv
 .venv\Scripts\python.exe -m infinitune.cli ui
 .venv\Scripts\python.exe -m infinitune.cli serve distilgpt2 -a prod=path\to\bundle
+.venv\Scripts\python.exe -m infinitune.cli train path\to\config.yaml
+.venv\Scripts\python.exe -m infinitune.cli cycle path\to\config.yaml --eval path\to\trusted.jsonl
+.venv\Scripts\python.exe -m infinitune.cli registry show
+.venv\Scripts\python.exe -m infinitune.cli export v1 --out path\to\out --merged
+.venv\Scripts\python.exe -m infinitune.cli probe path\to\config.yaml
 .venv\Scripts\python.exe -m pytest tests -q
 .venv\Scripts\python.exe tools\lint_fabrication.py
 ```
@@ -364,7 +395,7 @@ Final full run on the committed branch (Python 3.13, CPU, 2026-12-03, `pytest te
 
 ## 11. Known limitations that are design choices, not bugs
 
-- Decoder-only text models; LoRA/QLoRA adapters only; no MoE, no encoder-decoder, no vision/audio.
+- Decoder-only text models; LoRA adapters only (QLoRA/nf4 *training* is not implemented); no MoE, no encoder-decoder, no vision/audio.
 - Single user, single machine. No multi-tenant auth, no cluster scheduling.
 - Hyperparameter defaults are starting points.
 - PII detection is pattern-based.
@@ -375,25 +406,27 @@ Final full run on the committed branch (Python 3.13, CPU, 2026-12-03, `pytest te
 ## 12. NOT RUN / NOT IMPLEMENTED (complete list)
 
 **Never run on real hardware or services**
-- Any GPU, Apple-silicon/MPS/MLX, or Colab run. No hardware-matrix results.
-- The CI workflow.
+- Any GPU, Apple-silicon/MPS/MLX, or Colab run. No hardware-matrix results; bf16/fp16/nf4 memory and speed are formulas, not measurements.
+- The CI workflow (`.github/workflows/ci.yml` was written, never executed).
 - Kafka paths (producer, trainer, inference) with the v2 packages; all SDE-1…6 suites.
-- Any real training run beyond the CPU smoke test in §6 (no GPU/Mac run; response-only lm_head memory/speed on Qwen2.5-0.5B not measured).
+- Any training run beyond the CPU runs on invented data with distilgpt2 (§4.14, §6); response-only lm_head memory/speed on Qwen2.5-0.5B was only probed for memory (3 steps), not run as a full training comparison.
 - Real ablation, drift (ADWIN) and prequential-streaming runs (the code is real; no run was made).
-- Hub push (dry-run only).
+- Hub push (dry-run only; never executed).
+- Real vLLM and llama.cpp servers (backends tested against a fake HTTP server only); real llama.cpp GGUF conversion (stub converters only).
+- A real LLM-judge call, `lm-eval-harness`, code execution for pass@k, or any shipped anchor set (the metrics aggregate caller-supplied results).
 
 **Not implemented**
-
-- QLoRA/nf4 **training**; classification-head objective; GRPO / online RL; base-model migration.
-- Trainer backends (MLX, Unsloth); MLX↔PEFT converter; GGUF/MLX/merged-weight export.
-- vLLM, llama.cpp, MLX serving backends; throughput comparison.
-- 23 of 49 registry metrics, including BERTScore, ROUGE, BLEU, chrF, pass@k, LLM judge, field-F1, prequential accuracy, plateau detector and forgetting matrix (they return `not_run`).
-- UI: Playground, Evals page, Configure form, Data studio, notifications, remote/Colab UI.
-- Feedback ingestion over HTTP/Kafka; experiment-tracker exporters; `reproduce`, `doctor --fix`, `train`, `export` CLI verbs.
+- BERTScore (the only registry metric without an implementation: 48 of 49 exist).
+- QLoRA/nf4 **training** (needs CUDA + bitsandbytes); classification-*head* objective (classification is done as constrained label generation); GRPO / online RL; base-model migration.
+- Trainer backends (MLX, Unsloth); MLX↔PEFT converter; MLX conversion/serving.
+- Kafka offsets in checkpoints (crash-safe streaming resume) and Kafka feedback ingestion; experiment-tracker exporters; scheduled retraining.
+- UI: Data-studio editor, remote/Colab UI.
 
 **Not verified**
-- Llama-3.1-8B catalog entry (gated).
-- Memory-estimate accuracy; data-format detection precision on real data; MinHash recall on real corpora; micro-batching speed-up.
+- Llama-3.1-8B catalog entry (gated, UNVERIFIED).
+- Memory-estimate accuracy beyond 6 CPU fp32 cases on one machine (and those were used to diagnose the fix); data-format detection precision on real data; MinHash recall on real corpora; micro-batching speed-up.
+- Gate sensitivity at small margins and on real data.
+- BLEU/chrF against sacreBLEU; PII detection recall (regex only).
 - Cause of the run10 re-score difference (§1.4).
 - Template golden tests cover 5 families; Gemma not tested.
 
@@ -401,9 +434,9 @@ Final full run on the committed branch (Python 3.13, CPU, 2026-12-03, `pytest te
 
 ## 13. Suggested next steps (in order)
 
-1. Run the suite and CI on a clean Python 3.11/3.12 and a GPU machine; fix whatever breaks.
-2. Add a probe button to the UI; investigate the optimistic CPU miss; **measure** peak memory and tokens/s on a larger model, one NVIDIA GPU and one Mac; update the advisor's claims with those numbers.
+1. Run the suite and CI on a clean Python 3.11/3.12 and on a GPU machine; fix whatever breaks.
+2. **Measure** peak memory and tokens/s on a larger model, one NVIDIA GPU (bf16 and nf4) and one Mac, with a held-out set of configs not used to tune the estimator; update the advisor's claims with those numbers.
 3. Investigate the re-score discrepancy (evaluate with the original `evaluate.py` path on the same pool).
-4. Wire the gate and registry to a real train → evaluate → promote loop, then run the gate-safety test (label-flip injection) against a live loop.
-5. Add the vLLM backend and **measure** serving throughput and swap latency; re-run SDE suites.
-6. Fill in the remaining metrics, UI pages and feedback ingestion.
+4. Re-run the gate-safety scenario on real data with realistic margins (e.g. 1–3 points) and repeated seeds, and report the false-promote / false-refuse rates.
+5. Stand up real vLLM and llama.cpp servers, run the backend tests against them, and **measure** throughput and swap latency; re-run the SDE suites.
+6. Implement BERTScore, cross-check BLEU/chrF with sacreBLEU, wire a real judge model and an anchor set, and add Kafka offsets to checkpoints.
