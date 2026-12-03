@@ -7,6 +7,7 @@
     infinitune eval plan CONFIG            which metrics apply and why
     infinitune ui                          local web UI (loopback only, per-launch token)
     infinitune runs list|show
+    infinitune serve BASE -a NAME=PATH     OpenAI-compatible serving of exported adapters
     infinitune quickstart                  write an example dataset + config and run `check` on it
 
 Exit codes: 0 ok, 1 usage/input problem, 2 the answer is "no" (won't run, config invalid, data unusable) so scripts and CI can branch on it.
@@ -212,6 +213,41 @@ def ui(root: Path = typer.Option(DEFAULT_ROOT, help="Where runs and uploads live
     """Start the local web UI. Prints a one-time link containing this launch's access token."""
     from infinitune.service.app import serve
     serve(root, host=host, port=port, allow_remote=allow_remote, open_browser=open_browser)
+
+
+@app.command()
+def serve(base_model: str = typer.Argument(..., help="Base model id, e.g. distilgpt2"),
+          adapter: List[str] = typer.Option([], "--adapter", "-a", help="NAME=PATH to an exported adapter bundle (repeatable); the first is the promoted one"),
+          canary: Optional[str] = typer.Option(None, help="NAME of a candidate adapter to canary"), canary_pct: float = typer.Option(0.0, help="Share of traffic (0-100) sent to the canary"),
+          shadow: bool = typer.Option(False, help="Mirror requests to the candidate and discard its answers"),
+          api_key: Optional[str] = typer.Option(None, envvar="INFINITUNE_API_KEY", help="Require this bearer key on /v1/*"),
+          host: str = "127.0.0.1", port: int = 8000, device: str = "cpu", max_batch: int = 8):
+    """Serve adapters through an OpenAI-compatible API (reference PEFT engine: correct, not fast)."""
+    import uvicorn
+    from infinitune.serve import AdapterRouter, create_serving_app
+    from infinitune.serve.peft_backend import AdapterRejected, PeftBackend
+    pairs = []
+    for a in adapter:
+        if "=" not in a:
+            typer.echo(f"--adapter must look like NAME=PATH, got {a!r}", err=True)
+            raise typer.Exit(1)
+        name, path = a.split("=", 1)
+        pairs.append((name, path))
+    if not pairs:
+        typer.echo("at least one --adapter NAME=PATH is required", err=True)
+        raise typer.Exit(1)
+    if host not in ("127.0.0.1", "localhost", "::1") and not api_key:
+        typer.echo("refusing a non-loopback bind without --api-key", err=True)
+        raise typer.Exit(1)
+    backend = PeftBackend(base_model, device=device)
+    try:
+        for name, path in pairs:
+            backend.apply_adapter(name, path, pin=(name == pairs[0][0]))
+    except AdapterRejected as exc:
+        typer.echo(f"adapter rejected: {exc}", err=True)
+        raise typer.Exit(2)
+    router = AdapterRouter(pairs[0][0], candidate=canary, canary_pct=canary_pct, shadow=shadow)
+    uvicorn.run(create_serving_app(backend, router, api_key=api_key, max_batch=max_batch), host=host, port=port, log_level="warning")
 
 
 @runs_app.command("list")

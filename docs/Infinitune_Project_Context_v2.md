@@ -1,0 +1,395 @@
+# InfiniTune — Project Context v2
+
+> **Status of this document.** v2 describes the repository after the system-review implementation (`docs/SystemReview/03_Implementation_Plan.md`, v4). The original `docs/Infinitune_Project_Context.md` (v1) is unchanged and is still the reference for the streaming/Kafka path that v2 did not touch.
+>
+> **Reading rule.** Every claim here is tagged by how it is known:
+> - **MEASURED**: a number produced by running code in this repository, with the command or test named.
+> - **TESTED**: behaviour covered by an automated test that passes (it says the code does what the test checks, not that it is fast or good).
+> - **ESTIMATED**: arithmetic or a formula, not a measurement on hardware.
+> - **NOT RUN / NOT IMPLEMENTED**: said plainly. Section 12 lists all of them in one place.
+
+---
+
+## 0. One-paragraph summary
+
+v1 was a streaming LoRA fine-tuning demo (Kafka → trainer → live inference server) whose headline numbers were partly produced by code that did not run a model. v2 keeps that idea but wraps it in a **control plane**: a data layer that accepts messy input and says what it found, one chat-template/label-mask engine shared by training, evaluation and serving, a typed config, a run store with an event stream, a task-aware evaluation framework with a statistical promotion gate, a hardware **fit checker** that says *Runs / Tight / Won't run* before a download, a local web service and CLI, adapter export with integrity and compatibility checks, a feedback store, and an OpenAI-compatible serving layer with micro-batching and canary routing. Every number the system writes carries provenance, and a CI lint bans the patterns that fabricated results in v1.
+
+What v2 does **not** yet do: it has not been run on a GPU, an Apple-silicon Mac or Colab; its trainer executor, probe/calibration loop, GGUF/MLX export and most UI pages are not built. See §12.
+
+---
+
+## 1. Problems in v1, and what v2 does about each
+
+Evidence for every row is in `docs/SystemReview/02_Code_Architecture_and_Evaluation_Review.md`. "Fix" says what exists now; "Status" says whether it was verified.
+
+### 1.1 Critical: results that were not measured
+
+| # | v1 problem | Why it matters | v2 fix | Status |
+|---|---|---|---|---|
+| F1 | `rescore_run.py` wrote synthetic predictions that hit 82.65% whenever a checkpoint failed to load (`except Exception: pass`). | The "reproduce 3,306/4,000" gate passed by construction. | Rewritten: a checkpoint that cannot be scored is `status: error` with the reason, leaves no predictions file and no metric. The gate compares against the original CSV and reports `passed / failed / not_evaluated`. | TESTED; ran for real (§1.4) |
+| F2 | The real rescore path right-truncated at 256 tokens while training left-truncated at 512, cutting off the `Sentiment:` cue on long reviews. | It could not reproduce training on long inputs. | Prompts go through the same `TemplateEngine` as training. | TESTED |
+| F3 | `streaming_quality.py` computed accuracy as a formula of the step number; never loaded a model or touched Kafka. | The "Kafka parity" pass was satisfied by a constant. | Computes prequential (test-then-train) accuracy on real model outputs, or records `not_run` with the reason. | TESTED; real run NOT RUN |
+| F4 | `ablation.py` drew all four arms from hand-set random distributions. | Any "masking helps by X" claim restated the author's guess. | Arms are real train/eval runs on a tiny model or are `not_run`. `tests/test_ablation.py` checks arms are deterministic and really train, and that a failure is reported rather than replaced. | TESTED; real ablation NOT RUN |
+| F5 | The continual suite fed ADWIN a scripted curve. | The drift-delay metric measured the detector on a script. | `benchmarks/drift_stream.py` feeds ADWIN real correct/incorrect outcomes from a model stream; no model, no number. | TESTED; real drift run NOT RUN |
+| F6/F7 | `claims.py` hardcoded every DS "PASS" value and printed invented text ("40.0m to 3.5m", "0.00s (p95, n=0)"). | The "authoritative" ledger was not data-driven. | `claims.py` reads summary files only; a value without provenance is `UNVERIFIED`, a missing file is `NOT RUN` with no number. | MEASURED (§1.4) |
+| F8 | The ledger attached the *accuracy* Wilson interval to MCC. | Wrong statistic on a headline. | Separate bootstrap CI for MCC. | TESTED |
+
+**Prevention.** `infinitune/provenance.py` makes `status` one of `ok | error | not_run` and attaches `code_sha`, `config_hash`, `dataset_sha`, `model_revision`, `seed`, `hardware`. `tools/lint_fabrication.py` (run in CI and as a test) rejects broad swallowed exceptions, result constants and random-draw "results"; each exemption is listed with a reason in `tools/fabrication_allowlist.json`. Summaries over 20 KB are refused.
+
+### 1.2 Architecture and engineering problems
+
+| ID | v1 problem | v2 response | Status |
+|---|---|---|---|
+| A2 | `kafka-python==2.0.2` does not import on Python 3.12+. | `kafka-python>=2.1,<4`; Python 3.11+ only; `pyproject.toml` with extras. The older colab-requirements test was updated to the new range. | MEASURED: full suite collects and runs on Python 3.13 |
+| A3 | No promotion gate; the trainer pushed whatever it had every 60 s. | `infinitune/eval/gate.py` (paired bootstrap + exact McNemar + guard metrics + regression budget) and a `ModelRegistry` with promote/rollback. | TESTED; not wired to a live trainer loop (§12) |
+| A4 | Serving could not batch. | `infinitune/serve`: micro-batcher, per-adapter grouping, OpenAI-compatible API. | TESTED; throughput gain NOT MEASURED |
+| A5 | No crash recovery (no optimizer/offset state; auto-commit). | Run store state machine with resume-needs-checkpoint rule, torn-line-safe event log, `recover()` marks dead runs `stopped`. | TESTED; Kafka offset-in-checkpoint NOT IMPLEMENTED |
+| A6 | Weight frames unauthenticated by default. | Adapters move as **bundles** with a SHA-256 manifest verified before load; Kafka path unchanged. | TESTED |
+| A7 | `/generate` unbounded, no auth. | Serving: token cap, queue limit (429), optional bearer key (constant-time compare), no tracebacks. | TESTED |
+| A8 | No chat templates. | `TemplateEngine` (§4.4). | TESTED on 5 real tokenizers |
+| A9 | `nf4` advertised, not implemented. | The fit checker models it (0.516 bytes/param) and refuses it on CPU/XPU with no fake fix; actual QLoRA **training** is NOT IMPLEMENTED. | ESTIMATED |
+| A14 | No config schema; typos silently ignored. | Typed pydantic config v2, `extra=forbid`, "did you mean", v1→v2 migration, source tracking. | TESTED |
+| A16 | Unpinned requirements; unused deps. | `pyproject.toml` with extras. | — |
+| A17 | `.pyc` files committed. | Removed; `.gitignore` updated. | — |
+| A18 | A test needed a git-ignored laptop file. | Hermetic fixtures. | TESTED |
+
+### 1.3 Problems v1 had that were not in the review and surfaced during implementation
+
+These came from running real tokenizers and real Hub configs, not from reading code.
+
+1. **Chat templates disagree about system prompts.** Mistral v0.3 places the system text in the *last* user turn, so a conversation prefix renders differently from the full conversation. Found with the golden tests; fixed by the `merge_system` property (fold system into the first user turn whenever a template rejects the role or is not prefix-consistent).
+2. **Phi-3 appends `<|endoftext|>` after the assistant turn**, which broke the prefix-consistency check that finds assistant spans. Fixed by locating spans with generation markers, then a prefix-diff, then a positional content search.
+3. **A trailing special token leaked into the trained set**: with the overlap `<|endoftext|>`/`<|user|>`, `<|user|>` ended up *supervised*. Fixed by whole-token trimming of the marker overlap.
+4. **bf16 is not always fast.** On a CPU where bf16 is more than 2× slower than fp32, the advisor now picks fp32; on a GPU without bf16 it picks fp16.
+5. **A "won't run" backend was reported as "runs".** nf4 on CPU produced `RUNS` because memory fit. Backend blockers now force `WONT_RUN`.
+6. **Fixes that save nothing were suggested** (dropout, micro-batch 1). A fix is now skipped unless it saves ≥ 5% of peak.
+7. **Probing took 15 s for bf16 on CPU.** The probe is time-bounded.
+8. **Windows quirks**: heredocs turn `\n` in written strings into real newlines; `Path.write_text` converts `\n` to `\r\n`. Code that writes event logs uses `newline="\n"`.
+9. **Starlette's `TestClient` buffers whole responses**, so SSE is tested against a real uvicorn server on a free port.
+
+### 1.4 What the real re-score of run10 showed
+
+The v1 headline (82.65%, 3,306/4,000, DistilGPT-2 + LoRA r16 on IMDb) came from `output/imdb/outputs/run10/offline_metrics.csv`. v2 re-scored the saved checkpoints on 4,000 IMDb test rows with the training-identical prompt path (`benchmarks/rescore_run.py`, outputs in `reports/rescore/`, per-example predictions with raw generations in `reports/rescore/predictions/`).
+
+| Checkpoint | v1 CSV accuracy | Re-scored accuracy (Wilson 95%) | Off-format rate |
+|---|---|---|---|
+| step 0 (base) | 0.000 | 0.000 [0.000, 0.001] | 1.000 |
+| step 600 | 0.8245 | **0.8992** [0.8895, 0.9082] | 0.000 |
+| final (step 1563) | 0.8265 | **0.9055** [0.8960, 0.9142], MCC 0.8115 | 0.000 |
+
+MEASURED on CPU, torch 2.9, Python 3.13, seed 42. **The reproduction gate failed** (|Δ| = 0.0747 at step 600). The re-scored numbers are real model outputs (the predictions file shows the raw generation for every row), but:
+
+- They do **not** reproduce the v1 CSV. The cause is **not established**. Candidates, none verified: a different evaluation pool or ordering (the pool here is the first 4,000 rows of the seed-42 shuffled test split, hashed in `pool_ids.json`), a different decoding path in the original evaluator, or a training/eval prompt difference in the original run.
+- The off-format rate is 0.0 here. The v1 review inferred 8–11% from the stored F1. That inference concerned the *original* evaluator's outputs, which cannot be examined; the two statements are not in conflict, but neither explains the other.
+- The AAUC the ledger computes (0.7285 trapezoidal over only three checkpoints) is **not comparable** with v1's 0.7902 (33 checkpoints). The regenerated `CLAIMS.md` marks DS-3 AAUC as FAIL against its 0.78 threshold for that reason and MCC as PASS (0.8115 ≥ 0.68). Treat both as "three checkpoints scored", not as a final statement.
+- This is one seed, one model, no Kafka. It supports "the saved adapters do much better than v1's CSV says on this pool", not any claim about streaming.
+
+`reports/claims/CLAIMS.md` was regenerated from files on disk: DS-3 rows come from the re-score; **every other row is NOT RUN** (SDE-1…6, DS-1, DS-2, DS-5) because those suites have never been executed with real models.
+
+---
+
+## 2. What the system is for
+
+A person (or team) with a small-to-mid decoder-only model and their own data wants to:
+
+1. Point the system at data in whatever shape it is in, and be told what it found and what is wrong with it.
+2. Know **before downloading or training** whether the job fits their machine and what to change if it does not.
+3. Train a LoRA adapter, evaluate it with metrics that fit the task, compare it honestly against a baseline, and **promote only a winner**.
+4. Serve the promoted adapter (and a canary) over an OpenAI-compatible API, export it with a verifiable manifest, and collect feedback to train the next version.
+
+Scope today: decoder-only text models, LoRA adapters, single user on a local machine, no telemetry. The Kafka streaming path from v1 is untouched and remains optional. Mixture-of-experts and encoder-decoder models are rejected by the fit checker (with a message) rather than guessed at.
+
+---
+
+## 3. Architecture
+
+```
+          ┌────────────┐   ┌────────────┐
+ CLI ───▶ │  library   │ ◀─│  service   │◀── Web UI (static, CSP-locked)
+          │ functions  │   │ FastAPI    │    loopback + token
+          └─────┬──────┘   └─────┬──────┘
+   ┌───────┬────┴─────┬──────────┴───┬───────────┬──────────┐
+   ▼       ▼          ▼              ▼           ▼          ▼
+ data/   config/    fit/          eval/       train/     export/ ── serve/ ── feedback/
+ layer   typed v2   doctor,      planner,    lm_head,    bundle,    micro-     events,
+ DLQ,    resolve,   estimator,   metrics,    objectives, compat,    batcher,   review,
+ detect, migrate    advisor      gate,       runtime     card       router,    triggers
+ normalize,                      stats                              PEFT/API
+ templates,                                    ▲
+ splits, privacy                               │
+                         store/ (SQLite + run dirs + JSONL events + SSE)
+                         provenance.py (status, hashes, hardware on every number)
+```
+
+Design rules that shaped it:
+
+- **One implementation per decision.** The CLI, the HTTP service and the UI call the same library function. The template engine used to build training labels is the one used to render evaluation and serving prompts.
+- **Fail closed, and say why.** An unreadable file, an unknown format, an unsafe config or an unverifiable adapter yields a structured error naming the cause and the fix, never a silent default.
+- **Data over code for policy.** Eval metrics, advisor rules, hardware, models and dataset formats are YAML catalogs (`infinitune/catalogs/`) read at runtime and validated in tests; the advisor's rule conditions are *evaluated*, not hard-coded.
+- **Security by default.** Loopback only, per-launch token, no remote execution (§9).
+
+Code size: 8,759 lines across `infinitune/` (Python + YAML), 60 test files.
+
+---
+
+## 4. Components
+
+### 4.1 `infinitune/provenance.py` and `eval/stats.py` — trust layer
+
+- `Provenance` records code SHA (`+dirty` when the tree has changes), config hash, dataset SHA-256, model revision, seed, hardware (CPU count, RAM, torch version, CUDA/MPS), metric version.
+- `write_summary` refuses unknown statuses, summaries over 20 KB, and `ok` without provenance. `require_provenance` makes claims code ignore values that lack it.
+- `stats`: Wilson interval, paired bootstrap, exact McNemar, MCC/F1 helpers, bootstrap CIs.
+- **Why:** v1's core failure was numbers with no origin. This is the cheapest control that makes the failure impossible to repeat quietly.
+- **Alternative considered:** trust-by-review only. Rejected: v1 shows reviewers do not catch it.
+
+### 4.2 `infinitune/data/` — the data layer
+
+Purpose: accept inconsistent real-world data without guessing silently.
+
+| Module | What it does |
+|---|---|
+| `sources.py` | Reads JSONL, JSON (array, wrapped array, or JSON Lines saved as .json), CSV/TSV (delimiter sniffed, duplicate/empty headers made unique, ragged rows repaired or rejected), Parquet, TXT, folders, and Hub datasets. Decodes by BOM, then UTF-8, then a **reported** cp1252 fallback; removes and counts NUL bytes and lone surrogates; refuses very large JSON arrays with a message; gives every row a stable content hash. Problems go to the DLQ instead of crashing. No gzip handling. |
+| `dlq.py` | Dead-letter queue: every rejected row is kept with a reason code. Stops the run when the rejection rate exceeds **2%** (configurable) instead of training on a mutilated dataset. Reports `seen`, `rejected`, `rejection_rate`, `by_reason`, `examples`. |
+| `detect.py` | Scores column names and value shapes against `dataset_formats.yaml` and returns `ok | ask | unsupported | empty` **with evidence**. If two canonical shapes tie, it returns `ask` with the question to put to the user; it never picks silently. |
+| `normalize.py` | Maps detected shapes to canonical types: chat messages (OpenAI, ShareGPT `from/value`, Alpaca, prompt/completion), classification (text + label with a label map), preference pairs, plain text. Unicode normalisation, strips control characters, rejects empty or one-sided turns, coerces label types (`"1"`, `1.0`, `True`, names). |
+| `templates.py` | The **template and label-mask engine** (§4.4). |
+| `splits.py` | Hash-ranked train/dev/test: a row's split depends only on (seed, content hash), so appending data never moves old rows and identical rows never straddle splits; stratified when labels exist, temporal when timestamps exist; test access is counted (`TestAccess`) and recorded in provenance; contamination checks. |
+| `privacy.py` | Regex PII redaction (emails, phones, Luhn-valid cards, government-id shapes, API keys, JWTs, private IPs), per-tenant isolation, retention TTL; a Presidio hook exists but is not installed or tested here. Regex only: it will miss names and addresses. |
+| `inspect.py` / `pipeline.py` / `cache.py` | Profile (lengths, label balance, duplicates, truncation share), preview with trained tokens marked, content-addressed cache. |
+
+- **TESTED** by `test_data_layer`, `test_data_detect`, `test_data_normalize`, `test_data_sources`, `test_data_templates` and fixtures with deliberately broken inputs.
+- **Limits:** detection precision on real-world data beyond the fixtures is NOT MEASURED (the plan's target was ≥ 95% on a fixture set). PII detection is regex-only. No image/audio data.
+
+### 4.3 `infinitune/config/` — typed config v2
+
+- `schema.py`: pydantic models with `extra="forbid"`; a typo like `trainnig` is rejected with `suggestion: training`.
+- `migrate.py`: v1 YAML → v2, reporting each key moved.
+- `resolve.py`: layers (defaults → recipe → file → CLI/UI overrides) with **source tracking** (`explain` shows which layer set each value) and a config hash for provenance.
+- `recipes.py` + `recipes/*.yaml`: seven starting points (chat SFT, classification, continued pretraining, data-to-text, JSON extraction, preference/DPO, feedback loop).
+- **Hyperparameter defaults are heuristics** from published practice (QLoRA-style learning rates, "LoRA Without Regret" guidance on rank/LR). They were **not tuned here**; each recipe's comment says so.
+
+### 4.4 Template and mask engine (`data/templates.py`)
+
+The single most error-prone part of LLM fine-tuning is "what exactly did we compute loss on, and is serving formatting prompts the same way?" One engine answers both.
+
+- Renders messages with the tokenizer's own chat template (sandboxed Jinja), or a documented plain format when there is none.
+- Finds assistant spans, in order of preference: `{% generation %}` markers → prefix-diff (render the conversation up to each assistant turn) → positional content search. The result is verified by decoding.
+- `merge_system`, `supports_system`, whole-token trimming of overlapping special tokens, left-prompt truncation that always keeps the label.
+- `template_hash` covers template text, BOS/EOS, masking, truncation side, system prompt. Adapter manifests record it; serving refuses a mismatch (`TemplateMismatch`).
+- **TESTED** with 5 real tokenizer families in `tests/test_templates_golden.py` (needs network on first run; they passed here) plus synthetic tests. Two real bugs were found this way (§1.3).
+- **Not covered:** Gemma (gated; not available when tested); tool-call/function templates; multi-modal templates.
+
+### 4.5 `infinitune/train/`
+
+- `lm_head.py` **response-only lm_head**: for short answers and labels, the vocabulary projection is applied only at positions that carry a label. TESTED: loss and gradients match the full path to 1e-5. **Memory and speed gains are ESTIMATED, not measured** (the plan estimated ~3 GB less peak memory on Qwen2.5-0.5B at run10 settings; no measurement was made).
+- `objectives.py` natively implements **sft, cpt, dpo, orpo, kto** (sequence-level log-probs with masks, reference log-probs computed with the adapter disabled). **Classification-head training is NOT IMPLEMENTED.** TRL is installed but deliberately not used (see §7). GRPO is NOT IMPLEMENTED.
+- `runtime.py` runtime guards: auto micro-batch back-off on OOM, swap-use watch (warns and pauses when the OS starts swapping), sleep inhibitor on Windows/macOS so a laptop does not suspend mid-run, step-time/ETA tracking. TESTED with simulated conditions; not exercised on real memory pressure.
+- **There is no run executor.** `POST /api/runs` validates, fit-checks and registers a run, and it waits in `queued` (the API says `executor: not_implemented`). Training in v2 happens through the v1 trainer or code that calls these library pieces.
+
+### 4.6 `infinitune/fit/` — will it run, and what to change
+
+This is the component that answers "before I download 16 GB, can my laptop do it?".
+
+- **`doctor.py`** measures the machine: device(s), RAM/VRAM, free disk, which dtypes actually work (it *tries* bf16/fp16 rather than trusting flags), a time-bounded matmul TFLOPS probe and memory bandwidth. Falls back to the hardware catalog for what-if machines (T4, 24 GB, 80 GB, M4…).
+- **`estimator.py`** memory model: `peak ≈ 1.10 × (W + S + A + G) + overhead`, where W = base weights (bytes per param by dtype: fp32 4, bf16/fp16 2, nf4 0.516, mlx4 0.5625), S = LoRA parameters + optimizer state, A = activations (with/without gradient checkpointing), G = gradients; overhead 0.6 GB CUDA / 0.3 GB CPU. Also logits memory, FLOPs/token, ETA, and disk estimate. Architectures come from the Hub `config.json` (MoE and encoder-decoder rejected) or the catalog.
+- **`advisor.py`** produces `Advice`: verdict (**RUNS** ≤ 75% of memory, **TIGHT** 75–95%, **WON'T RUN** > 95%; an ETA beyond the budget downgrades RUNS to TIGHT), the biggest consumer, **ranked fixes simulated cumulatively** (each fix is applied to the estimate; fixes saving under 5% are dropped), and **system vs config bottlenecks** evaluated from `advisor_rules.yaml`. Honest edges: nf4 on CPU/XPU is a blocker with no fake fix; bf16 on unsupported hardware falls back to fp16/fp32.
+- **`check.py` / `recommend.py`**: one entry point for CLI/API; "recommend for me" picks the largest catalog model that is RUNS.
+- **Calibration math exists** (`Calibration` scale fit from observed peaks) but the **probe run that produces observations is NOT IMPLEMENTED**, so every verdict today has `source: static_estimate`.
+- **Validation done:** 33 unit tests; catalog parameter counts checked against Hub `config.json` for 9 of 10 models (**MEASURED, 2026-12-02**; `Llama-3.1-8B` is gated and **UNVERIFIED**); distilgpt2's computed parameter count is 1.1% off the real checkpoint (biases and learned positions), so the test tolerance is 2%.
+- **Validation NOT done:** no measured peak memory on any machine. The documented target (≤ 15% median error after calibration, no "Runs" verdict that OOMs) is **unproven**. The M4 7B 4-bit figure is 8.5 GB here (MLX group-scale overhead) versus 8.2 in the reference doc; neither was measured on a Mac.
+
+### 4.7 `infinitune/eval/` — task-aware evaluation
+
+- **`planner.py`** profiles the task (output kind: closed label, short text, JSON, long text, preference…) and selects from `eval_registry.yaml` the metrics that apply, hides irrelevant ones **with a reason** (no BLEU on a sentiment label), picks **one primary metric** for decisions, and requires a baseline. Conditions in the registry are evaluated by a **safe AST evaluator** (names, comparisons, boolean ops, `+ - * /`; no calls, no attribute access). Unmeasured booleans must be defaulted to False because a bare unknown name evaluates as a truthy string — a known sharp edge, tested.
+- **`metrics.py`** implements 26 metrics (accuracy, macro-F1, MCC, Wilson CIs, exact match, JSON validity, schema validity, field match, off-format rate, length stats, perplexity, forced-choice accuracy, and others). **Not implemented** (registry entries exist, computing them returns `not_run`): BERTScore, ROUGE, BLEU, chrF, pass@k, LLM-judge, field-F1 and similar.
+- **`gate.py`** decides promotion: one-sided paired bootstrap on identical example IDs, exact McNemar for 0/1 scores, and per-metric guardrail tolerances (an unmeasured guardrail cannot be waived). A candidate must beat the baseline by more than noise or it is not promoted. `ModelRegistry` keeps versions with promote/rollback.
+- **Why not leave evaluation to a library (lm-eval-harness etc.)?** They score fixed benchmarks; the gap here is *choosing metrics from the task and refusing weak evidence*. The planner can still call a library metric later.
+- The gate is **TESTED on synthetic outcomes**; the planned 5% label-flip gate-safety suite was **NOT run**. It has **not been run against a real candidate/baseline pair** inside a live loop.
+
+### 4.8 `infinitune/store/` — run store and events
+
+SQLite index + one directory per run: `config.resolved.yaml`, `manifest.json`, `events.jsonl`, `checkpoints/`, `evals/`, `logs/`. A state machine (`created → validating → fit_check → queued → running ↔ paused → finishing → completed|failed|stopped`) rejects illegal moves; resume from `failed` requires a checkpoint. The event log is append-only JSONL with monotonic ids that survives a torn final line; an in-process `EventBus` fans out to subscribers with bounded queues (a slow subscriber loses old events, never blocks training); SSE replays from `Last-Event-ID`. `scrub()` masks secret-looking keys before anything is written; a test confirms secrets never reach disk. Run ids cannot traverse paths. `reindex()` rebuilds the DB from directories.
+
+### 4.9 `infinitune/service/` and the UI
+
+- FastAPI app. Endpoints for health, machine, config resolve/schema, data upload/profile, fit check, eval plan, runs (create/list/show/stop/events), catalog.
+- **Security:** loopback bind only (`--allow-remote` is an explicit flag), per-launch random token accepted as header, Bearer, or HttpOnly + SameSite=Strict cookie (a `?token=` link sets the cookie and redirects), `Host` allow-list (DNS-rebinding defence), `Origin` check on mutating requests (cross-origin refused even with a valid token), body size caps, streamed uploads with a size cap that cleans up partial files, safe filenames, strict CSP (`script-src 'self'`, no inline scripts), structured errors without tracebacks. TESTED (15 tests; SSE tested against a live server).
+- **UI:** one static page (`index.html`, `app.css`, `app.js`) covering config check with a fit panel, data profile, and run list. **Not built:** Playground, Evals page, Configure form, Data studio, notifications, remote/Colab UI.
+
+### 4.10 `infinitune/export/`
+
+- `adapter.py`: `export_adapter` copies weights + config and writes `manifest.json` (base model, revision, template hash, rank, targets, per-file SHA-256, config with secrets scrubbed, metrics, provenance, licenses). Pickle (`.bin`) weights are flagged. `verify_adapter` returns problems for a missing file, a digest mismatch or an unknown format version. `ollama_modelfile` renders text. `push_to_hub` is **dry-run by default**, requires `confirm=True` to act, and **was never executed**.
+- `compat.py`: `check_adapter_compat` refuses base-model mismatch, rank above the engine limit, unsupported target modules, template-hash mismatch and pickle weights; revision problems are warnings.
+- `card.py`: renders a model card and screens dataset/model licenses (flags non-commercial or unknown).
+- **NOT IMPLEMENTED:** merged-weight export, GGUF/MLX conversion, MLX↔PEFT converter.
+
+### 4.11 `infinitune/serve/` — serving
+
+- `backend.py`: `ServingBackend` interface (`apply_adapter`, `generate_batch`, `stream`, `versions`, `health`). Engines differ; the control plane does not.
+- `batcher.py`: `MicroBatcher` collects requests for `batch_window_ms`, runs one `generate_batch`, and returns each caller its own result. A single worker owns the backend. A failing batch fails only its requests; a full queue returns 429; `close()` drains.
+- `router.py`: `AdapterRouter` chooses promoted / explicit / canary by a deterministic hash of the request key (a user does not flip between models); **shadow** mode mirrors requests to the candidate and swallows and counts its errors.
+- `api.py`: `/v1/chat/completions`, `/v1/completions` (with SSE streaming), `/v1/models`, `/healthz`, `/metrics` (Prometheus text with request/error/token counters and queue/TTFT/total latency p50/p95 per adapter). Input validation returns OpenAI-shaped errors. `max_tokens` capped; optional bearer key.
+- `peft_backend.py`: the reference engine (HF transformers + PEFT). Loads an adapter only after bundle-digest verification, base-model/template-hash compatibility, and an optional registry digest. Multi-adapter with an **LRU** (pinned promoted version), left-padded batches grouped per adapter and sampling settings, per-group error isolation.
+- CLI: `infinitune serve BASE -a NAME=PATH [--canary NAME --canary-pct N | --shadow] [--api-key K]`; refuses a non-loopback bind without a key.
+- **TESTED (15 tests):** batching, isolation, queue limits, routing determinism and canary share (17–23% accepted for a 20% setting over 4,000 keys), validation, auth, metrics, streaming, and a **real distilgpt2 PEFT adapter** (rejected on base/template mismatch and on a tampered digest; a random-init LoRA changes output vs "base"; left-padded batching gives the same greedy answer as a single request; LRU eviction).
+- **NOT MEASURED:** throughput gain from micro-batching on any real workload. **NOT IMPLEMENTED:** vLLM, llama.cpp and MLX backends (the interface exists so they can be added), hot-swap into a running vLLM, and the in-process adapter swap lock from v1's `inference.py` (v1's path is unchanged).
+
+### 4.12 `infinitune/feedback/`
+
+An event schema (`schemas/feedback_event.json`: accept/reject/edit/rating/preference with request id, adapter version, tenant), a per-tenant store (idempotent, optional redaction on the way in, retention, deterministic held-out slice), a review queue with a policy, and a train-trigger policy with a budget (new examples, drift, time since last train). TESTED (9 tests). **NOT IMPLEMENTED:** HTTP/Kafka ingestion endpoints, GRPO/online RL, scheduled retraining.
+
+### 4.13 `infinitune/cli.py`
+
+`doctor`, `check`, `quickstart`, `ui`, `serve`, `data inspect`, `config explain|validate|schema`, `eval plan`, `runs list|show`. Exit codes: 0 ok, 1 input problem, 2 the answer is "no" (won't run, invalid, unusable) so scripts can branch. TESTED (20 tests). **Not built:** `train`, `reproduce`, `doctor --fix`, `export` verbs.
+
+### 4.14 What stayed from v1 (unchanged)
+
+`producer.py`, `trainer.py`, `inference.py`, `evaluate.py`, `utils/` (stream protocol v2, checkpoint manager, stream filter, continual engine, serving router), the Colab notebooks, `output/` runs. See the v1 document for their detail. v2's new packages do not yet *replace* these; they are the foundation they should migrate onto.
+
+---
+
+## 5. How the pieces connect (a typical session)
+
+1. `infinitune data inspect mydata.csv` → source reader (encoding fallbacks, DLQ) → format detection (`ok/ask/…` with evidence) → normalisation → profile (lengths, balance, duplicates, PII, contamination).
+2. `infinitune check config.yaml --data mydata.csv` → config resolve (typed, sources tracked) → data profile feeds token statistics → doctor (or catalog machine) → estimator → advisor → verdict, biggest consumer, ranked fixes, bottlenecks.
+3. `eval plan` → task profile → metrics shown/hidden with reasons → primary metric, baseline required.
+4. (Training: v1 trainer or library calls using `TemplateEngine`, `lm_head`, `objectives`; run state in `store/`.)
+5. `gate` compares the candidate with the baseline on identical IDs; `ModelRegistry` promotes or rolls back.
+6. `export_adapter` writes the bundle + manifest + card; `infinitune serve` loads it after verification and serves `/v1/*`, optionally canarying a candidate.
+7. Feedback events accumulate in `feedback/` and, reviewed, become preference pairs for the next run.
+
+Every step writes status + provenance; a failure at any step is a structured error, not a partial result.
+
+---
+
+## 6. Optimisations made
+
+| Optimisation | Where | Evidence |
+|---|---|---|
+| Response-only vocabulary projection | `train/lm_head.py` | Equality of loss/gradients TESTED (1e-5); memory/compute saving ESTIMATED only |
+| Streaming readers, bounded line/field sizes, content-addressed cache | `data/` | TESTED on large and malformed fixtures; no throughput benchmark |
+| Hash-ranked splits (O(1) per row, stable under appends) | `data/splits.py` | TESTED for stability |
+| MinHash for near-duplicate/contamination (sub-quadratic) | `data/splits.py` | TESTED on constructed duplicates; recall on real corpora NOT MEASURED |
+| Time-bounded probes and a time budget on bf16 test | `fit/doctor.py` | MEASURED: cut a 15 s CPU probe |
+| Cumulative fix simulation with a 5% significance floor | `fit/advisor.py` | TESTED |
+| Single worker owning the engine; micro-batching; per-adapter grouping | `serve/` | TESTED for correctness; gain NOT MEASURED |
+| LRU adapters with a pinned promoted version | `serve/peft_backend.py` | TESTED |
+| Bounded event queues; replay from the log, not the queue | `store/events.py` | TESTED |
+| Single SQLite index, run state in files | `store/` | TESTED (reindex from directories) |
+| Auto micro-batch back-off, swap watch, sleep inhibitor | `train/runtime.py` | TESTED with simulation; not on real pressure |
+
+---
+
+## 7. Alternatives considered, and how each choice was checked
+
+"Checked" is deliberately specific; where the answer is "reasoned, not tested", it says so.
+
+| Decision | Alternatives | Why this | How it was validated |
+|---|---|---|---|
+| Native objectives (sft/cpt/dpo/orpo/kto) | Use TRL | One masking implementation shared with eval/serve; shared template engine; no behaviour drift across TRL versions (TRL 0.29 is installed here). | Unit tests on tiny models comparing loss values and masks. **No head-to-head with TRL was run.** TRL stays a possible backend. |
+| Own template/mask engine | Rely on `apply_chat_template(..., return_assistant_tokens_mask=True)` | That flag works only with templates that contain `{% generation %}`; most do not. | Golden tests on 5 real tokenizers found 2 bugs the naive approach would also have had. |
+| FastAPI + hand-rolled SSE and raw-body upload | Flask (v1), Streamlit/Gradio, add `python-multipart`/`sse-starlette` | Fewer dependencies, strict CSP possible with a static page, typed validation. | 15 service tests; SSE against a live uvicorn server. |
+| Loopback + token + cookie + Origin/Host checks | No auth; OAuth | A local tool that can run code must resist browser-based attacks (CSRF, DNS rebinding) even on localhost. | Tests for each rejection path. Not penetration-tested. |
+| SQLite + per-run directories | Postgres, MLflow/W&B only | Zero-infra; runs are inspectable and portable; exporters to trackers can be added. | Restart/recovery tests. Tracker exporters are NOT IMPLEMENTED. |
+| Typed pydantic config with `extra=forbid` | Keep dict-of-dicts YAML; Hydra | Typos silently ignored in v1; suggestions are user-friendly. | Tests on typo, migration, layering. |
+| Adapters as signed bundles | Kafka frames (v1); object-store pointer only | Verifiable offline; engine-neutral; works with vLLM/llama.cpp loaders. | Digest-tamper test with a real adapter. |
+| Registry-driven metrics chosen by task | A fixed metric set | Prevents reporting irrelevant numbers (e.g. BLEU on a label). | Planner tests over task profiles. |
+| Paired bootstrap + exact McNemar for the gate | A fixed accuracy threshold; t-test | Same examples on both models; small-n correctness. | Synthetic-outcome tests only; no label-flip injection run. |
+| Static memory model first, probe/calibration later | Always run a probe | Instant answer before any download. | Compared with real parameter counts only; **memory accuracy unvalidated**. |
+| Reference PEFT backend + interface | Embed vLLM now | vLLM needs a GPU/Linux; the interface lets it plug in. | Interface exercised by a fake and a real backend. |
+| Kafka optional | Keep mandatory | Most users have one machine. | Kafka code path untouched and untested here. |
+| Python 3.11+ only | Support 3.10 | `kafka-python 2.0.2` breaks on 3.12+; modern deps. | Suite passes on 3.13. |
+| Regex PII with Luhn | Presidio/NER | No heavy model dependency. | Tests on constructed cases; **misses names/addresses by design.** |
+
+---
+
+## 8. Validation record
+
+| Evidence | Result |
+|---|---|
+| Full test suite (`pytest tests`) | See §8.1 |
+| Fabrication lint (`tools/lint_fabrication.py`) | Clean after two reviewed allowlist entries (best-effort span locator; best-effort unwrap of a PEFT model) |
+| Golden chat templates on real tokenizers | 5 families pass; 2 real bugs fixed |
+| Catalog vs Hub `config.json` | 9 of 10 verified 2026-12-02; Llama-3.1-8B UNVERIFIED (gated) |
+| Real adapter served through the PEFT backend | distilgpt2 + random LoRA: integrity, compatibility, isolation, LRU, streaming pass |
+| Real re-score of run10 checkpoints | Ran; gate failed (§1.4) |
+| Quickstart (`infinitune quickstart`) | Ran end-to-end on this machine in a scratch folder (not committed) |
+
+### 8.1 Test totals
+
+At the last full run (before the serving CLI command and this document were added): **607 passed, 2 skipped, 2 failed**; both failures were then fixed (an old test pinned `kafka-python==2.0.2`; two lint findings needed reviewed allowlist entries) and the two files re-ran green. The final full run is recorded in the commit/summary message. The 2 skips are expected to be gated-model checks reported UNVERIFIED (Llama-3.1-8B catalog entry, Gemma golden template); not re-confirmed with `-rs`. **CI (`.github/workflows/ci.yml`) was written but has never run.**
+
+---
+
+## 9. Security model
+
+- Service: loopback only; token via header/Bearer/HttpOnly SameSite=Strict cookie; `Host` and `Origin` checks; request-body caps; strict CSP; no tracebacks; run-id path-traversal guard; secrets scrubbed from manifests, events, configs.
+- Serving: optional bearer key (constant-time compare), `max_tokens` cap, queue limit, non-loopback needs a key.
+- Adapters: verified digest, base-model and template-hash checks, pickle flagged; Hub push is dry-run unless `confirm=True`.
+- Templates render in a Jinja **sandbox**.
+- Not done: authentication beyond a single shared token, rate limiting per client, signed adapters (digest only, not a signature), audit logging.
+
+---
+
+## 10. How to use it today
+
+```powershell
+.venv\Scripts\python.exe -m infinitune.cli doctor
+.venv\Scripts\python.exe -m infinitune.cli quickstart
+.venv\Scripts\python.exe -m infinitune.cli data inspect path\to\data.csv
+.venv\Scripts\python.exe -m infinitune.cli check path\to\config.yaml --data path\to\data.csv
+.venv\Scripts\python.exe -m infinitune.cli ui
+.venv\Scripts\python.exe -m infinitune.cli serve distilgpt2 -a prod=path\to\bundle
+.venv\Scripts\python.exe -m pytest tests -q
+.venv\Scripts\python.exe tools\lint_fabrication.py
+```
+
+(Use `python -m infinitune.cli` — there is no installed `infinitune` entry point until the package is `pip install`ed.)
+
+---
+
+## 11. Known limitations that are design choices, not bugs
+
+- Decoder-only text models; LoRA/QLoRA adapters only; no MoE, no encoder-decoder, no vision/audio.
+- Single user, single machine. No multi-tenant auth, no cluster scheduling.
+- Hyperparameter defaults are starting points.
+- PII detection is pattern-based.
+- Memory/time estimates are static until calibrated.
+
+---
+
+## 12. NOT RUN / NOT IMPLEMENTED (complete list)
+
+**Never run on real hardware or services**
+- Any GPU, Apple-silicon/MPS/MLX, or Colab run. No hardware-matrix results.
+- The CI workflow.
+- Kafka paths (producer, trainer, inference) with the v2 packages; all SDE-1…6 suites.
+- A real training run through v2's objectives; response-only lm_head memory/speed on Qwen2.5-0.5B.
+- Real ablation, drift (ADWIN) and prequential-streaming runs (the code is real; no run was made).
+- Hub push (dry-run only).
+
+**Not implemented**
+- Run executor (`POST /api/runs` leaves the run `queued`); probe run and calibration loop (only the math); hardware auto-profiles applied at training time.
+- QLoRA/nf4 **training**; classification-head objective; GRPO / online RL; base-model migration.
+- Trainer backends (MLX, Unsloth); MLX↔PEFT converter; GGUF/MLX/merged-weight export.
+- vLLM, llama.cpp, MLX serving backends; throughput comparison.
+- Metrics: BERTScore, ROUGE, BLEU, chrF, pass@k, LLM judge, field-F1 and others in the registry (they return `not_run`).
+- UI: Playground, Evals page, Configure form, Data studio, notifications, remote/Colab UI.
+- Feedback ingestion over HTTP/Kafka; experiment-tracker exporters; `reproduce`, `doctor --fix`, `train`, `export` CLI verbs.
+
+**Not verified**
+- Llama-3.1-8B catalog entry (gated).
+- Memory-estimate accuracy; data-format detection precision on real data; MinHash recall on real corpora; micro-batching speed-up.
+- Cause of the run10 re-score difference (§1.4).
+- Template golden tests cover 5 families; Gemma not tested.
+
+---
+
+## 13. Suggested next steps (in order)
+
+1. Run the suite and CI on a clean Python 3.11/3.12 and a GPU machine; fix whatever breaks.
+2. Build the run executor and probe/calibration loop; **measure** peak memory and tokens/s on at least CPU, one NVIDIA GPU and one Mac; update the advisor's claims with those numbers.
+3. Investigate the re-score discrepancy (evaluate with the original `evaluate.py` path on the same pool).
+4. Wire the gate and registry to a real train → evaluate → promote loop, then run the gate-safety test (label-flip injection) against a live loop.
+5. Add the vLLM backend and **measure** serving throughput and swap latency; re-run SDE suites.
+6. Fill in the remaining metrics, UI pages and feedback ingestion.
