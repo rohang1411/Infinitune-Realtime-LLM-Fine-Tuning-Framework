@@ -14,7 +14,7 @@
 
 v1 was a streaming LoRA fine-tuning demo (Kafka → trainer → live inference server) whose headline numbers were partly produced by code that did not run a model. v2 keeps that idea but wraps it in a **control plane**: a data layer that accepts messy input and says what it found, one chat-template/label-mask engine shared by training, evaluation and serving, a typed config, a run store with an event stream, a task-aware evaluation framework with a statistical promotion gate, a hardware **fit checker** that says *Runs / Tight / Won't run* before a download, a local web service and CLI, adapter export with integrity and compatibility checks, a feedback store, and an OpenAI-compatible serving layer with micro-batching and canary routing. Every number the system writes carries provenance, and a CI lint bans the patterns that fabricated results in v1.
 
-What v2 does **not** yet do: it has not been run on a GPU, an Apple-silicon Mac or Colab; its probe/calibration loop, GGUF/MLX export and most UI pages are not built; and the one real training run through its own executor was a tiny CPU smoke test (§4.5, §6). See §12.
+What v2 does **not** yet do: it has not been run on a GPU, an Apple-silicon Mac or Colab; its probe is not wired into the advisor or UI, GGUF/MLX export and most UI pages are not built; and the one real training run through its own executor was a tiny CPU smoke test (§4.5, §6). See §12.
 
 ---
 
@@ -194,9 +194,10 @@ This is the component that answers "before I download 16 GB, can my laptop do it
 - **`estimator.py`** memory model: `peak ≈ 1.10 × (W + S + A + G) + overhead`, where W = base weights (bytes per param by dtype: fp32 4, bf16/fp16 2, nf4 0.516, mlx4 0.5625), S = LoRA parameters + optimizer state, A = activations (with/without gradient checkpointing), G = gradients; overhead 0.6 GB CUDA / 0.3 GB CPU. Also logits memory, FLOPs/token, ETA, and disk estimate. Architectures come from the Hub `config.json` (MoE and encoder-decoder rejected) or the catalog.
 - **`advisor.py`** produces `Advice`: verdict (**RUNS** ≤ 75% of memory, **TIGHT** 75–95%, **WON'T RUN** > 95%; an ETA beyond the budget downgrades RUNS to TIGHT), the biggest consumer, **ranked fixes simulated cumulatively** (each fix is applied to the estimate; fixes saving under 5% are dropped), and **system vs config bottlenecks** evaluated from `advisor_rules.yaml`. Honest edges: nf4 on CPU/XPU is a blocker with no fake fix; bf16 on unsupported hardware falls back to fp16/fp32.
 - **`check.py` / `recommend.py`**: one entry point for CLI/API; "recommend for me" picks the largest catalog model that is RUNS.
-- **Calibration math exists** (`Calibration` scale fit from observed peaks) but the **probe run that produces observations is NOT IMPLEMENTED**, so every verdict today has `source: static_estimate`.
+- **Probe + calibration (`probe.py`, `probe_worker.py`, 3 tests).** `probe(config)` runs a few REAL steps in a child process (so the OS peak is that run's), compares the peak working set with the static estimate for the same settings, appends the pair to a calibration log, and fits `Calibration` (median ratio) per machine key. A failed probe returns `status: error` with the reason and no number. Verdicts use `source: static_estimate` until a calibration is passed to `advise(..., calibration=)`; **the advisor does not yet load the log automatically.** No probe CLI verb or UI button yet.
 - **Validation done:** 33 unit tests; catalog parameter counts checked against Hub `config.json` for 9 of 10 models (**MEASURED, 2026-12-02**; `Llama-3.1-8B` is gated and **UNVERIFIED**); distilgpt2's computed parameter count is 1.1% off the real checkpoint (biases and learned positions), so the test tolerance is 2%.
-- **Validation NOT done:** no measured peak memory on any machine. The documented target (≤ 15% median error after calibration, no "Runs" verdict that OOMs) is **unproven**. The M4 7B 4-bit figure is 8.5 GB here (MLX group-scale overhead) versus 8.2 in the reference doc; neither was measured on a Mac.
+- **First real validation (MEASURED, CPU, distilgpt2 fp32, batch 8, seq 128, 5 steps; `reports/measured/probe_distilgpt2.json`):** static estimate 1.85 GB vs measured process peak **1.32 GB** with the response-only head (estimate 40% high) and **1.67 GB** with full logits (estimate 11% high). So on this one model the estimator is conservative, not optimistic, and does not model the response-only saving unless the data profile supplies response lengths (the probe did not). One model, one machine, two points: this does **not** establish the ≤ 15% median-error target, and nothing is known for GPUs or larger models. Calibration fitted from the two points: scale 0.81, median abs error 13%.
+- **Validation NOT done beyond that:** no GPU/Mac peaks, no larger model. The M4 7B 4-bit figure is 8.5 GB here (MLX group-scale overhead) versus 8.2 in the reference doc; neither was measured on a Mac.
 
 ### 4.7 `infinitune/eval/` — task-aware evaluation
 
@@ -307,7 +308,7 @@ Read this narrowly: one run per cell, one small model (distilgpt2, 50k vocabular
 | Adapters as signed bundles | Kafka frames (v1); object-store pointer only | Verifiable offline; engine-neutral; works with vLLM/llama.cpp loaders. | Digest-tamper test with a real adapter. |
 | Registry-driven metrics chosen by task | A fixed metric set | Prevents reporting irrelevant numbers (e.g. BLEU on a label). | Planner tests over task profiles. |
 | Paired bootstrap + exact McNemar for the gate | A fixed accuracy threshold; t-test | Same examples on both models; small-n correctness. | Synthetic-outcome tests only; no label-flip injection run. |
-| Static memory model first, probe/calibration later | Always run a probe | Instant answer before any download. | Compared with real parameter counts only; **memory accuracy unvalidated**. |
+| Static memory model first, probe/calibration later | Always run a probe | Instant answer before any download. | Parameter counts vs the Hub; then one real probe pair on distilgpt2 (estimate 11–40% above measured, §4.6); **memory accuracy unvalidated**. |
 | Reference PEFT backend + interface | Embed vLLM now | vLLM needs a GPU/Linux; the interface lets it plug in. | Interface exercised by a fake and a real backend. |
 | Kafka optional | Keep mandatory | Most users have one machine. | Kafka code path untouched and untested here. |
 | Python 3.11+ only | Support 3.10 | `kafka-python 2.0.2` breaks on 3.12+; modern deps. | Suite passes on 3.13. |
@@ -381,7 +382,7 @@ Final full run on the committed branch (Python 3.13, CPU, 2026-12-03, `pytest te
 - Hub push (dry-run only).
 
 **Not implemented**
-- Probe run and calibration loop (only the math); hardware auto-profiles applied at training time.
+
 - QLoRA/nf4 **training**; classification-head objective; GRPO / online RL; base-model migration.
 - Trainer backends (MLX, Unsloth); MLX↔PEFT converter; GGUF/MLX/merged-weight export.
 - vLLM, llama.cpp, MLX serving backends; throughput comparison.
@@ -400,7 +401,7 @@ Final full run on the committed branch (Python 3.13, CPU, 2026-12-03, `pytest te
 ## 13. Suggested next steps (in order)
 
 1. Run the suite and CI on a clean Python 3.11/3.12 and a GPU machine; fix whatever breaks.
-2. Build the probe/calibration loop; **measure** peak memory and tokens/s on at least CPU, one NVIDIA GPU and one Mac; update the advisor's claims with those numbers.
+2. Wire the probe into `check`/the UI and have the advisor load the calibration log; **measure** peak memory and tokens/s on a larger model, one NVIDIA GPU and one Mac; update the advisor's claims with those numbers.
 3. Investigate the re-score discrepancy (evaluate with the original `evaluate.py` path on the same pool).
 4. Wire the gate and registry to a real train → evaluate → promote loop, then run the gate-safety test (label-flip injection) against a live loop.
 5. Add the vLLM backend and **measure** serving throughput and swap latency; re-run SDE suites.

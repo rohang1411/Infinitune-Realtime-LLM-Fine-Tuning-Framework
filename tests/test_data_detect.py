@@ -79,3 +79,10 @@ def test_helpers():
     assert normalize_role("martian") is None
     assert maybe_json("[1, 2]") == [1, 2] and maybe_json("[oops") == "[oops" and maybe_json("plain") == "plain"
     assert json.dumps(Detection().to_dict())
+
+
+def test_text_plus_label_is_classification_even_when_the_texts_repeat_a_lot():
+    """Found by the probe: 120 rows built from 14 distinct sentences were read as plain text, so the label column was ignored."""
+    rows = [{"text": ("this was great and I loved it " if i % 2 else "this was awful and I hated it ") + "really " * (i % 7), "label": "positive" if i % 2 else "negative"} for i in range(120)]
+    d = detect_format(rows)
+    assert d.status == "ok" and d.canonical == "classification" and d.columns == {"input": "text", "label": "label"}

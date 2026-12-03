@@ -183,7 +183,7 @@ def _train(store, run_id, cfg, d: Path, tokenizer, model, records, max_dev_gen, 
                      min_eval=min(cfg["splits"]["min_eval"], max(1, len(records) // 10)), max_eval=cfg["splits"]["max_eval"])
     train_idx, dev_idx = sp.indices("train"), sp.indices("dev")
     if not train_idx:
-        raise RunFailed("no training rows after splitting")
+        raise RunFailed(f"no training rows after splitting: {len(set(hashes))} distinct rows out of {len(records)} (identical rows always share a split); add more varied data")
     store.emit(run_id, "splits", sp.to_dict())
 
     tok = tokenizer or AutoTokenizer.from_pretrained(mdl["name"], revision=mdl.get("revision"))
@@ -331,7 +331,7 @@ def _train(store, run_id, cfg, d: Path, tokenizer, model, records, max_dev_gen, 
     store.transition(run_id, "finishing")
     dl = dev_loss()
     dev_acc = None
-    if canonical == "classification" and dev_idx:
+    if canonical == "classification" and dev_idx and max_dev_gen > 0:
         dev_acc = _dev_accuracy(net, tok, engine, [records[i] for i in dev_idx[:max_dev_gen]], cfg, device, lm)
     if tr["save_checkpoints"]["save_final"]:
         save("final")

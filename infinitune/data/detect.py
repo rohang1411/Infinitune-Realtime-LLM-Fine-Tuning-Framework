@@ -272,7 +272,7 @@ def _d_label(p: _Profile) -> List[_Cand]:
             continue
         str_frac = p.frac_str(nk)
         distinct = p.distinct(nk)
-        long_text = str_frac >= 0.8 and (p.mean_len(nk) >= 25 or nk in TEXT_NAMES) and distinct / max(p.n, 1) > 0.5
+        long_text = str_frac >= 0.8 and (p.mean_len(nk) >= 25 or nk in TEXT_NAMES) and (distinct / max(p.n, 1) > 0.5 or sum(len(str(v).split()) for v in vals) / len(vals) >= 5)   # repeated texts (templated tickets, synthetic data) are still text: class names are rarely 5+ words
         if long_text:
             text_cols.append(nk)
             continue
