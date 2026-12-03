@@ -322,3 +322,15 @@ def test_recommend_on_a_bigger_machine_includes_bigger_models_and_nothing_fits_m
     assert none["recommended"] == [] and any("Nothing in the catalog fits" in s for s in none["suggestions"])
     many = recommend(cpu_machine(64), profile={"n_classes": 500}, hf_token_valid=True)
     assert any("classification-head" in s for s in many["suggestions"])
+
+
+def test_peak_memory_follows_the_padded_batch_length_not_max_seq_length():
+    from infinitune.fit.advisor import settings_from_config
+    cfg = {"model": {"name": "x", "max_seq_length": 512, "precision": "fp32"}, "training": {"batch_size": 8}, "lora": {}, "objective": {}}
+    short = {"p99_tokens": 51, "tokens_source": "measured", "share_truncated": 0.0}
+    s = settings_from_config(cfg, short)
+    assert s.padded_seq == 64 and s.mem_seq == 64 and s.seq == 512                    # ceil(51 * 1.15 / 8) * 8
+    assert settings_from_config(cfg, {**short, "tokens_source": "estimated"}).mem_seq == 512          # an estimated length is not trusted
+    assert settings_from_config(cfg, {**short, "share_truncated": 0.2}).mem_seq == 512                # rows are cut at max_seq_length, so batches reach it
+    assert settings_from_config(cfg, {"p99_tokens": 900, "tokens_source": "measured", "share_truncated": 0.0}).mem_seq == 512
+    assert settings_from_config(cfg, None).mem_seq == 512

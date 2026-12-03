@@ -24,6 +24,7 @@
       <button id="data-go" type="button">Inspect</button>
     </div>
     <div id="data-result"></div>
+    <div id="data-sample"></div>
   </section>
 
   <section id="fit-card">
@@ -41,11 +42,77 @@
     <div id="fit-result"></div>
   </section>
 
+  <section id="config-card">
+    <h2>Configure</h2>
+    <p class="muted">Fill the basics, or edit the JSON directly. Nothing runs until you press a button below.</p>
+    <div class="row">
+      <label>Dataset path <input id="cfg-data" type="text" placeholder="C:\data\train.csv"></label>
+      <label>Objective
+        <select id="cfg-objective"><option>classification</option><option>sft</option><option>cpt</option><option>dpo</option><option>orpo</option><option>kto</option></select></label>
+      <label>Steps <input id="cfg-steps" type="number" value="60" min="1"></label>
+      <label>Learning rate <input id="cfg-lr" type="text" value="2e-4"></label>
+      <label>LoRA rank <input id="cfg-r" type="number" value="16" min="1"></label>
+      <button id="cfg-build" type="button">Fill JSON from these fields</button>
+    </div>
+    <label>Config (JSON) <textarea id="cfg-json" rows="9" spellcheck="false" aria-label="config JSON"></textarea></label>
+    <div class="row">
+      <button id="cfg-validate" type="button">Validate</button>
+      <button id="cfg-evals" type="button">Which metrics apply?</button>
+      <button id="cfg-probe" type="button">Probe memory (real steps)</button>
+      <label>Trusted eval file <input id="cfg-eval" type="text" placeholder="optional path of rows that never train"></label>
+      <button id="cfg-cycle" type="button">Train, gate and promote</button>
+    </div>
+    <div id="cfg-result"></div>
+    <div id="evals-result"></div>
+    <div id="job-result"></div>
+  </section>
+
+  <section id="registry-card">
+    <h2>Models and promotion</h2>
+    <div id="registry"></div>
+    <div class="row">
+      <label>Version <input id="reg-version" type="text" placeholder="v1"></label>
+      <label>Reason (required) <input id="reg-reason" type="text" placeholder="why override the gate"></label>
+      <button id="reg-promote" type="button">Promote manually</button>
+      <button id="reg-rollback" type="button">Roll back</button>
+    </div>
+  </section>
+
+  <section id="playground-card" hidden>
+    <h2>Playground</h2>
+    <div class="row">
+      <label>Model <input id="pg-model" type="text" value="promoted"></label>
+      <label>Max tokens <input id="pg-max" type="number" value="64" min="1"></label>
+    </div>
+    <label>Message <textarea id="pg-msg" rows="3" aria-label="message"></textarea></label>
+    <div class="row"><button id="pg-send" type="button">Send</button></div>
+    <pre id="pg-out" class="out"></pre>
+  </section>
+
+  <section id="feedback-card">
+    <h2>Feedback</h2>
+    <div class="row">
+      <label>Tenant <input id="fb-tenant" type="text" value="default"></label>
+      <label>Rating (0 to 1) <input id="fb-rating" type="number" value="1" min="0" max="1" step="0.1"></label>
+    </div>
+    <label>Prompt <textarea id="fb-prompt" rows="2"></textarea></label>
+    <label>Response <textarea id="fb-response" rows="2"></textarea></label>
+    <div class="row"><button id="fb-send" type="button">Send feedback</button><button id="fb-sum" type="button">Summary</button></div>
+    <div id="fb-result" class="muted"></div>
+  </section>
+
+  <section id="notify-card">
+    <h2>Notifications</h2>
+    <label class="inline"><input id="notify-on" type="checkbox"> Tell me when a run, probe or cycle finishes</label>
+    <div id="toasts" role="status" aria-live="polite"></div>
+  </section>
+
   <section id="runs-card">
     <h2>Runs</h2>
     <ul id="runs" class="list"></ul>
   </section>
 </main>
 <script src="/static/app.js"></script>
+<script src="/static/pages.js"></script>
 </body>
 </html>

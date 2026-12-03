@@ -1,0 +1,103 @@
+{
+  "status": "ok",
+  "suite": "probe_estimate",
+  "device": "cpu",
+  "precision": "fp32",
+  "batch_size": 8,
+  "max_seq_length": 128,
+  "steps": 3,
+  "rows": [
+    {
+      "model": "distilgpt2",
+      "response_only_head": true,
+      "status": "ok",
+      "reason": null,
+      "predicted_gb": 1.0822,
+      "measured_gb": 1.1918,
+      "ratio": 1.1012,
+      "step_seconds_median": 0.583497499999794,
+      "tokens_per_second": 480.1121339124791
+    },
+    {
+      "model": "distilgpt2",
+      "response_only_head": false,
+      "status": "ok",
+      "reason": null,
+      "predicted_gb": 1.4113,
+      "measured_gb": 1.4342,
+      "ratio": 1.0162,
+      "step_seconds_median": 0.7760686000001442,
+      "tokens_per_second": 348.3433552625036
+    },
+    {
+      "model": "HuggingFaceTB/SmolLM2-360M-Instruct",
+      "response_only_head": true,
+      "status": "ok",
+      "reason": null,
+      "predicted_gb": 3.8597,
+      "measured_gb": 3.8928,
+      "ratio": 1.0086,
+      "step_seconds_median": 4.354110299998865,
+      "tokens_per_second": 70.02771988358757
+    },
+    {
+      "model": "HuggingFaceTB/SmolLM2-360M-Instruct",
+      "response_only_head": false,
+      "status": "ok",
+      "reason": null,
+      "predicted_gb": 4.1816,
+      "measured_gb": 4.0719,
+      "ratio": 0.9738,
+      "step_seconds_median": 4.449190799998178,
+      "tokens_per_second": 65.86357926803647
+    },
+    {
+      "model": "Qwen/Qwen2.5-0.5B-Instruct",
+      "response_only_head": true,
+      "status": "ok",
+      "reason": null,
+      "predicted_gb": 4.5948,
+      "measured_gb": 4.4156,
+      "ratio": 0.961,
+      "step_seconds_median": 4.326993599999696,
+      "tokens_per_second": 65.58896138213609
+    },
+    {
+      "model": "Qwen/Qwen2.5-0.5B-Instruct",
+      "response_only_head": false,
+      "status": "ok",
+      "reason": null,
+      "predicted_gb": 5.5895,
+      "measured_gb": 5.1966,
+      "ratio": 0.9297,
+      "step_seconds_median": 5.025734899998497,
+      "tokens_per_second": 58.60593501465182
+    }
+  ],
+  "n_ok": 6,
+  "median_abs_error": 0.03260000000000002,
+  "worst_optimistic_ratio": 1.1012,
+  "provenance": {
+    "run_id": "probe_estimate",
+    "code_sha": "60daaf34ba0a7892da8ed39099bd7b202a1dbe3e+dirty",
+    "config_hash": null,
+    "dataset_sha": null,
+    "eval_set_sha": null,
+    "model_revision": null,
+    "adapter_sha": null,
+    "hardware": {
+      "os": "Windows",
+      "os_release": "11",
+      "machine": "AMD64",
+      "python": "3.13.3",
+      "cpu_count": 18,
+      "ram_gb": 15.7,
+      "torch": "2.9.0+cpu",
+      "cuda": false,
+      "mps": false
+    },
+    "n": 6,
+    "seed": null,
+    "metric_version": null
+  }
+}

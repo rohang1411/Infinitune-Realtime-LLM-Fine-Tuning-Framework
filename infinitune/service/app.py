@@ -60,7 +60,8 @@ def _err(status: int, code: str, message: str, **extra: Any) -> JSONResponse:
 
 
 def create_app(root: str | Path, *, token: Optional[str] = None, allowed_hosts: Optional[List[str]] = None, max_upload_mb: float = 50.0,
-               local_machine: Optional[Machine] = None, allow_network: bool = True) -> FastAPI:
+               local_machine: Optional[Machine] = None, allow_network: bool = True, serving_url: Optional[str] = None, serving_key: Optional[str] = None,
+               feedback_redact: bool = True) -> FastAPI:
     root = Path(root)
     root.mkdir(parents=True, exist_ok=True)
     token = token or new_token()
@@ -231,7 +232,8 @@ def create_app(root: str | Path, *, token: Optional[str] = None, allowed_hosts: 
     @app.post("/api/data/profile")
     def data_profile(body: Dict[str, Any] = Body(...)):
         return profile_source(_source(body), limit=body.get("limit", 5000), expect=body.get("expect"), max_seq_length=body.get("max_seq_length"),
-                              label_map=body.get("label_map"), max_bad_row_rate=body.get("max_bad_row_rate", 0.02))
+                              label_map=body.get("label_map"), max_bad_row_rate=body.get("max_bad_row_rate", 0.02),
+                              sample=max(0, min(int(body.get("sample", 0)), 50)))
 
     @app.post("/api/check")
     def check(body: Dict[str, Any] = Body(...)):
@@ -401,6 +403,65 @@ def create_app(root: str | Path, *, token: Optional[str] = None, allowed_hosts: 
         reg.save(registry_path)
         return {"promoted": prev}
 
+    # ------------------------------------------------------------------ api: feedback and the playground proxy
+    from infinitune.feedback.schema import FeedbackError
+    from infinitune.feedback.store import FeedbackStore
+    fb = FeedbackStore(root / "feedback", redact=feedback_redact)
+    play_url = None
+    if serving_url:
+        pu = urlparse(serving_url)
+        if pu.scheme != "http" or _host_only(pu.netloc) not in LOOPBACK:
+            raise ValueError("serving_url must be an http:// loopback address; the playground proxy never contacts other hosts")
+        play_url = f"{pu.scheme}://{pu.netloc}"
+
+    @app.post("/api/feedback")
+    def feedback_ingest(body: Dict[str, Any] = Body(...)):
+        try:
+            return fb.ingest(body)
+        except FeedbackError as exc:
+            return _err(400, "invalid_event", str(exc))
+
+    @app.get("/api/feedback/{tenant}")
+    def feedback_summary(tenant: str):
+        if not re.fullmatch(r"[A-Za-z0-9_.-]{1,64}", tenant):
+            return _err(400, "bad_tenant", "tenant must match [A-Za-z0-9_.-]{1,64}")
+        counts: Dict[str, int] = {}
+        n = 0
+        for ev in fb.events(tenant):
+            n += 1
+            t = (ev.get("signal") or {}).get("type", "?")
+            counts[t] = counts.get(t, 0) + 1
+        return {"tenant": tenant, "events": n, "by_signal": counts}
+
+    @app.get("/api/playground/config")
+    def playground_config():
+        return {"enabled": play_url is not None, "url": play_url}
+
+    @app.post("/api/playground")
+    def playground(body: Dict[str, Any] = Body(...)):
+        """Forward one chat request to the configured loopback serving address and return its answer unchanged."""
+        if play_url is None:
+            return _err(404, "playground_off", "no serving address is configured: start the UI with --serving-url http://127.0.0.1:8000 while `infinitune serve` runs")
+        import urllib.error
+        import urllib.request
+        msgs = body.get("messages")
+        if not isinstance(msgs, list) or not msgs:
+            raise ValueError("messages must be a non-empty list")
+        payload = {k: body[k] for k in ("messages", "model", "max_tokens", "temperature") if k in body}
+        req = urllib.request.Request(play_url + "/v1/chat/completions", data=json.dumps(payload).encode("utf-8"), method="POST",
+                                     headers={"Content-Type": "application/json", **({"Authorization": f"Bearer {serving_key}"} if serving_key else {})})
+        try:
+            with urllib.request.urlopen(req, timeout=120) as resp:                 # noqa: S310 - scheme and host were pinned to loopback http above
+                return json.loads(resp.read().decode("utf-8"))
+        except urllib.error.HTTPError as exc:
+            try:
+                detail = json.loads(exc.read().decode("utf-8"))
+            except ValueError:
+                detail = {}
+            return _err(502, "serving_error", f"the serving address answered {exc.code}", upstream=detail)
+        except (urllib.error.URLError, OSError) as exc:
+            return _err(502, "serving_unreachable", f"cannot reach {play_url}: {exc}")
+
     @app.on_event("shutdown")
     def _close():
         store.close()
@@ -408,7 +469,8 @@ def create_app(root: str | Path, *, token: Optional[str] = None, allowed_hosts: 
     return app
 
 
-def serve(root: str | Path, *, host: str = "127.0.0.1", port: int = 8765, token: Optional[str] = None, allow_remote: bool = False, open_browser: bool = False) -> None:
+def serve(root: str | Path, *, host: str = "127.0.0.1", port: int = 8765, token: Optional[str] = None, allow_remote: bool = False, open_browser: bool = False,
+          serving_url: Optional[str] = None, serving_key: Optional[str] = None) -> None:
     import uvicorn
     try:
         loopback = ipaddress.ip_address(host).is_loopback
@@ -417,7 +479,7 @@ def serve(root: str | Path, *, host: str = "127.0.0.1", port: int = 8765, token:
     if not loopback and not allow_remote:
         raise SystemExit(f"refusing to listen on {host}: the service reads local files and must stay on loopback. Pass --allow-remote to override on a trusted network.")
     token = token or new_token()
-    app = create_app(root, token=token, allowed_hosts=[host] if allow_remote else None)
+    app = create_app(root, token=token, allowed_hosts=[host] if allow_remote else None, serving_url=serving_url, serving_key=serving_key)
     url = f"http://{host if ':' not in host else '[' + host + ']'}:{port}/?token={token}"
     print(f"InfiniTune UI: {url}\n(the token above is new for this launch; anyone who has it can use this service)", flush=True)
     if open_browser:

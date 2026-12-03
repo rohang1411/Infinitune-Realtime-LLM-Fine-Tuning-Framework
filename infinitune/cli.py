@@ -242,10 +242,12 @@ def probe(config: Path, steps: int = typer.Option(3, help="Real optimizer steps 
 
 @app.command()
 def ui(root: Path = typer.Option(DEFAULT_ROOT, help="Where runs and uploads live"), port: int = 8765, host: str = "127.0.0.1",
-       allow_remote: bool = typer.Option(False, help="Allow a non-loopback address (trusted networks only)"), open_browser: bool = typer.Option(True, "--open/--no-open")):
+       allow_remote: bool = typer.Option(False, help="Allow a non-loopback address (trusted networks only)"), open_browser: bool = typer.Option(True, "--open/--no-open"),
+       serving_url: Optional[str] = typer.Option(None, help="Loopback address of `infinitune serve` (e.g. http://127.0.0.1:8000) to enable the Playground"),
+       serving_key: Optional[str] = typer.Option(None, envvar="INFINITUNE_API_KEY", help="API key of that server, if it needs one")):
     """Start the local web UI. Prints a one-time link containing this launch's access token."""
     from infinitune.service.app import serve
-    serve(root, host=host, port=port, allow_remote=allow_remote, open_browser=open_browser)
+    serve(root, host=host, port=port, allow_remote=allow_remote, open_browser=open_browser, serving_url=serving_url, serving_key=serving_key)
 
 
 @app.command()
@@ -254,6 +256,7 @@ def serve(base_model: str = typer.Argument(..., help="Base model id, e.g. distil
           canary: Optional[str] = typer.Option(None, help="NAME of a candidate adapter to canary"), canary_pct: float = typer.Option(0.0, help="Share of traffic (0-100) sent to the canary"),
           shadow: bool = typer.Option(False, help="Mirror requests to the candidate and discard its answers"),
           api_key: Optional[str] = typer.Option(None, envvar="INFINITUNE_API_KEY", help="Require this bearer key on /v1/*"),
+          feedback_dir: Optional[Path] = typer.Option(None, help="Collect feedback events at POST /v1/feedback into this directory (PII is redacted on the way in)"),
           host: str = "127.0.0.1", port: int = 8000, device: str = "cpu", max_batch: int = 8):
     """Serve adapters through an OpenAI-compatible API (reference PEFT engine: correct, not fast)."""
     import uvicorn
@@ -280,7 +283,11 @@ def serve(base_model: str = typer.Argument(..., help="Base model id, e.g. distil
         typer.echo(f"adapter rejected: {exc}", err=True)
         raise typer.Exit(2)
     router = AdapterRouter(pairs[0][0], candidate=canary, canary_pct=canary_pct, shadow=shadow)
-    uvicorn.run(create_serving_app(backend, router, api_key=api_key, max_batch=max_batch), host=host, port=port, log_level="warning")
+    fb = None
+    if feedback_dir:
+        from infinitune.feedback.store import FeedbackStore
+        fb = FeedbackStore(feedback_dir, redact=True)
+    uvicorn.run(create_serving_app(backend, router, api_key=api_key, max_batch=max_batch, feedback=fb), host=host, port=port, log_level="warning")
 
 
 @runs_app.command("list")

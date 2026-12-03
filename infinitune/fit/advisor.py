@@ -41,10 +41,15 @@ class Settings:
     response_tokens: Optional[int] = None   # longest response in tokens (needed for response-only logits)
     lora_dropout: float = 0.05
     steps: int = 1000
+    padded_seq: Optional[int] = None        # batches pad to their longest row, so peak memory follows the data's length, not max_seq_length
+
+    @property
+    def mem_seq(self) -> int:
+        return min(self.padded_seq, self.seq) if self.padded_seq else self.seq
 
     @property
     def logit_tokens(self) -> int:
-        return self.response_tokens if (self.response_only and self.response_tokens) else self.seq
+        return self.response_tokens if (self.response_only and self.response_tokens) else self.mem_seq
 
 
 def settings_from_config(cfg: Dict[str, Any], data: Optional[Dict[str, Any]] = None) -> Settings:
@@ -57,7 +62,12 @@ def settings_from_config(cfg: Dict[str, Any], data: Optional[Dict[str, Any]] = N
     frac = (rtok / seq) if rtok else 1.0
     ro = mode == "on" or (mode == "auto" and rtok is not None and frac < 0.33)
     prec = m.get("precision", "fp32")
-    return Settings(model=m.get("name", ""), base="fp32" if prec in ("auto", "int8") else prec, r=int(lo.get("r", 16)), targets=lo.get("target_modules", "all-linear"),
+    padded = None
+    p99 = data.get("p99_tokens")
+    if p99 and data.get("tokens_source") == "measured" and not data.get("share_truncated"):
+        # the trainer pads each batch to its longest row; the longest of many batches sits a little above the p99, so keep 15% headroom
+        padded = min(seq, int(math.ceil(p99 * 1.15 / 8.0) * 8))
+    return Settings(padded_seq=padded, model=m.get("name", ""), base="fp32" if prec in ("auto", "int8") else prec, r=int(lo.get("r", 16)), targets=lo.get("target_modules", "all-linear"),
                     seq=seq, mb=int(t.get("batch_size", 4)), grad_accum=int(t.get("gradient_accumulation_steps", 1)),
                     grad_ckpt=bool(t.get("gradient_checkpointing", False)), response_only=bool(ro and rtok), response_tokens=rtok,
                     lora_dropout=float(lo.get("dropout", 0.05)), steps=int(t.get("max_steps", 1000)))
@@ -100,7 +110,7 @@ def _fix_seq(s: Settings, c: _Ctx):
     if new >= s.seq:
         return None
     share = c.data.get("share_truncated_at_p99", 0.01)
-    return replace(s, seq=new), {"model": {"max_seq_length": new}}, "none if p99 covers the data (about %.0f%% of examples are cut)" % (share * 100), "", ""
+    return replace(s, seq=new, padded_seq=min(s.padded_seq, new) if s.padded_seq else None), {"model": {"max_seq_length": new}}, "none if p99 covers the data (about %.0f%% of examples are cut)" % (share * 100), "", ""
 
 
 def _fix_mb1(s: Settings, c: _Ctx):
@@ -178,7 +188,7 @@ def _merge(a: Dict[str, Any], b: Dict[str, Any]) -> Dict[str, Any]:
 
 def _estimate(arch: Arch, s: Settings, machine: Machine, calibration: Optional[Calibration]) -> Dict[str, float]:
     base = s.base
-    return train_memory(arch, base=base, r=s.r, targets=s.targets, seq=s.seq, mb=s.mb, grad_ckpt=s.grad_ckpt, logit_tokens=s.logit_tokens,
+    return train_memory(arch, base=base, r=s.r, targets=s.targets, seq=s.mem_seq, mb=s.mb, grad_ckpt=s.grad_ckpt, logit_tokens=s.logit_tokens,
                         lora_dropout=s.lora_dropout, device="cuda" if machine.device.kind == "cuda" else "cpu", calibration=calibration)
 
 
@@ -224,7 +234,7 @@ def _bigger_machine(arch: Arch, s: Settings, calibration) -> Optional[Dict[str, 
         base = s.base
         if base == "bf16" and not g.get("bf16"):
             base = "fp16"
-        peak = _peak(train_memory(arch, base=base, r=s.r, targets=s.targets, seq=s.seq, mb=s.mb, grad_ckpt=s.grad_ckpt, logit_tokens=s.logit_tokens,
+        peak = _peak(train_memory(arch, base=base, r=s.r, targets=s.targets, seq=s.mem_seq, mb=s.mb, grad_ckpt=s.grad_ckpt, logit_tokens=s.logit_tokens,
                                   lora_dropout=s.lora_dropout, device="cuda", calibration=calibration))
         if peak / m.device.usable_bytes <= 0.75:
             tier = next((t for t, ids in avail.items() if g["id"] in ids), "not on Colab")

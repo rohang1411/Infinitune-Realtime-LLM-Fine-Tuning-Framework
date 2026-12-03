@@ -36,7 +36,7 @@ def main() -> None:
             for ro in (True, False):
                 cfg = {"model": {"name": model, "precision": "fp32", "max_seq_length": 128}, "dataset": {"name": str(data)},
                        "preprocessing": {"prompt_template": "{{ input }}\nSentiment:", "response_template": " {{ target }}"},
-                       "lora": {"r": 8, "alpha": 16}, "objective": {"type": "classification", "response_only_logits": ro},
+                       "lora": {"r": 8, "alpha": 16}, "objective": {"type": "classification", "response_only_logits": "on" if ro else "off"},
                        "training": {"batch_size": 8, "gradient_accumulation_steps": 1, "learning_rate": 3e-3, "max_steps": a.steps, "logging_steps": 1,
                                     "lr_scheduler": {"warmup_steps": 1}, "save_checkpoints": {"enabled": False, "save_final": False}},
                        "evaluation": {"eval_interval": 1000}, "splits": {"dev_frac": 0.1, "test_frac": 0.05, "min_eval": 20}}

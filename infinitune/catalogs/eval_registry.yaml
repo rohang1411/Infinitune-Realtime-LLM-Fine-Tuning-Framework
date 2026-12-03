@@ -76,7 +76,7 @@ metrics:
   - {id: prequential_accuracy, kind: stream,   output_kinds: [closed_label, short_span, numeric_answer], default: recommended, requires: [continual]}
   - {id: plateau_detector,    kind: stream,    output_kinds: [all], default: recommended, requires: [continual]}
   - {id: forgetting_matrix,   kind: suite,     output_kinds: [all], default: recommended, requires: [task_sequence_or_anchor]}
-  - {id: anchor_regression,   kind: suite,     output_kinds: [all], default: recommended, requires: [instruct_model], note: "small general-ability set via lm-eval-harness; catches damage outside the task"}
+  - {id: anchor_regression,   kind: suite,     output_kinds: [all], default: recommended, requires: [instruct_model, anchor_set], note: "per-item correctness of the base and tuned model on a small general-ability set you supply (this build does not ship one and does not run lm-eval-harness); catches damage outside the task"}
   - {id: drift_recovery,      kind: suite,     output_kinds: [all], default: optional, requires: [continual, temporal_or_domain_shift_data]}
   - {id: freshness_latency,   kind: system,    output_kinds: [all], default: recommended, requires: [continual, serving_enabled]}
   - {id: gate_decisions,      kind: system,    output_kinds: [all], default: recommended, requires: [promotion_enabled]}

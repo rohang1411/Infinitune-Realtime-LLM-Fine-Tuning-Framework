@@ -1,5 +1,5 @@
 "use strict";
-// Plain JS, no build step. Every value from the server or from a data file is written with textContent, never innerHTML.
+// Plain JS, no build step. Every value from the server or from a data file is written with textContent, never parsed as markup.
 const $ = (id) => document.getElementById(id);
 const GB = 1e9;
 const fmt = (b) => (b / GB).toFixed(1) + " GB";
@@ -16,6 +16,8 @@ async function api(path, opts = {}) {
   }
   return body;
 }
+
+window.__api = api;
 
 function el(tag, text, cls) {
   const n = document.createElement(tag);
@@ -77,14 +79,16 @@ async function inspectData() {
   out.textContent = "reading…";
   try {
     const file = $("data-file").files[0];
-    let body = { path: $("data-path").value.trim(), max_seq_length: Number($("seq").value) || null };
+    let body = { path: $("data-path").value.trim(), max_seq_length: Number($("seq").value) || null, sample: 8 };
     if (file) {
       const up = await fetch("/api/data/upload?filename=" + encodeURIComponent(file.name), { method: "POST", body: file, credentials: "same-origin" });
       const j = await up.json();
       if (!up.ok) throw Object.assign(new Error(j.error.message), { detail: j.error });
-      body = { upload_id: j.upload_id, max_seq_length: Number($("seq").value) || null };
+      body = { upload_id: j.upload_id, max_seq_length: Number($("seq").value) || null, sample: 8 };
     } else if (!body.path) { throw new Error("give a path or choose a file"); }
-    renderProfile(await api("/api/data/profile", { method: "POST", body: JSON.stringify(body) }));
+    const prof = await api("/api/data/profile", { method: "POST", body: JSON.stringify(body) });
+    renderProfile(prof);
+    if (window.renderSample) window.renderSample(prof);
   } catch (e) { showError(out, e); }
 }
 

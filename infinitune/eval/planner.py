@@ -35,6 +35,7 @@ FIXES = {
     "continual": "run in streaming/continual mode or configure a task sequence",
     "task_sequence_or_anchor": "configure a task sequence or an anchor evaluation set",
     "instruct_model": "use an instruct/chat model, or skip anchor regression",
+    "anchor_set": "supply an anchor set: general-ability items scored for the base and the tuned model (none is bundled)",
     "temporal_or_domain_shift_data": "use time-ordered data or a domain sequence",
     "serving_enabled": "start the serving backend",
     "streaming": "use a serving backend with streaming",

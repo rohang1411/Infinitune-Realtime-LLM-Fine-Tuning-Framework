@@ -44,7 +44,8 @@ def _response_texts(records: List[Dict[str, Any]], canonical: str, label_map: Op
 
 def profile_source(source: Any, *, limit: Optional[int] = 5000, expect: Optional[str] = None, tokenizer: Any = None,
                    max_seq_length: Optional[int] = None, label_map: Optional[Dict[Any, str]] = None, max_bad_row_rate: float = 0.02,
-                   eval_source: Any = None, hf_config: Optional[str] = None, hf_split: Optional[str] = None) -> Dict[str, Any]:
+                   eval_source: Any = None, hf_config: Optional[str] = None, hf_split: Optional[str] = None, sample: int = 0) -> Dict[str, Any]:
+    """``sample``: also return the first N raw rows and the first N normalized records (cells cut to 200 characters) so a person can see how the columns were read."""
     out: Dict[str, Any] = {"status": "ok", "source": str(source)[:300], "limit": limit}
     info, dlq_read = ReadInfo(), DeadLetterQueue()
     try:
@@ -77,6 +78,16 @@ def profile_source(source: Any, *, limit: Optional[int] = 5000, expect: Optional
     dlq_norm = DeadLetterQueue()
     records = list(normalize_rows(rows, norm, dlq_norm, source=out["source"]))
     out["dlq_normalize"] = dlq_norm.report()
+    if sample:
+        def cut(v: Any) -> Any:
+            if isinstance(v, str):
+                return v if len(v) <= 200 else v[:200] + "..."
+            if isinstance(v, dict):
+                return {str(k): cut(x) for k, x in list(v.items())[:30]}
+            if isinstance(v, (list, tuple)):
+                return [cut(x) for x in list(v)[:10]]
+            return v
+        out["sample"] = {"raw": [cut(r) for r in rows[:sample]], "normalized": [cut(r) for r in records[:sample]], "mapping": det.columns}
     if lm is not None:
         out["label_map"] = lm.to_dict()
     if not records:

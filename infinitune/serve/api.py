@@ -24,7 +24,8 @@ def _err(status: int, message: str, typ: str = "invalid_request_error") -> JSONR
 
 
 def create_serving_app(backend: ServingBackend, router: AdapterRouter, *, api_key: Optional[str] = None, max_batch: int = 8, batch_window_ms: float = 8.0,
-                       max_tokens_cap: int = MAX_TOKENS_CAP) -> FastAPI:
+                       max_tokens_cap: int = MAX_TOKENS_CAP, feedback=None) -> FastAPI:
+    """``feedback``: an optional ``infinitune.feedback.FeedbackStore``; when given, ``POST /v1/feedback`` ingests events (same API key as generation)."""
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     batcher = MicroBatcher(backend, max_batch=max_batch, batch_window_ms=batch_window_ms)
     metrics = Metrics()
@@ -120,6 +121,17 @@ def create_serving_app(backend: ServingBackend, router: AdapterRouter, *, api_ke
     @app.post("/v1/completions")
     def completions(body: Dict[str, Any] = Body(...)):
         return respond(body, False)
+
+    @app.post("/v1/feedback")
+    def feedback_ingest(body: Dict[str, Any] = Body(...)):
+        """One feedback event (rating / correction / preference) about a response this server produced. Re-sending an event_id is a safe no-op."""
+        if feedback is None:
+            return _err(404, "feedback collection is not enabled on this server (start it with --feedback-dir)", "not_found")
+        from infinitune.feedback.schema import FeedbackError
+        try:
+            return feedback.ingest(body)
+        except FeedbackError as exc:
+            return _err(400, str(exc))
 
     @app.get("/v1/models")
     def models():

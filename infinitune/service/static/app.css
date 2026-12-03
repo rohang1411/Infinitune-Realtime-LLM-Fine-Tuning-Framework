@@ -17,3 +17,10 @@ button { background:var(--accent); color:#fff; border:0; cursor:pointer; } butto
 .RUNS { background:var(--ok); } .TIGHT { background:var(--warn); } .WONT_RUN { background:var(--bad); }
 .list { list-style:none; margin:0; padding:0; } .list li { padding:.3rem 0; border-top:1px solid var(--line); }
 .err { color:var(--bad); } table { border-collapse:collapse; width:100%; font-size:.9rem; } td, th { text-align:left; padding:.25rem .5rem; border-top:1px solid var(--line); }
+textarea { width:100%; font:13px/1.45 ui-monospace, Consolas, monospace; padding:.4rem; border:1px solid var(--line); border-radius:6px; background:var(--bg); color:var(--fg); }
+label.inline { flex-direction:row; align-items:center; gap:.5rem; font-size:.9rem; color:var(--fg); }
+[hidden] { display:none !important; }
+#toasts div { margin-top:.4rem; padding:.4rem .6rem; border-left:4px solid var(--accent); background:var(--bg); }
+.pill { display:inline-block; padding:0 .5rem; border-radius:999px; border:1px solid var(--line); font-size:.8rem; }
+.pill.on { background:var(--ok); color:#fff; border-color:var(--ok); }
+td.num { text-align:right; font-variant-numeric: tabular-nums; }

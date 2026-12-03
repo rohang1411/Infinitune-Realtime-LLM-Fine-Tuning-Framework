@@ -117,3 +117,26 @@ def test_probe_runs_as_a_job_and_logs_a_calibration_record(client, monkeypatch):
     assert j["state"] == "done" and j["result"]["status"] == "ok", j
     assert j["result"]["measured_gb"] > 0 and j["result"]["predicted_gb"] > 0
     assert len(log.read_text().strip().splitlines()) == 1
+
+
+def test_ui_ships_every_page_and_no_inline_script(client):
+    html = client.get("/", headers=H).text
+    for ident in ("config-card", "registry-card", "playground-card", "feedback-card", "notify-card", "data-sample", "cfg-cycle", "cfg-probe", "reg-promote"):
+        assert f'id="{ident}"' in html, ident
+    assert "<script>" not in html and 'src="/static/pages.js"' in html                     # the CSP forbids inline scripts
+    js = client.get("/static/pages.js").text
+    assert "innerHTML" not in js and "eval(" not in js                                    # values are written with textContent only
+    assert "innerHTML" not in client.get("/static/app.js").text
+
+
+def test_data_profile_can_return_a_sample_showing_how_columns_were_read(client):
+    p = client.root / "s.jsonl"
+    _write(p, 30, 8)
+    r = client.post("/api/data/profile", json={"path": str(p), "sample": 5}, headers=H).json()
+    assert r["status"] == "ok" and len(r["sample"]["raw"]) == 5 and len(r["sample"]["normalized"]) == 5
+    assert "input" in r["sample"]["normalized"][0] and r["sample"]["mapping"]
+    assert "sample" not in client.post("/api/data/profile", json={"path": str(p)}, headers=H).json()
+    big = client.root / "b.jsonl"
+    big.write_text(json.dumps({"text": "x" * 5000, "label": "a"}) + "\n" + json.dumps({"text": "y", "label": "b"}), encoding="utf-8")
+    cut = client.post("/api/data/profile", json={"path": str(big), "sample": 2}, headers=H).json()
+    assert all(len(str(v)) < 400 for row in cut["sample"]["raw"] for v in row.values())
