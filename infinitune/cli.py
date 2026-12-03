@@ -58,12 +58,13 @@ def _load_tokenizer(name: Optional[str]):
 
 
 @app.command()
-def doctor(json_out: bool = typer.Option(False, "--json"), no_probe: bool = typer.Option(False, "--no-probe", help="Skip the speed probes")):
+def doctor(json_out: bool = typer.Option(False, "--json"), no_probe: bool = typer.Option(False, "--no-probe", help="Skip the speed probes"),
+           fix: bool = typer.Option(False, "--fix", help="Print the exact commands that would improve this machine's setup (nothing is installed or changed)")):
     """Measure this machine: memory, device, dtype support, matmul speed, disk."""
-    from infinitune.fit.doctor import doctor as run_doctor
+    from infinitune.fit.doctor import doctor as run_doctor, fix_suggestions
     m = run_doctor(probe=not no_probe)
     if json_out:
-        return _emit_json(m.to_dict())
+        return _emit_json({**m.to_dict(), **({"fixes": fix_suggestions(m)} if fix else {})})
     _say(m.describe())
     d = m.device
     _say(f"device {d.kind}: bf16 {'works' if d.bf16 else 'not available'}; fp32 {d.tflops_fp32 or 'not measured'} TFLOP/s; numbers from: {d.source}")
@@ -74,6 +75,11 @@ def doctor(json_out: bool = typer.Option(False, "--json"), no_probe: bool = type
             _say(f"probe {name}: {p['status']} {p.get('error', p.get('reason', ''))}")
     for n in m.notes:
         _say(f"note: {n}")
+    if fix:
+        fixes = fix_suggestions(m)
+        _say("\nSuggested fixes (nothing was installed or changed; run what you want yourself):" if fixes else "\nNothing to fix.")
+        for f_ in fixes:
+            _say(f"  - {f_['issue']}\n      {f_['command']}")
 
 
 @data_app.command("inspect")
@@ -300,6 +306,223 @@ def runs_show(run_id: str, root: Path = typer.Option(DEFAULT_ROOT / "runs")):
         raise typer.Exit(1)
     finally:
         store.close()
+
+
+def _load_raw(config: Path) -> Dict[str, Any]:
+    import yaml
+    from infinitune.config import ConfigError, resolve
+    try:
+        resolve(config)
+        return yaml.safe_load(Path(config).read_text(encoding="utf-8"))
+    except ConfigError as exc:
+        _say("Config is not valid: " + "; ".join(f"{i['path'] or '<root>'}: {i['message']}" for i in exc.issues))
+        raise typer.Exit(2)
+    except (OSError, ValueError) as exc:
+        typer.echo(f"cannot read {config}: {exc}", err=True)
+        raise typer.Exit(1)
+
+
+@app.command()
+def train(config: Path, root: Path = typer.Option(DEFAULT_ROOT, help="Where runs live"), name: Optional[str] = typer.Option(None, help="Run name"),
+          resume: Optional[str] = typer.Option(None, help="Run id to resume from its latest checkpoint (config is taken from that run)"),
+          offline: bool = typer.Option(False, help="Do not contact the Hub for config.json during the fit check"), json_out: bool = typer.Option(False, "--json")):
+    """Fit-check, then train for real in this process. Ctrl+C ends the run as failed; `--resume RUN_ID` continues it from its newest periodic checkpoint (training.save_checkpoints.save_every_steps)."""
+    from infinitune.config import resolve
+    from infinitune.fit.check import resolve_machine, run_check
+    from infinitune.store import RunStore
+    from infinitune.train.executor import execute_run
+    store = RunStore(Path(root) / "runs")
+    try:
+        if resume:
+            rid = resume
+            if store.get(rid)["state"] in ("failed", "stopped", "paused"):
+                store.transition(rid, "queued", "resumed from the command line")
+            summary = execute_run(store, rid, resume=True)
+        else:
+            raw = _load_raw(config)
+            res = resolve(raw=raw)
+            chk = run_check(raw, machine=resolve_machine(None), allow_network=not offline)
+            adv = chk["advice"]
+            if res.data["fit"]["mode"] == "block" and adv["verdict"] == "WONT_RUN":
+                _say(chk["text"])
+                _say("\nNot starting: the fit check says this will not run here (set fit.mode: warn to override).")
+                raise typer.Exit(2)
+            rid = store.create_run(res.data, name=name)
+            for st in ("validating", "fit_check", "queued"):
+                store.transition(rid, st)
+            _say(f"run {rid}: {adv['verdict']} - training...")
+            summary = execute_run(store, rid)
+    except KeyboardInterrupt:
+        store.request_stop(rid)
+        _say(f"interrupted; resume with: infinitune train --resume {rid}")
+        raise typer.Exit(130)
+    finally:
+        pass
+    if json_out:
+        _emit_json({"run_id": rid, "state": store.get(rid)["state"], "summary": summary})
+    elif summary.get("status") == "ok":
+        _say(f"done: {summary['steps']} steps, loss {summary['first_loss']:.3f} -> {summary['last_loss']:.3f}, {summary['tokens_per_second']:.0f} tokens/s, "
+             f"peak {summary['peak_rss_gb']} GB (measured), state {store.get(rid)['state']}; run dir {store.path(rid)}")
+    else:
+        _say(f"run {rid} ended as {store.get(rid)['state']}: {summary.get('reason')}")
+    store.close()
+    raise typer.Exit(0 if summary.get("status") == "ok" else 2)
+
+
+@app.command()
+def cycle(config: Path, eval: Optional[Path] = typer.Option(None, "--eval", help="Trusted evaluation rows that never train the model (strongly recommended)"),
+          root: Path = typer.Option(DEFAULT_ROOT, help="Where runs and the registry live"), min_n: int = typer.Option(200, help="Fewest evaluation rows the gate accepts"),
+          superiority: bool = typer.Option(False, help="Require a significant improvement, not just non-inferiority"), margin: float = typer.Option(0.0, help="Allowed loss in the primary metric"),
+          max_eval_rows: int = typer.Option(200), manual_promote: bool = typer.Option(False, help="Promote even if the gate refuses (recorded as manual)"), json_out: bool = typer.Option(False, "--json")):
+    """Train a candidate, score it and the incumbent on the same trusted rows, and promote only if the gate allows it."""
+    from infinitune.config import resolve
+    from infinitune.eval.gate import GateConfig, ModelRegistry
+    from infinitune.store import RunStore
+    from infinitune.train.cycle import run_cycle
+    from infinitune.train.executor import load_records
+    raw = _load_raw(config)
+    res = resolve(raw=raw)
+    store = RunStore(Path(root) / "runs")
+    reg_path = Path(root) / "registry.json"
+    try:
+        records = load_records(res.data)[0]
+        eval_records = load_records({**res.data, "dataset": {**res.data["dataset"], "name": str(eval)}})[0] if eval else None
+        if eval_records is None:
+            _say("note: no --eval set given, so the run's own dev split is used; a trusted set that never trains the model catches poisoned data better")
+        out = run_cycle(store, ModelRegistry.load(reg_path), res.data, records=records, gate=GateConfig(primary="auto", min_n=min_n, require_improvement=superiority,
+                        noninferiority_margin=margin), eval_records=eval_records, max_eval_rows=max_eval_rows, registry_path=reg_path, manual_promote=manual_promote)
+    finally:
+        store.close()
+    if json_out:
+        _emit_json(out.to_dict())
+    else:
+        _say(f"{out.version or '-'} vs {out.incumbent}: candidate {out.candidate_score if out.candidate_score is not None else 'n/a'}, incumbent {out.incumbent_score if out.incumbent_score is not None else 'n/a'}")
+        _say(("PROMOTED: " if out.promoted else "NOT promoted: ") + out.reason)
+    raise typer.Exit(0 if out.ok else 2)
+
+
+registry_app = typer.Typer(no_args_is_help=True, help="Model registry (promoted version, history).")
+app.add_typer(registry_app, name="registry")
+
+
+@registry_app.command("show")
+def registry_show(root: Path = typer.Option(DEFAULT_ROOT), json_out: bool = typer.Option(False, "--json")):
+    from infinitune.eval.gate import ModelRegistry
+    reg = ModelRegistry.load(Path(root) / "registry.json")
+    if json_out:
+        return _emit_json(reg.to_dict())
+    _say(f"promoted: {reg.promoted or 'none (the base model is the incumbent)'}")
+    for v, m in reg.versions.items():
+        _say(f"  {v}{' *' if v == reg.promoted else ''}  base {m['base_model']}  metrics {m['metrics']}")
+
+
+@registry_app.command("promote")
+def registry_promote(version: str, reason: str = typer.Option(..., help="Why the gate is being overridden (written to the audit trail)"), root: Path = typer.Option(DEFAULT_ROOT)):
+    from infinitune.eval.gate import ModelRegistry
+    path = Path(root) / "registry.json"
+    reg = ModelRegistry.load(path)
+    try:
+        reg.promote(version, None, manual=True, actor="cli:" + reason[:200])
+    except (KeyError, PermissionError) as exc:
+        typer.echo(f"not promoted: {exc}", err=True)
+        raise typer.Exit(2)
+    reg.save(path)
+    _say(f"promoted {version} (manual)")
+
+
+@registry_app.command("rollback")
+def registry_rollback(reason: str = typer.Option("", help="Why"), root: Path = typer.Option(DEFAULT_ROOT)):
+    from infinitune.eval.gate import ModelRegistry
+    path = Path(root) / "registry.json"
+    reg = ModelRegistry.load(path)
+    try:
+        prev = reg.rollback(reason)
+    except RuntimeError as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(2)
+    reg.save(path)
+    _say(f"rolled back to {prev}")
+
+
+@app.command("export")
+def export_cmd(source: str = typer.Argument(..., help="A run id (its final checkpoint) or a registry version (e.g. v1)"), out: Path = typer.Option(..., help="Output directory"),
+               merged: bool = typer.Option(False, help="Also merge the adapter into the base weights (Transformers safetensors)"),
+               gguf: Optional[str] = typer.Option(None, help="With --merged: also convert to GGUF with this outtype (needs LLAMA_CPP_DIR), e.g. q8_0"),
+               root: Path = typer.Option(DEFAULT_ROOT)):
+    """Write a verified adapter bundle (manifest + SHA-256 per file), optionally merged weights and a GGUF file."""
+    from infinitune.eval.gate import ModelRegistry
+    from infinitune.export.adapter import export_adapter, verify_adapter
+    from infinitune.export.merged import export_merged, gguf_plan, run_gguf
+    from infinitune.store import RunNotFound, RunStore
+    reg = ModelRegistry.load(Path(root) / "registry.json")
+    if source in reg.versions and reg.versions[source].get("adapter_path"):
+        bundle_src = Path(reg.versions[source]["adapter_path"])
+        import shutil
+        out.mkdir(parents=True, exist_ok=True)
+        shutil.copytree(bundle_src, out / "adapter", dirs_exist_ok=True)
+    else:
+        import yaml
+        store = RunStore(Path(root) / "runs")
+        try:
+            d = store.path(source)
+            summary = json.loads((d / "summary.json").read_text(encoding="utf-8")) if (d / "summary.json").is_file() else {}
+            cfg = yaml.safe_load((d / "config.resolved.yaml").read_text(encoding="utf-8"))
+            export_adapter(d / "checkpoints" / "final", out / "adapter", base_model=cfg["model"]["name"], base_revision=cfg["model"].get("revision"),
+                           template_hash=summary.get("template_hash"), config=cfg, provenance=summary.get("provenance"))
+        except (RunNotFound, FileNotFoundError) as exc:
+            typer.echo(f"cannot export {source!r}: {exc}", err=True)
+            raise typer.Exit(1)
+        finally:
+            store.close()
+    problems = verify_adapter(out / "adapter")
+    if problems:
+        typer.echo("bundle failed verification: " + "; ".join(problems), err=True)
+        raise typer.Exit(2)
+    _say(f"adapter bundle verified: {out / 'adapter'}")
+    if merged or gguf:
+        info = export_merged(out / "adapter", out / "merged", overwrite=True)
+        _say(f"merged weights: {out / 'merged'} (max logit difference vs adapter model {info['max_logit_diff_vs_adapter']:.1e})")
+        if gguf:
+            res = run_gguf(gguf_plan(out / "merged", out / "model.gguf", outtype=gguf))
+            _say(f"gguf: {res['status']}" + (f" - {res.get('reason')}" if res["status"] != "ok" else f" {res['out_file']}"))
+            if res["status"] != "ok":
+                raise typer.Exit(2)
+
+
+@app.command()
+def reproduce(run_id: str, root: Path = typer.Option(DEFAULT_ROOT), json_out: bool = typer.Option(False, "--json")):
+    """Re-run a finished run from its recorded config in a new run and compare the numbers. Differences are reported, never hidden."""
+    import yaml
+    from infinitune.store import RunNotFound, RunStore
+    from infinitune.train.executor import execute_run
+    store = RunStore(Path(root) / "runs")
+    try:
+        d = store.path(run_id)
+        old = json.loads((d / "summary.json").read_text(encoding="utf-8"))
+        cfg = yaml.safe_load((d / "config.resolved.yaml").read_text(encoding="utf-8"))
+    except (RunNotFound, FileNotFoundError) as exc:
+        store.close()
+        typer.echo(f"cannot reproduce {run_id!r}: {exc}", err=True)
+        raise typer.Exit(1)
+    if old.get("status") != "ok":
+        store.close()
+        typer.echo(f"run {run_id} did not finish OK ({old.get('reason')}); there is nothing to reproduce", err=True)
+        raise typer.Exit(1)
+    rid = store.create_run(cfg, name=f"reproduce-{run_id[:8]}")
+    for st in ("validating", "fit_check", "queued"):
+        store.transition(rid, st)
+    new = execute_run(store, rid)
+    store.close()
+    keys = ("first_loss", "last_loss", "dev_loss", "dev_accuracy", "steps", "trainable_params")
+    diffs = {k: {"original": old.get(k), "reproduced": new.get(k)} for k in keys if old.get(k) != new.get(k)}
+    res = {"original": run_id, "reproduction": rid, "identical": not diffs, "differences": diffs,
+           "note": "bitwise equality is only expected on the same device, library versions and seed; CPU runs are normally identical, GPU runs may differ in the last digits"}
+    if json_out:
+        _emit_json(res)
+    else:
+        _say("reproduced identically" if not diffs else "differences: " + json.dumps(diffs, default=str))
+        _say(res["note"])
+    raise typer.Exit(0 if not diffs else 2)
 
 
 SAMPLE_ROWS = [

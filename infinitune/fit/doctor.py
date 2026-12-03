@@ -275,3 +275,30 @@ def cpu_machine(ram_gb: float, name: str = "CPU laptop") -> Machine:
     reserve = float(load_catalog("hardware_catalog")["overheads"]["os_reserve_cpu_gb"])
     dev = Device("cpu", name, ram_gb * GB, max(ram_gb - reserve, 0) * GB, False, False, None, None, None, None, "assumed")
     return Machine(os="(planned)", cpu=name, ram_total=ram_gb * GB, ram_available=ram_gb * GB, device=dev)
+
+
+def fix_suggestions(m: Machine, *, installed=None) -> List[Dict[str, str]]:
+    """What would make this machine more capable, as exact commands. NOTHING is installed or changed: the commands are for the person to run.
+    ``installed`` (a callable name -> bool) exists so tests do not depend on the host's packages."""
+    import importlib.util
+    have = installed or (lambda n: importlib.util.find_spec(n) is not None)
+    out: List[Dict[str, str]] = []
+    if not have("psutil"):
+        out.append({"issue": "psutil missing: peak memory, swap watch and the probe cannot measure", "command": "python -m pip install psutil"})
+    if m.device.kind == "cuda":
+        if not have("bitsandbytes"):
+            out.append({"issue": "bitsandbytes missing: 4-bit (nf4) loading is unavailable on this GPU", "command": "python -m pip install bitsandbytes"})
+        if not m.device.bf16:
+            out.append({"issue": "this GPU has no bf16: use fp16 with loss scaling or fp32", "command": "set model.precision: fp16"})
+    elif m.device.kind == "mps":
+        if not have("mlx"):
+            out.append({"issue": "MLX missing: the fast Apple-silicon path is unavailable (PyTorch MPS still works)", "command": "python -m pip install mlx mlx-lm"})
+    elif m.device.kind == "cpu":
+        out.append({"issue": "no GPU found: training works but is slow; use the Colab recipe or a smaller model", "command": "see docs: colab notebook"})
+    if m.disk_free_bytes is not None and m.disk_free_bytes < 10 * GB:
+        out.append({"issue": f"only {m.disk_free_bytes / GB:.1f} GB free disk: model downloads and checkpoints may not fit", "command": "free disk space or set HF_HOME to a larger drive"})
+    if m.on_battery:
+        out.append({"issue": "running on battery: sustained training will throttle and drain it", "command": "plug in before a long run"})
+    if not m.hf_token_present:
+        out.append({"issue": "no Hugging Face token: gated models (e.g. Llama) cannot be downloaded", "command": "huggingface-cli login   (only if you need a gated model)"})
+    return out
