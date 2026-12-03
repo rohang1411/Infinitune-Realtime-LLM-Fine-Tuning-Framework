@@ -1,0 +1,6 @@
+description: "Direct preference optimisation on chosen/rejected pairs. Holds a frozen reference copy, so memory is about two models' worth of forward passes."
+needs: {data: "prompt + chosen + rejected", canonical: preference}
+config:
+  objective: {type: dpo}
+  model: {max_seq_length: 1024}
+  training: {batch_size: 1, gradient_accumulation_steps: 16, gradient_checkpointing: true, learning_rate: 5.0e-5}

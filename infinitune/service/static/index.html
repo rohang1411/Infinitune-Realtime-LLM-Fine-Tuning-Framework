@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>InfiniTune</title>
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<header><h1>InfiniTune</h1><span id="status" class="muted">connecting…</span></header>
+<main>
+  <section id="machine-card">
+    <h2>This machine</h2>
+    <pre id="machine" class="out">measuring…</pre>
+    <button id="refresh-machine" type="button">Re-measure</button>
+  </section>
+
+  <section id="data-card">
+    <h2>Your data</h2>
+    <p class="muted">Give a file or folder path on this computer, or upload a file. Nothing leaves this machine.</p>
+    <div class="row">
+      <input id="data-path" type="text" placeholder="C:\data\train.csv" aria-label="data path">
+      <input id="data-file" type="file" aria-label="upload a data file">
+      <button id="data-go" type="button">Inspect</button>
+    </div>
+    <div id="data-result"></div>
+  </section>
+
+  <section id="fit-card">
+    <h2>Will it run?</h2>
+    <div class="row">
+      <label>Model <input id="model" type="text" value="Qwen/Qwen2.5-0.5B-Instruct"></label>
+      <label>Precision
+        <select id="precision"><option>fp32</option><option>bf16</option><option>fp16</option><option>nf4</option></select></label>
+      <label>Max length <input id="seq" type="number" value="512" min="8"></label>
+      <label>Batch <input id="batch" type="number" value="4" min="1"></label>
+      <label>Machine
+        <select id="machine-pick"><option value="local">this machine</option><option value="t4">Colab T4</option><option value="l4">Colab L4</option><option value="a100_40">A100 40GB</option></select></label>
+      <button id="fit-go" type="button">Check</button>
+    </div>
+    <div id="fit-result"></div>
+  </section>
+
+  <section id="runs-card">
+    <h2>Runs</h2>
+    <ul id="runs" class="list"></ul>
+  </section>
+</main>
+<script src="/static/app.js"></script>
+</body>
+</html>

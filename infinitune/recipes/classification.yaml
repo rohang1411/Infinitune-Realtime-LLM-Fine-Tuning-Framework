@@ -1,0 +1,10 @@
+description: "Closed-label classification (sentiment, intent, topic). Responses are one or two tokens, so response-only logits is on and memory is dominated by weights."
+needs: {data: "text + label column", canonical: classification}
+config:
+  objective: {type: sft, response_only_logits: auto}
+  model: {max_seq_length: 512}
+  evaluation: {strategy: class_match, eval_interval: 100}
+  training: {batch_size: 4, gradient_accumulation_steps: 4}
+  preprocessing:
+    prompt_template: "{{ input }}\nLabel:"
+    response_template: " {{ target }}"

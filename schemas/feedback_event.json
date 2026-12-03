@@ -1,0 +1,69 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "FeedbackEvent",
+  "type": "object",
+  "required": [
+    "event_id",
+    "tenant",
+    "prompt",
+    "response",
+    "signal"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "event_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "tenant": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_.-]{1,64}$"
+    },
+    "prompt": {
+      "type": "string",
+      "maxLength": 100000
+    },
+    "response": {
+      "type": "string",
+      "maxLength": 100000
+    },
+    "adapter_version": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "ts": {
+      "type": "number"
+    },
+    "user": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "signal": {
+      "type": "object",
+      "required": [
+        "type"
+      ],
+      "properties": {
+        "type": {
+          "enum": [
+            "accept",
+            "reject",
+            "rating",
+            "correction",
+            "preference"
+          ]
+        },
+        "value": {}
+      },
+      "additionalProperties": false
+    },
+    "metadata": {
+      "type": "object"
+    }
+  }
+}

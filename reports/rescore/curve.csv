@@ -1,0 +1,4 @@
+checkpoint,step,status,correct_count,total_samples,accuracy,f1_macro,f1_with_other,dilution_pct,mcc,other_rate,reason
+step_000000,0,ok,0,4000,0.0,0.0,0.0,0.0,-1.0,1.0,
+step_000600,600,ok,3597,4000,0.8992,0.8992,0.5995,33.33,0.7985,0.0,
+final,1563,ok,3622,4000,0.9055,0.9055,0.6037,33.33,0.8115,0.0,

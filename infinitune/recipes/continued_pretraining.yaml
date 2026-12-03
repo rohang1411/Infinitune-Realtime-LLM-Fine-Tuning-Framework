@@ -1,0 +1,7 @@
+description: "Continued pretraining on raw text (domain adaptation). Loss is on every token; documents are packed into fixed-length chunks."
+needs: {data: "a text column or a folder of .txt files", canonical: language_modeling}
+config:
+  objective: {type: cpt, label_masking: false}
+  model: {max_seq_length: 1024}
+  training: {batch_size: 2, gradient_accumulation_steps: 8, gradient_checkpointing: true}
+  evaluation: {strategy: perplexity}

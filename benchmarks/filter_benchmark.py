@@ -161,9 +161,24 @@ def load_or_generate_alpaca_records(
     max_records: Optional[int] = None,
     offline: bool = False,
 ) -> List[dict]:
-    """
-    Load legitimate records from tatsu-lab/alpaca or fallback to synthetic
-    instruction-following records when offline / cached.
+    """Records only (see ``load_alpaca_records_with_source`` for where they came from)."""
+    return load_alpaca_records_with_source(max_records, offline)[0]
+
+
+SOURCE_ALPACA = "tatsu-lab/alpaca"
+SOURCE_TEMPLATES = "synthetic_templates"
+
+
+def load_alpaca_records_with_source(
+    max_records: Optional[int] = None,
+    offline: bool = False,
+) -> Tuple[List[dict], str]:
+    """Legitimate-record corpus and its source.
+
+    The real corpus is tatsu-lab/alpaca. If it cannot be loaded, a five-template stand-in is used so the
+    throughput and spam-recall parts can still run, and the source is reported as ``synthetic_templates``.
+    A false-positive rate measured on that stand-in says nothing about real text, so callers must not
+    publish it (the suite marks the run ``partial``).
     """
     records = []
     if not offline:
@@ -181,9 +196,9 @@ def load_or_generate_alpaca_records(
                     "is_spam": False,
                     "spam_type": None,
                 })
-            return records
-        except Exception:
-            pass
+            return records, SOURCE_ALPACA
+        except Exception as exc:  # reported through the returned source, never hidden
+            print(f"[filter_benchmark] Alpaca unavailable ({type(exc).__name__}); using synthetic templates", flush=True)
 
     # Offline fallback: Generate realistic Alpaca-like instruction records
     count = max_records or 2000
@@ -210,7 +225,7 @@ def load_or_generate_alpaca_records(
             "spam_type": None,
         })
 
-    return records
+    return records, SOURCE_TEMPLATES
 
 
 def run_filter_benchmark_part_a(
@@ -284,7 +299,7 @@ def run_filter_benchmark_part_a(
         recall_by_type[stype] = round(det / float(count), 4) if count > 0 else 0.0
 
     total_spam_detected = sum(spam_detected_by_type.values())
-    overall_recall = round(total_spam_detected / float(total_spam), 4) if total_spam > 0 else 0.0
+    overall_recall = round(total_spam_detected / float(total_spam), 4) if total_spam > 0 else None
 
     summary = {
         "active_stages": active_stages,
@@ -402,7 +417,7 @@ def run_filter_benchmark_suite(run, args) -> dict:
     out_dir = run.directory / "filter_benchmark"
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    alpaca_records = load_or_generate_alpaca_records(
+    alpaca_records, legit_source = load_alpaca_records_with_source(
         max_records=alpaca_count,
         offline=getattr(args, "offline", False),
     )
@@ -427,11 +442,19 @@ def run_filter_benchmark_suite(run, args) -> dict:
         writer.writeheader()
         writer.writerows(dropped_samples)
 
+    real_corpus = legit_source == SOURCE_ALPACA
     final_summary = {
+        "suite": "filter_benchmark",
+        "status": "ok" if real_corpus else "partial",
+        "legit_data_source": legit_source,
         "profile": profile,
+        "spam_recall": part_a_summary.get("overall_spam_recall"),
+        "n": part_a_summary.get("spam_records_count"),
         "part_a": part_a_summary,
         "part_b_no_stall": part_b_summary,
         "dropped_sample_csv": str(csv_path),
+        **({} if real_corpus else {"reason": "legitimate records were synthetic templates, not Alpaca; the "
+                                  "false-positive rate and throughput on real text were not measured"}),
         "boundary": "5-stage StreamFilter throughput on Alpaca plus synthetic spam recall and malformed-record decoding resilience",
     }
 

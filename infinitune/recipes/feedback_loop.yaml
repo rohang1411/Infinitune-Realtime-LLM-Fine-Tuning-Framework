@@ -1,0 +1,7 @@
+description: "Continual learning from user feedback: small frequent updates, a held-out feedback slice, and the promotion gate before anything is served."
+needs: {data: "feedback events (see schemas/feedback_event.json)", canonical: unpaired_preference}
+config:
+  objective: {type: kto}
+  model: {max_seq_length: 512}
+  training: {test_mode: false, batch_size: 2, gradient_accumulation_steps: 8, gradient_checkpointing: true, max_steps: 200}
+  evaluation: {mode: auto, eval_interval: 50}

@@ -1,0 +1,41 @@
+# Dataset format detection rules (reference, 2026-12-03)
+# Source for canonical types: TRL "Dataset formats and types"
+# https://huggingface.co/docs/trl/main/en/dataset_formats ; Alpaca / ShareGPT conventions as used
+# by LLaMA-Factory and Axolotl. Detection runs on the first 200 rows; the UI shows the guess and
+# its evidence, and the user confirms or remaps. Never guess silently.
+schema_version: 1
+canonical_types:      # what the trainer consumes internally after normalization
+  language_modeling:   {fields: [text],                          objectives: [cpt, sft_text]}
+  prompt_completion:   {fields: [prompt, completion],            objectives: [sft]}
+  conversational:      {fields: [messages],                      objectives: [sft_chat], notes: "loss on assistant turns only by default"}
+  preference:          {fields: [prompt_optional, chosen, rejected],     objectives: [dpo, orpo, simpo, reward_model]}
+  unpaired_preference: {fields: [prompt, completion, label],     objectives: [kto]}
+  prompt_only:         {fields: [prompt],                        objectives: [grpo_with_reward_fn]}
+  classification:      {fields: [input, label],                  objectives: [sft_label, classifier_head], notes: "InfiniTune-specific: normalized to prompt_completion with a label map, or trained with a classification head"}
+detectors:             # ordered; first match wins; each yields a mapping to a canonical type
+  - {name: openai_messages,  match: "column 'messages' is list of {role, content}",                         to: conversational}
+  - {name: sharegpt,         match: "column 'conversations' is list of {from, value}; from in human/gpt/system", to: conversational, map: {from: role, value: content, human: user, gpt: assistant}}
+  - {name: alpaca,           match: "columns instruction + output (+ optional input, system, history)",    to: prompt_completion, template: "instruction + optional input block"}
+  - {name: trl_preference,   match: "columns chosen + rejected (+ optional prompt)",                         to: preference}
+  - {name: trl_kto,          match: "columns prompt + completion + boolean label",                           to: unpaired_preference}
+  - {name: prompt_completion,match: "columns prompt + completion (or question/answer, input/output, source/target)", to: prompt_completion}
+  - {name: label_column,     match: "one text-like column + one low-cardinality column (≤ 50 distinct values, or ClassLabel feature)", to: classification}
+  - {name: plain_text,       match: "single long text column",                                               to: language_modeling}
+  - {name: tool_calls,       match: "messages with tool_calls and a 'tools' column",                         to: conversational, support: "phase 5+; reject with a clear message before then"}
+  - {name: vision,           match: "column images/image or content parts of type image",                   to: conversational, support: "out of scope v1; reject clearly"}
+input_sources: [hf_hub_dataset, local_jsonl, local_json, local_csv, local_parquet, local_txt, kafka_topic, http_ingest, feedback_events]
+profiling:             # computed by `infinitune data inspect` and shown in the UI Data tab
+  - token_length_histogram_per_field      # with the chosen tokenizer; p50/p95/p99 and % truncated at max_seq_length
+  - label_distribution_and_imbalance      # majority-class rate = trivial baseline accuracy
+  - label_tokenization                    # each label's token count; flags multi-token or shared-prefix labels
+  - exact_and_near_duplicates             # hash + MinHash; within train and train-vs-eval (contamination)
+  - empty_or_malformed_rows
+  - language_mix                          # fastText-style lid if installed; else skip with a note
+  - pii_scan                              # regex for emails/phones/keys; optional presidio; warn only
+  - encoding_and_control_chars
+  - order_effects                         # is the source sorted by label/time? (IMDb is sorted by label: shuffle required)
+  - temporal_field                        # if a timestamp exists, offer a time-based held-out split for drift evals
+splits:
+  default: "stratified held-out (classification) or random 5% (min 200, max 5,000) with fixed seed; hashed and frozen"
+  streaming: "held-out sampled before streaming starts and excluded from the stream by content hash"
+  temporal: "last N% by time when a timestamp exists (prevents leakage in drift evals)"

@@ -1,0 +1,124 @@
+{
+  "aauc_trapezoidal": 0.7285,
+  "aauc_uniform_mean": 0.6016,
+  "calibration": {
+    "reason": "not requested; run the calibration suite",
+    "status": "not_run"
+  },
+  "curve": [
+    {
+      "accuracy": 0.0,
+      "checkpoint": "step_000000",
+      "f1_macro": 0.0,
+      "mcc": -1.0,
+      "other_rate": 1.0,
+      "predictions_sha256": "f58d435c107fbc6949506d5956ea1040667867afd109b2175cd2fe09bbad5388",
+      "status": "ok",
+      "step": 0,
+      "total_samples": 4000,
+      "wilson_ci": [
+        0.0,
+        0.001
+      ]
+    },
+    {
+      "accuracy": 0.8992,
+      "checkpoint": "step_000600",
+      "f1_macro": 0.8992,
+      "mcc": 0.7985,
+      "other_rate": 0.0,
+      "predictions_sha256": "ed41522ab6b90ceb571d5f94ab1648b5e44358ec8ee564dce0f6919a5426bb4b",
+      "status": "ok",
+      "step": 600,
+      "total_samples": 4000,
+      "wilson_ci": [
+        0.8895,
+        0.9082
+      ]
+    },
+    {
+      "accuracy": 0.9055,
+      "checkpoint": "final",
+      "f1_macro": 0.9055,
+      "mcc": 0.8115,
+      "other_rate": 0.0,
+      "predictions_sha256": "f2a3e45df86d8052db0bd2dd4c3cf7eb7a95cbc80d3f08949f7096c7139d67bf",
+      "status": "ok",
+      "step": 1563,
+      "total_samples": 4000,
+      "wilson_ci": [
+        0.896,
+        0.9142
+      ]
+    }
+  ],
+  "curve_path": "reports\\rescore\\curve.csv",
+  "dataset": "imdb",
+  "dilution_pct": 33.33,
+  "final_accuracy": 0.9055,
+  "final_f1_macro": 0.9055,
+  "final_mcc": 0.8115,
+  "final_mcc_ci_95": [
+    0.794,
+    0.8299
+  ],
+  "final_other_rate": 0.0,
+  "final_other_rate_ci_95": [
+    0.0,
+    0.001
+  ],
+  "final_wilson_ci_95": [
+    0.896,
+    0.9142
+  ],
+  "pool_count": 4000,
+  "pool_ids_path": "reports\\rescore\\pool_ids.json",
+  "provenance": {
+    "adapter_sha": null,
+    "code_sha": "1b9355180f927a1d8c100c3f1f9bdb44315a8223+dirty",
+    "config_hash": "15d2243fdcd1ae1d66bdbea0b616b1370e82fb64610ad05844a87c0500caf120",
+    "dataset_sha": "efcaf4ce9c258317d19c958682f83c0f0d6980c0887bed7e9a54849fb48df3ea",
+    "eval_set_sha": "efcaf4ce9c258317d19c958682f83c0f0d6980c0887bed7e9a54849fb48df3ea",
+    "hardware": {
+      "cpu_count": 18,
+      "cuda": false,
+      "machine": "AMD64",
+      "mps": false,
+      "os": "Windows",
+      "os_release": "11",
+      "python": "3.13.3",
+      "ram_gb": 15.7,
+      "torch": "2.9.0+cpu"
+    },
+    "metric_version": "rescore/2",
+    "model_revision": "2290a62682d06624634c1f46a6ad5be0f47f38aa",
+    "n": 4000,
+    "run_id": null,
+    "seed": 42
+  },
+  "reproduction_gate": {
+    "checks": [
+      {
+        "abs_diff": 0.0,
+        "checkpoint": "step_000000",
+        "expected": 0.0,
+        "measured": 0.0,
+        "passed": true
+      },
+      {
+        "abs_diff": 0.0747,
+        "checkpoint": "step_000600",
+        "expected": 0.8245,
+        "measured": 0.8992,
+        "passed": false
+      }
+    ],
+    "status": "failed"
+  },
+  "status": "ok",
+  "steps_attempted": 3,
+  "steps_failed": 0,
+  "steps_scored": 3,
+  "suite": "rescore",
+  "total": 4000
+}

@@ -1,0 +1,9 @@
+description: "Structured record to fluent text (E2E-style). Evaluate fact coverage and contradictions, not only overlap with the reference."
+needs: {data: "meaning representation + reference text", canonical: prompt_completion}
+config:
+  objective: {type: sft}
+  model: {max_seq_length: 256}
+  evaluation: {strategy: perplexity}
+  testing_strategy: {enabled: true, method: free_text}
+  training: {batch_size: 4, gradient_accumulation_steps: 4}
+  inference: {max_new_tokens: 96}

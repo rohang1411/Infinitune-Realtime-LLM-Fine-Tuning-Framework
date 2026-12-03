@@ -1,0 +1,8 @@
+description: "Extract structured fields from text as JSON. Needs a schema check in evaluation, so 'valid JSON rate' is a guardrail."
+needs: {data: "input text + target JSON string", canonical: prompt_completion}
+config:
+  objective: {type: sft, response_only_logits: auto}
+  model: {max_seq_length: 1024}
+  evaluation: {strategy: regex_extract}
+  training: {batch_size: 2, gradient_accumulation_steps: 8, gradient_checkpointing: true}
+  inference: {max_new_tokens: 256}

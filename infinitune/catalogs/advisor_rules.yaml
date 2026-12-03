@@ -1,0 +1,93 @@
+# Config advisor rules (reference, 2026-12-03). Becomes infinitune/advisor/rules.yaml (WP-3.4).
+# Two kinds of bottleneck are reported separately, because the fixes differ:
+#   system bottleneck = the machine limits you (capacity, bandwidth, compute, disk, network)
+#   config bottleneck = a setting wastes resources the machine has
+# Each fix lists: effect on memory/speed, quality risk, and whether it is applied automatically.
+# "auto: suggest" means shown with a one-click Apply in the UI; nothing changes silently.
+schema_version: 1
+
+static_checks:        # run before any download (config + config.json + data profile + doctor)
+  - id: mem_over
+    when: "est_peak > usable_memory"
+    kind: system
+    fixes_in_order:   # cheapest quality cost first
+      - {id: response_only, fix: "response-only lm_head (classification/short answers)", memory: "removes most logits memory", quality: none, auto: on_by_default_when_supported}
+      - {id: grad_ckpt, fix: "gradient checkpointing", memory: "activations ~L-fold smaller", speed: "-20 to -35% (recompute)", quality: none}
+      - {id: dropout_zero, fix: "lora_dropout = 0", memory: "drops input copies", quality: "small; regularization lost"}
+      - {id: seq_to_p99, fix: "lower max_seq_length to data p99", memory: "linear in seq", quality: "none if p99 covers data; shows % truncated"}
+      - {id: micro_batch_1, fix: "micro-batch 1 + gradient accumulation", memory: "linear in batch", speed: "lower throughput", quality: none}
+      - {id: quantize_4bit, fix: "4-bit base (QLoRA, CUDA) / MLX 4-bit (Mac)", memory: "~3.5x smaller non-embedding weights", quality: "small; not recommended for some families (see model_catalog notes)"}
+      - {id: paged_adamw, fix: "8-bit or paged AdamW", memory: "small for LoRA (state is tiny)", quality: none, note: "only matters for full fine-tuning"}
+      - {id: smaller_model, fix: "smaller model from catalog", quality: "task-dependent"}
+      - {id: bigger_machine, fix: "bigger machine: cheapest catalog entry that fits (e.g. Colab L4)", quality: none}
+  - id: dtype_unsupported
+    when: "precision == bf16 and not device_bf16"       # e.g. T4, older CPUs
+    kind: system
+    fixes_in_order: [{id: fp16_scaling, fix: "fp16 with loss scaling (CUDA)", auto: suggest}, {id: fp32_fallback, fix: "fp32 (CPU/MPS)"}]
+  - id: backend_unsupported
+    when: "quantization == nf4 and device in [mps, cpu, xpu]"
+    kind: system
+    fixes_in_order: [{fix: "MLX backend 4-bit (Mac)"}, {fix: "bf16/fp32 LoRA with a smaller model"}]
+  - id: seq_waste
+    when: "max_seq_length > 2 * data_p99_tokens"
+    kind: config
+    fixes_in_order: [{fix: "set max_seq_length to p99 (rounded to 64)", memory: "proportional", speed: "proportional", quality: none, auto: suggest}]
+  - id: truncation_loss
+    when: "share_truncated > 0.05"
+    kind: config
+    message: "{share_pct} of examples are cut. Prompts are cut from the left, responses kept."
+    fixes_in_order: [{fix: "raise max_seq_length if memory allows"}, {fix: "accept, and show which examples are cut"}]
+  - id: multi_token_labels
+    when: "multi_token_labels"
+    kind: config
+    fixes_in_order: [{fix: "use forced-choice scoring over full label sequences (eval)"}, {fix: "pick label words that are single, distinct tokens (shown)"}]
+  - id: eval_too_heavy
+    when: "planned_eval_time > 0.20 * planned_train_time"
+    kind: config
+    fixes_in_order: [{fix: "canary 200 per checkpoint, full set for promotion only", auto: suggest}, {fix: "raise eval_interval"}]
+  - id: checkpoint_too_frequent
+    when: "checkpoint_io_time > 0.05 * step_time * save_every"
+    kind: config
+  - id: disk_low
+    when: "free_disk_gb < download_gb + checkpoints_gb + 2"
+    kind: system
+    fixes_in_order: [{fix: "lower checkpoint retention"}, {fix: "choose a different cache dir"}]
+  - id: gated_model
+    when: "license_gate and not hf_token_valid"
+    kind: system
+    message: "Accept the license at <model URL> and set HF_TOKEN. Nothing has been downloaded."
+  - id: remote_code
+    when: "needs_remote_code"
+    kind: system
+    message: "This model runs code from its repository. Off by default; enable explicitly per model."
+  - id: laptop_power
+    when: "on_battery or thermal_throttling"
+    kind: system
+    message: "Plug in; laptop CPUs throttle under sustained load. Sleep is blocked during runs (caffeinate / SetThreadExecutionState)."
+
+  - id: co_resident_copies
+    when: "co_resident_peak > usable_memory"
+    kind: config
+    message: "Trainer, evaluator and server would each load the base model."
+    fixes_in_order: [{fix: "single process: base held once, adapters switched for eval/serve", auto: default_on_small_machines}, {fix: "serve after training instead of during"}]
+  - id: many_labels
+    when: "output_kind == closed_label and n_classes > 50"
+    kind: config
+    fixes_in_order: [{fix: "classification-head objective (one forward pass, no generation)"}, {fix: "keep generated labels with forced-choice eval"}]
+
+runtime_checks:       # from the step-time breakdown profiler (data wait, fwd, bwd, optim, eval, ckpt)
+  - {id: input_bound,   when: "data_wait > 0.10 * step_time",  kind: config, fixes: ["more tokenizer workers / prefetch", "pre-tokenize the file source", "Kafka: raise fetch size; check producer rate"]}
+  - {id: eval_bound,    when: "eval_time > 0.20 * wall_time",  kind: config, fixes: ["canary cadence", "cached eval results", "batch eval generation"]}
+  - {id: compute_bound, when: "gpu_util > 0.85 and data_wait < 0.05", kind: system, fixes: ["larger GPU", "fewer recompute (turn off checkpointing if memory allows)", "packing / length bucketing"]}
+  - {id: padding_waste, when: "pad_share > 0.30",              kind: config, fixes: ["length-bucketed batches", "packing with per-example attention masks"]}
+  - {id: memory_headroom_unused, when: "measured_peak < 0.5 * usable and micro_batch_small", kind: config, fixes: ["raise micro-batch (auto-batch finds the largest that fits)"]}
+  - {id: oom_recovered, when: "oom_caught",                     kind: system, fixes: ["auto-batch halves micro-batch and keeps effective batch via accumulation; logged"]}
+  - {id: plateau,       when: "plateau_detected",         kind: config, fixes: ["stop early / lower LR / add data; run10 plateaued by step ~600 of 1,563"]}
+  - {id: swapping,      when: "swap_growing and step_slowdown > 3", kind: system, action: pause_and_offer_memory_fixes}
+  - {id: thermal,       when: "throughput_drop > 0.25 and temps_high", kind: system}
+
+verdict_levels:
+  RUNS:     "Estimated peak <= 75% of usable memory, all ops supported, ETA within the user's budget"
+  TIGHT:    "75 to 95% of usable memory, or ETA over budget, or only fits with a quality-affecting fix"
+  WONT_RUN: "> 95% even after every no-quality-cost fix, or an unsupported op/dtype/backend with no fallback"
+  rule: "The probe run (2 real optimizer steps on the longest batch) overrides the static verdict. Every run logs predicted vs measured peak and step time to calibrate per machine."

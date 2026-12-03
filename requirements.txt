@@ -1,12 +1,17 @@
-kafka-python
+# Core runtime. Prefer `pip install -e ".[train,serve]"` (see pyproject.toml); this file is kept for
+# older notebooks. kafka-python 2.0.2 does not import on Python 3.12+, so 2.1+ is required.
+kafka-python>=2.1,<4
 torch
 transformers
 datasets
 peft
 flask
-trl
-wandb
 accelerate
-matplotlib
-sentence-transformers
-plotly
+pydantic>=2
+PyYAML
+Jinja2
+numpy
+scikit-learn
+psutil
+fastapi
+uvicorn

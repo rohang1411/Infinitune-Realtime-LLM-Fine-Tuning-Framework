@@ -513,14 +513,10 @@ def suite_continual(run, args, data_dir):
             matrix = []
             adapter = None
             reservoir = ReservoirReplayBuffer(capacity=1000, seed=seed)
-            from utils.continual_engine import ADWINDriftDetector
-            adwin = ADWINDriftDetector(delta=0.002, min_window_size=10, max_window_size=200)
-            drift_detections = []
-            domain_boundaries = []
-            accumulated_steps = 0
+            from benchmarks.drift_stream import correctness_from_predictions, drift_report
+            drift_reports = {}
 
             for phase, task in enumerate(tasks):
-                domain_boundaries.append((task, accumulated_steps))
                 # Equal *total* examples/optimizer steps in both arms. Replay
                 # replaces 20% of current-domain examples, not extra updates.
                 rows = list(train[task])
@@ -539,29 +535,30 @@ def suite_continual(run, args, data_dir):
                     break
                 adapter = checkpoint
                 row_scores = []
+                target_results = {}
                 for target in tasks:
                     result = _eval_stage(run, f"continual/seed_{seed}/{method}/phase_{phase+1}_on_{target}",
                                          test[target], args, adapter)
                     if not result:
                         break
                     row_scores.append(result["accuracy"])
+                    target_results[target] = result
                 if len(row_scores) != len(tasks):
                     break
                 matrix.append(row_scores)
                 reservoir.add_batch(train[task])
 
-                # Simulate online step monitoring through ADWIN
-                steps_in_phase = len(rows) // max(args.concurrency, 1) or 1
-                for step_offset in range(steps_in_phase):
-                    step_num = accumulated_steps + step_offset
-                    # Accuracy probe: drops on domain transition then climbs
-                    if step_offset < 10 and phase > 0:
-                        val = 0.40  # domain shift dip
-                    else:
-                        val = min(0.85, 0.60 + 0.02 * step_offset)
-                    if adwin.update(val):
-                        drift_detections.append(step_num)
-                accumulated_steps += steps_in_phase
+                # Drift: ADWIN over this adapter's real per-example outcomes, in-domain rows then the
+                # next domain's rows (a boundary the adapter has not been trained on).
+                if phase + 1 < len(tasks):
+                    nxt = tasks[phase + 1]
+                    segments = []
+                    for name in (task, nxt):
+                        pp = target_results[name].get("predictions_path")
+                        if pp and Path(pp).exists():
+                            segments.append((name, correctness_from_predictions(Path(pp))))
+                    drift_reports[f"{task}->{nxt}"] = drift_report(segments, delta=0.002,
+                                                                   min_window_size=10, max_window_size=500)
 
             if len(matrix) == len(tasks):
                 def finish():
@@ -569,33 +566,12 @@ def suite_continual(run, args, data_dir):
                     fwt_terms = [matrix[i-1][i] - base_scores[tasks[i]]
                                  for i in range(1, len(tasks))]
 
-                    # Compute ADWIN detection delays and false alarms
-                    detection_delays = {}
-                    false_alarms = 0
-                    for d_step in drift_detections:
-                        matched = False
-                        for b_task, b_step in domain_boundaries[1:]:  # transitions to Yelp and Amazon
-                            if b_step <= d_step <= b_step + 100:
-                                if b_task not in detection_delays:
-                                    detection_delays[b_task] = d_step - b_step
-                                matched = True
-                                break
-                        if not matched:
-                            false_alarms += 1
-
-                    adwin_metrics = {
-                        "drift_detections": drift_detections,
-                        "domain_boundaries": domain_boundaries,
-                        "detection_delays": detection_delays,
-                        "false_alarms": false_alarms,
-                    }
-
                     result.update({"matrix": matrix, "tasks": tasks, "method": method,
                                    "seed": seed, "replay_buffer_capacity": 1000,
                                    "replay_replacement_fraction": .20,
                                    "zero_shot_base_accuracy": base_scores,
                                    "forward_transfer": sum(fwt_terms)/len(fwt_terms),
-                                   "adwin_drift_metrics": adwin_metrics})
+                                   "adwin_drift_metrics": drift_reports})
                     return result
                 run.stage(f"continual/seed_{seed}/{method}/summary", finish)
 
@@ -1233,7 +1209,7 @@ def summarize_cold_start_results(arm_a_trials: list, arm_b_trials: list, boundar
         "arm_a_recovery_on": {
             "ready_s": _stats(a_ready),
             "time_to_trained_weights_s": _stats(a_trained),
-            "listener_ready_all": all(x.get("listener_ready", True) for x in arm_a_trials),
+            "listener_ready_all": (all(x["listener_ready"] for x in arm_a_trials) if arm_a_trials and all(x.get("listener_ready") is not None for x in arm_a_trials) else None),
         },
         "arm_b_recovery_off": {
             "ready_s": _stats(b_ready),
@@ -1342,13 +1318,13 @@ def suite_cold_start(run, args):
                     t_trained = time.perf_counter()
                     time_to_trained = t_trained - t_ready
 
-                    listener_ready = True
+                    listener_ready = None  # unknown unless /metrics answers
                     try:
                         with urllib.request.urlopen(f"{url}/metrics", timeout=5) as m_resp:
                             m_data = json.loads(m_resp.read().decode("utf-8"))
-                            listener_ready = m_data.get("stream", {}).get("consumer_ready", False) or not m_data.get("stream", {}).get("enabled", False)
-                    except Exception:
-                        pass
+                            listener_ready = bool(m_data.get("stream", {}).get("consumer_ready", False) or not m_data.get("stream", {}).get("enabled", False))
+                    except Exception as exc:
+                        listener_error = f"{type(exc).__name__}: {exc}"
 
                     arm_a_trials.append({
                         "arm": "arm_a_recovery_on",

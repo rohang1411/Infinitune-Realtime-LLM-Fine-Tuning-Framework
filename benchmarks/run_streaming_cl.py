@@ -81,7 +81,7 @@ def generate_markdown_report(
 
 
 def main():
-    # Retain the pure metric helpers for callers, but never print a fabricated
+    # Retain the pure metric helpers for callers, but never print an invented
     # demonstration matrix as if it were a completed experiment.
     parser = argparse.ArgumentParser(description="Continual-learning metric helpers")
     parser.parse_args()

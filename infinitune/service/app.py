@@ -1,0 +1,322 @@
+"""Local service API.
+
+Security model (a tool that reads local files and starts processes must not be drivable by a web page you happen to visit):
+
+* binds to loopback by default (see ``serve``); the server refuses to start on a non-loopback address without ``--allow-remote``;
+* every ``/api`` call needs the per-launch token (header ``X-Infinitune-Token``, ``Authorization: Bearer`` or the HttpOnly,
+  SameSite=Strict cookie that ``GET /?token=...`` sets once);
+* the ``Host`` header must be loopback or explicitly allowed (blocks DNS rebinding) and a present ``Origin`` must match;
+* no GET changes state (the one exception is the bootstrap that sets the session cookie);
+* request bodies are capped (JSON 2 MB, uploads configurable) and uploads are streamed to disk, never held in memory;
+* errors are structured JSON and never carry tracebacks or file contents.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import hmac
+import ipaddress
+import json
+import re
+import secrets
+import threading
+import time
+from pathlib import Path
+from typing import Any, Dict, Iterator, List, Optional
+from urllib.parse import urlparse
+
+from fastapi import Body, FastAPI, Query, Request
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
+
+from infinitune import __version__
+from infinitune.catalog import load_catalog
+from infinitune.config import ConfigError, field_meta, json_schema, resolve
+from infinitune.config.resolve import explain
+from infinitune.data.pipeline import profile_source
+from infinitune.fit.check import UnknownModel, resolve_machine, run_check
+from infinitune.fit.doctor import Machine, doctor
+from infinitune.store import RunNotFound, RunStateError, RunStore, sse_stream
+
+COOKIE = "infinitune_token"
+LOOPBACK = {"localhost", "127.0.0.1", "::1", "[::1]"}
+JSON_LIMIT = 2 * 1024 * 1024
+STATIC = Path(__file__).resolve().parent / "static"
+SAFE_NAME = re.compile(r"[^A-Za-z0-9._-]+")
+
+
+def new_token() -> str:
+    return secrets.token_urlsafe(32)
+
+
+def _host_only(value: str) -> str:
+    v = value.strip().lower()
+    if v.startswith("["):
+        return v[: v.index("]") + 1] if "]" in v else v
+    return v.rsplit(":", 1)[0] if v.count(":") == 1 else v
+
+
+def _err(status: int, code: str, message: str, **extra: Any) -> JSONResponse:
+    return JSONResponse({"error": {"code": code, "message": message, **extra}}, status_code=status, headers={"Cache-Control": "no-store"})
+
+
+def create_app(root: str | Path, *, token: Optional[str] = None, allowed_hosts: Optional[List[str]] = None, max_upload_mb: float = 50.0,
+               local_machine: Optional[Machine] = None, allow_network: bool = True) -> FastAPI:
+    root = Path(root)
+    root.mkdir(parents=True, exist_ok=True)
+    token = token or new_token()
+    allowed = LOOPBACK | {h.lower() for h in (allowed_hosts or [])}
+    store = RunStore(root / "runs")
+    uploads = root / "uploads"
+    uploads.mkdir(exist_ok=True)
+    state: Dict[str, Any] = {"machine": local_machine, "lock": threading.Lock()}
+
+    app = FastAPI(title="InfiniTune", version=__version__, docs_url=None, redoc_url=None, openapi_url=None)
+    app.state.token, app.state.store, app.state.root = token, store, root
+
+    # ------------------------------------------------------------------ security middleware
+    @app.middleware("http")
+    async def guard(request: Request, call_next):
+        host = _host_only(request.headers.get("host", ""))
+        if host not in allowed:
+            return _err(421, "bad_host", f"host {host!r} is not allowed; the service only answers on loopback names")
+        origin = request.headers.get("origin")
+        if origin and origin != "null":
+            oh = _host_only(urlparse(origin).netloc)
+            if oh not in allowed:
+                return _err(403, "bad_origin", "cross-origin requests are refused")
+        elif origin == "null":
+            return _err(403, "bad_origin", "opaque origins are refused")
+        path = request.url.path
+        if path.startswith("/api") and path != "/api/health":
+            presented = request.headers.get("x-infinitune-token") or ""
+            auth = request.headers.get("authorization", "")
+            if not presented and auth.lower().startswith("bearer "):
+                presented = auth[7:].strip()
+            if not presented:
+                presented = request.cookies.get(COOKIE, "")
+            if not hmac.compare_digest(presented.encode(), token.encode()):
+                return _err(401, "unauthorized", "missing or wrong token: open the link printed by `infinitune ui`")
+            if request.method not in ("GET", "HEAD", "OPTIONS"):
+                declared = request.headers.get("content-length")
+                limit = int(max_upload_mb * 1024 * 1024) if path == "/api/data/upload" else JSON_LIMIT
+                if declared and declared.isdigit() and int(declared) > limit:
+                    return _err(413, "too_large", f"body exceeds {limit // (1024 * 1024)} MB")
+        resp = await call_next(request)
+        resp.headers.setdefault("X-Content-Type-Options", "nosniff")
+        resp.headers.setdefault("Referrer-Policy", "no-referrer")
+        resp.headers.setdefault("X-Frame-Options", "DENY")
+        if path.startswith("/api"):
+            resp.headers["Cache-Control"] = "no-store"
+        else:
+            resp.headers.setdefault("Content-Security-Policy", "default-src 'self'; style-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'")
+        return resp
+
+    @app.exception_handler(ConfigError)
+    async def _config_error(_: Request, exc: ConfigError):
+        return _err(422, "invalid_config", str(exc), issues=exc.issues)
+
+    @app.exception_handler(RunNotFound)
+    async def _nf(_: Request, exc: RunNotFound):
+        return _err(404, "run_not_found", "no such run")
+
+    @app.exception_handler(RunStateError)
+    async def _st(_: Request, exc: RunStateError):
+        return _err(409, "bad_state", str(exc))
+
+    @app.exception_handler(UnknownModel)
+    async def _um(_: Request, exc: UnknownModel):
+        return _err(422, "unknown_model", str(exc))
+
+    @app.exception_handler(ValueError)
+    async def _ve(_: Request, exc: ValueError):
+        return _err(400, "bad_request", str(exc)[:500])
+
+    @app.exception_handler(Exception)
+    async def _any(_: Request, exc: Exception):
+        return _err(500, "internal_error", f"{type(exc).__name__}: the service hit an unexpected error (details are in the server log)")
+
+    # ------------------------------------------------------------------ pages
+    @app.get("/", include_in_schema=False)
+    def index(request: Request, token_q: Optional[str] = Query(None, alias="token")):
+        if token_q is not None:
+            if not hmac.compare_digest(token_q.encode(), token.encode()):
+                return _err(401, "unauthorized", "wrong token")
+            r = RedirectResponse("/", status_code=303)
+            r.set_cookie(COOKIE, token, httponly=True, samesite="strict", path="/")
+            return r
+        return FileResponse(STATIC / "index.html", media_type="text/html; charset=utf-8")
+
+    @app.get("/static/{name}", include_in_schema=False)
+    def static(name: str):
+        p = (STATIC / name).resolve()
+        if STATIC.resolve() not in p.parents or not p.is_file():
+            return _err(404, "not_found", "no such file")
+        return FileResponse(p)
+
+    # ------------------------------------------------------------------ api: info
+    @app.get("/api/health")
+    def health():
+        return {"ok": True, "version": __version__}
+
+    def _machine(refresh: bool = False) -> Machine:
+        with state["lock"]:
+            if refresh or state["machine"] is None:
+                state["machine"] = doctor(cache_dir=str(root), probe=True)
+            return state["machine"]
+
+    @app.get("/api/machine")
+    def machine():
+        return _machine().to_dict()
+
+    @app.post("/api/machine/refresh")
+    def machine_refresh():
+        return _machine(refresh=True).to_dict()
+
+    @app.get("/api/catalog/models")
+    def catalog_models():
+        return load_catalog("model_catalog")["models"]
+
+    @app.get("/api/catalog/hardware")
+    def catalog_hw():
+        return {k: v for k, v in load_catalog("hardware_catalog").items() if k in ("nvidia", "apple", "colab")}
+
+    @app.get("/api/config/schema")
+    def schema():
+        return json_schema()
+
+    @app.get("/api/config/field")
+    def field(path: str):
+        try:
+            return field_meta(path)
+        except KeyError:
+            return _err(404, "no_such_field", f"no config field {path!r}")
+
+    # ------------------------------------------------------------------ api: config / data / fit
+    @app.post("/api/config/resolve")
+    def config_resolve(body: Dict[str, Any] = Body(...)):
+        res = resolve(raw=body.get("raw") or {}, template=body.get("template"), overrides=body.get("overrides") or [])
+        return {"config": res.data, "config_hash": res.config_hash, "changes": res.changes, "warnings": res.warnings, "explain": explain(res)}
+
+    @app.post("/api/data/upload")
+    async def upload(request: Request, filename: str = Query(...)):
+        name = SAFE_NAME.sub("_", Path(filename).name)[:120] or "upload"
+        d = uploads / secrets.token_hex(8)
+        d.mkdir()
+        dest, sha, size, cap = d / name, hashlib.sha256(), 0, int(max_upload_mb * 1024 * 1024)
+        with dest.open("wb") as f:
+            async for chunk in request.stream():
+                size += len(chunk)
+                if size > cap:
+                    f.close()
+                    dest.unlink(missing_ok=True)
+                    d.rmdir()
+                    return _err(413, "too_large", f"upload exceeds {max_upload_mb:g} MB")
+                sha.update(chunk)
+                f.write(chunk)
+        return {"upload_id": d.name, "path": str(dest), "bytes": size, "sha256": sha.hexdigest()}
+
+    def _source(body: Dict[str, Any]) -> Any:
+        if body.get("upload_id"):
+            uid = SAFE_NAME.sub("", str(body["upload_id"]))
+            files = [p for p in (uploads / uid).glob("*") if p.is_file()] if uid else []
+            if not files:
+                raise ValueError("unknown upload_id")
+            return files[0]
+        if body.get("path"):
+            return body["path"]
+        if body.get("rows") is not None:
+            return body["rows"]
+        raise ValueError("give 'path', 'upload_id' or 'rows'")
+
+    @app.post("/api/data/profile")
+    def data_profile(body: Dict[str, Any] = Body(...)):
+        return profile_source(_source(body), limit=body.get("limit", 5000), expect=body.get("expect"), max_seq_length=body.get("max_seq_length"),
+                              label_map=body.get("label_map"), max_bad_row_rate=body.get("max_bad_row_rate", 0.02))
+
+    @app.post("/api/check")
+    def check(body: Dict[str, Any] = Body(...)):
+        mach = resolve_machine(body.get("machine"), local=_machine() if body.get("machine") in (None, "local") else None)
+        return run_check(body["config"], profile=body.get("profile"), machine=mach, allow_network=allow_network, budget_hours=body.get("budget_hours"))
+
+    @app.post("/api/eval/plan")
+    def eval_plan(body: Dict[str, Any] = Body(...)):
+        from infinitune.eval.planner import derive_profile, plan_evals
+        res = resolve(raw=body["config"])
+        prof = derive_profile(res.data, body.get("inspection"), canonical=body.get("canonical"))
+        return plan_evals(prof, mode=res.data["evaluation"]["mode"], select=body.get("select"), force=body.get("force"), primary=body.get("primary")).to_dict()
+
+    # ------------------------------------------------------------------ api: runs
+    @app.get("/api/runs")
+    def runs(state_: Optional[str] = Query(None, alias="state"), limit: int = 100):
+        return store.list_runs(state=state_, limit=min(max(limit, 1), 500))
+
+    @app.post("/api/runs")
+    def create_run(body: Dict[str, Any] = Body(...)):
+        """Validate, fit-check and register a run. Execution is NOT implemented in this build: the run waits in ``queued``."""
+        res = resolve(raw=body["config"], overrides=body.get("overrides") or [])
+        mach = resolve_machine(body.get("machine"), local=_machine() if body.get("machine") in (None, "local") else None)
+        chk = run_check(body["config"], profile=body.get("profile"), machine=mach, allow_network=allow_network)
+        adv = chk["advice"]
+        if res.data["fit"]["mode"] == "block" and adv["verdict"] == "WONT_RUN":
+            return _err(409, "wont_run", adv["headline"], advice=adv)
+        rid = store.create_run(res.data, name=body.get("name"), doctor=mach.to_dict())
+        store.transition(rid, "validating")
+        store.transition(rid, "fit_check", fit=adv["verdict"])
+        store.transition(rid, "queued", "waiting for an executor")
+        store.emit(rid, "note", {"executor": "not_implemented", "message": "This build registers and validates runs but does not execute them yet."})
+        return {"run_id": rid, "state": store.get(rid)["state"], "advice": adv, "executor": "not_implemented"}
+
+    @app.get("/api/runs/{run_id}")
+    def run_get(run_id: str):
+        return store.get(run_id)
+
+    @app.post("/api/runs/{run_id}/stop")
+    def run_stop(run_id: str):
+        store.get(run_id)
+        store.request_stop(run_id)
+        return {"requested": True}
+
+    @app.get("/api/runs/{run_id}/metrics")
+    def run_metrics(run_id: str, last: Optional[int] = None):
+        store.get(run_id)
+        return store.read_metrics(run_id, last=last)
+
+    @app.get("/api/runs/{run_id}/events")
+    def run_events(run_id: str, request: Request, after: int = 0):
+        store.get(run_id)
+        last_id = request.headers.get("last-event-id")
+        after = int(last_id) if last_id and last_id.isdigit() else after
+        sub = store.bus.subscribe(run_id)
+        stop = threading.Event()
+
+        def gen() -> Iterator[str]:
+            try:
+                yield from sse_stream(store.log(run_id), sub, after_id=after, heartbeat=10.0, stop=stop)
+            finally:
+                stop.set()
+                sub.close()
+        return StreamingResponse(gen(), media_type="text/event-stream", headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
+
+    @app.on_event("shutdown")
+    def _close():
+        store.close()
+
+    return app
+
+
+def serve(root: str | Path, *, host: str = "127.0.0.1", port: int = 8765, token: Optional[str] = None, allow_remote: bool = False, open_browser: bool = False) -> None:
+    import uvicorn
+    try:
+        loopback = ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        loopback = host == "localhost"
+    if not loopback and not allow_remote:
+        raise SystemExit(f"refusing to listen on {host}: the service reads local files and must stay on loopback. Pass --allow-remote to override on a trusted network.")
+    token = token or new_token()
+    app = create_app(root, token=token, allowed_hosts=[host] if allow_remote else None)
+    url = f"http://{host if ':' not in host else '[' + host + ']'}:{port}/?token={token}"
+    print(f"InfiniTune UI: {url}\n(the token above is new for this launch; anyone who has it can use this service)", flush=True)
+    if open_browser:
+        import webbrowser
+        webbrowser.open(url)
+    uvicorn.run(app, host=host, port=port, log_level="warning")

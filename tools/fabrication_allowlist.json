@@ -1,0 +1,50 @@
+[
+  {
+    "rule": "F-SILENT-EXCEPT",
+    "path": "benchmarks/canary_freshness_probe.py",
+    "contains": "except Exception:",
+    "reason": "poll-retry loop around an HTTP read; a persistent failure falls through to a recorded timeout result"
+  },
+  {
+    "rule": "F-SILENT-EXCEPT",
+    "path": "benchmarks/env_check.py",
+    "contains": "except Exception:",
+    "reason": "optional CPU-name lookup; the fallback is platform.processor() and is labelled as such, no metric depends on it"
+  },
+  {
+    "rule": "F-SILENT-EXCEPT",
+    "path": "benchmarks/eval_speed.py",
+    "contains": "except Exception:",
+    "reason": "best-effort torch.mps.synchronize() before a timer; if unavailable the timing includes async work and is not used for CUDA runs"
+  },
+  {
+    "rule": "F-SILENT-EXCEPT",
+    "path": "benchmarks/filter_benchmark.py",
+    "contains": "except Exception:",
+    "reason": "superseded: the Alpaca load now reports its source (kept for the allowlist history; no longer matches)"
+  },
+  {
+    "rule": "F-SILENT-EXCEPT",
+    "path": "benchmarks/load_test_serving.py",
+    "contains": "except Exception:",
+    "reason": "optional /metrics scrape returns None and callers record 'metrics unavailable'; no number is derived from the failure"
+  },
+  {
+    "rule": "F-RESULT-CONSTANT",
+    "path": "benchmarks/streaming_quality.py",
+    "contains": "3306",
+    "reason": "run10 reference point (3,306 of 4,000 correct) read from output/imdb/outputs/run10/offline_metrics.csv; used only to define the non-inferiority bound and is labelled as a reference"
+  },
+  {
+    "rule": "F-SILENT-EXCEPT",
+    "path": "infinitune/data/templates.py",
+    "contains": "except Exception:",
+    "reason": "offset-mapping span locator is an optimisation; any tokenizer without usable offsets falls through to the prefix-diff method, whose result is verified by the golden tests"
+  },
+  {
+    "rule": "F-SILENT-EXCEPT",
+    "path": "infinitune/train/lm_head.py",
+    "contains": "except Exception:",
+    "reason": "get_base_model() is best-effort unwrapping; failure returns the model unchanged and the response-only head then refuses to engage if no backbone is found"
+  }
+]

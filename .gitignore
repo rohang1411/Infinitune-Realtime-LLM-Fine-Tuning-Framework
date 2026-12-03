@@ -23,3 +23,9 @@ __pycache__/
 .rocketride/
 .env
 .claude/
+
+.venv/
+
+# tests and tools generate these
+runs/
+.infinitune/

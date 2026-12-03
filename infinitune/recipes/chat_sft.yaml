@@ -1,0 +1,7 @@
+description: "Supervised fine-tuning on conversations. The chat template and loss mask come from the model's own template; only assistant turns are trained."
+needs: {data: "messages (or sharegpt-style conversations)", canonical: conversational}
+config:
+  objective: {type: sft}
+  model: {max_seq_length: 2048}
+  training: {batch_size: 1, gradient_accumulation_steps: 16, gradient_checkpointing: true}
+  inference: {max_new_tokens: 256}

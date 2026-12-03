@@ -19,7 +19,7 @@ def test_requirements_colab_structure():
     assert "transformers==5.5.3" in req_colab
     assert "peft==0.18.1" in req_colab
     assert "datasets==4.5.0" in req_colab
-    assert "kafka-python==2.0.2" in req_colab
+    assert "kafka-python>=2.1,<4" in req_colab  # 2.0.2 does not import on Python 3.12+
     assert "accelerate==1.15.0" in req_colab
 
 
