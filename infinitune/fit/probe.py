@@ -8,6 +8,7 @@ one model family says little about another; ``Calibration.n`` and ``median_abs_e
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -21,9 +22,14 @@ from infinitune.provenance import stable_hash
 GB = 1e9
 
 
+def default_log() -> Path:
+    return Path(os.environ.get("INFINITUNE_CALIBRATION_LOG") or (Path.home() / ".infinitune" / "calibration.jsonl"))
+
+
 def machine_key(machine) -> str:
+    """Stable id of 'this kind of machine' so a calibration fitted here is not applied to a what-if machine."""
     d = machine.device
-    return stable_hash({"kind": d.kind, "name": d.name, "cores": machine.cores, "ram": round(machine.cpu_ram_bytes / GB) if hasattr(machine, "cpu_ram_bytes") else None})[:12]
+    return stable_hash({"kind": d.kind, "name": d.name, "cores": machine.cores, "ram_gb": round(machine.ram_total / GB), "device_gb": round(d.total_bytes / GB)})[:12]
 
 
 def append_log(log: Path, record: Dict[str, Any]) -> None:
@@ -56,7 +62,17 @@ def probe(raw_config: Dict[str, Any], *, steps: int = 3, max_rows: int = 200, lo
     from infinitune.fit.check import run_check
     from infinitune.fit.doctor import doctor
     machine = machine or doctor(probe=False)
-    chk = run_check(raw_config, machine=machine, allow_network=allow_network)
+    profile, profile_note = None, None
+    try:
+        from transformers import AutoTokenizer
+        from infinitune.data.pipeline import profile_source
+        mdl = raw_config["model"]
+        pr = profile_source(raw_config["dataset"]["name"], limit=max_rows, tokenizer=AutoTokenizer.from_pretrained(mdl["name"]), max_seq_length=mdl.get("max_seq_length", 512))
+        profile = pr.get("profile") if pr.get("status") == "ok" else None
+        profile_note = None if profile else f"data not profiled ({pr.get('status')}): estimate ignores response lengths"
+    except Exception as exc:                                    # noqa: BLE001 - the estimate then runs without a data profile, and the result says so
+        profile_note = f"data not profiled ({type(exc).__name__}): estimate ignores response lengths"
+    chk = run_check(raw_config, profile=profile, machine=machine, allow_network=allow_network, calibration_log=Path(os.devnull) if log is None else None)
     predicted = chk["advice"]["peak_bytes"] / GB
     with tempfile.TemporaryDirectory() as tmp:
         spec, out = Path(tmp) / "spec.json", Path(tmp) / "out.json"
@@ -74,7 +90,7 @@ def probe(raw_config: Dict[str, Any], *, steps: int = 3, max_rows: int = 200, lo
     rec = {"status": "ok", "ts": time.time(), "machine_key": machine_key(machine), "model": raw_config["model"]["name"], "config_hash": chk["config_hash"],
            "predicted_gb": round(predicted, 4), "measured_gb": round(res["peak_gb"], 4), "ratio": round(res["peak_gb"] / predicted, 4) if predicted else None,
            "step_seconds_median": res["step_seconds_median"], "tokens_per_second": res["tokens_per_second"], "steps": steps, "probe_seconds": time.time() - t0,
-           "loss_path": res["loss_path"], "device": res["device"], "precision": res["precision"]}
+           "loss_path": res["loss_path"], "device": res["device"], "precision": res["precision"], "profile_note": profile_note}
     if log is not None:
         append_log(log, rec)
         rec["calibration"] = load_calibration(log, rec["machine_key"]).__dict__

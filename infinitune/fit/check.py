@@ -55,16 +55,25 @@ def resolve_machine(spec: Optional[Dict[str, Any] | str], *, local: Optional[Mac
 
 
 def run_check(raw_config: Dict[str, Any], *, profile: Optional[Dict[str, Any]] = None, machine: Optional[Machine] = None,
-              allow_network: bool = True, budget_hours: Optional[float] = None, **advise_kw: Any) -> Dict[str, Any]:
+              allow_network: bool = True, budget_hours: Optional[float] = None, calibration_log: Optional[Path] = None, **advise_kw: Any) -> Dict[str, Any]:
     res = resolve(raw=raw_config)
     cfg = res.data
     arch, arch_source, meta = resolve_arch(cfg["model"]["name"], allow_network=allow_network)
     settings = settings_from_config(cfg, profile)
     machine = machine or doctor(probe=True)
+    cal_note = None
+    if "calibration" not in advise_kw:
+        from infinitune.fit.probe import default_log, load_calibration, machine_key
+        cal = load_calibration(calibration_log or default_log(), machine_key(machine))
+        if cal.n:
+            advise_kw["calibration"] = cal
+            cal_note = f"estimate calibrated from {cal.n} measured run(s) on this machine (scale {cal.scale:.2f}, median error {cal.median_abs_error:.0%}); this is a fit to a few runs, not a guarantee"
     adv = advise(arch, settings, machine, data=profile, budget_hours=budget_hours or cfg["fit"]["budget_hours"], model_meta=meta, **advise_kw)
     if not meta:
         adv.notes.append(f"model not in the catalog: architecture read from {arch_source}; parameter count is derived from shapes")
     adv.notes.append(f"architecture: {arch_source}")
+    if cal_note:
+        adv.notes.append(cal_note)
     if profile and profile.get("tokens_source", "").startswith("estimated"):
         adv.notes.append(f"data lengths are {profile['tokens_source']}: run with a tokenizer for measured values")
     line = ""

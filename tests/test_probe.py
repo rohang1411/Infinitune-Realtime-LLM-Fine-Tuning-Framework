@@ -52,3 +52,21 @@ def test_a_failing_probe_returns_an_error_not_a_number(tmp_path, data_file):
     except Exception as exc:                                  # noqa: BLE001
         pytest.skip(f"environment cannot probe: {exc}")
     assert r["status"] == "error" and "measured_gb" not in r
+
+
+def test_check_uses_the_calibration_for_this_machine_and_marks_the_verdict_calibrated(tmp_path):
+    from infinitune.fit.check import run_check
+    from infinitune.fit.doctor import cpu_machine
+    from infinitune.fit.probe import machine_key
+    m = cpu_machine(16)
+    cfg = {"model": {"name": "distilgpt2", "precision": "fp32", "max_seq_length": 128}, "dataset": {"name": "x"}, "training": {"batch_size": 8}}
+    log = tmp_path / "cal.jsonl"
+    before = run_check(cfg, machine=m, allow_network=False, calibration_log=log)["advice"]
+    assert before["source"] == "static_estimate"
+    for _ in range(3):
+        append_log(log, {"status": "ok", "machine_key": machine_key(m), "predicted_gb": 2.0, "measured_gb": 1.0})
+    after = run_check(cfg, machine=m, allow_network=False, calibration_log=log)["advice"]
+    assert after["source"] == "calibrated" and after["peak_bytes"] < before["peak_bytes"] * 0.7
+    assert any("calibrated from 3" in n for n in after["notes"])
+    other = run_check(cfg, machine=cpu_machine(32), allow_network=False, calibration_log=log)["advice"]
+    assert other["source"] == "static_estimate"            # a different machine does not inherit this one's correction

@@ -208,6 +208,33 @@ def eval_plan(config: Path, canonical: Optional[str] = typer.Option(None, help="
 
 
 @app.command()
+def probe(config: Path, steps: int = typer.Option(3, help="Real optimizer steps to run"), max_rows: int = typer.Option(200, help="Rows to read for the probe"),
+          offline: bool = typer.Option(False, help="Do not contact the Hub for config.json"), json_out: bool = typer.Option(False, "--json")):
+    """Run a few REAL steps in a child process, compare peak memory with the estimate, and record it so `check` becomes calibrated for this machine."""
+    from infinitune.config import ConfigError, resolve
+    from infinitune.fit.probe import default_log, probe as run_probe
+    try:
+        resolve(config)
+        import yaml
+        raw = yaml.safe_load(Path(config).read_text(encoding="utf-8"))
+    except ConfigError as exc:
+        _say("Config is not valid: " + "; ".join(f"{i['path'] or '<root>'}: {i['message']}" for i in exc.issues))
+        raise typer.Exit(2)
+    except (OSError, ValueError) as exc:
+        typer.echo(f"cannot read {config}: {exc}", err=True)
+        raise typer.Exit(1)
+    res = run_probe(raw, steps=steps, max_rows=max_rows, log=default_log(), allow_network=not offline)
+    if json_out:
+        _emit_json(res)
+    elif res["status"] == "ok":
+        _say(f"estimated {res['predicted_gb']:.2f} GB, measured {res['measured_gb']:.2f} GB (ratio {res['ratio']:.2f}); step {res['step_seconds_median']:.2f}s, {res['tokens_per_second']:.0f} tokens/s")
+        _say(f"calibration for this machine: n={res['calibration']['n']}, scale {res['calibration']['scale']:.2f}; logged to {default_log()}")
+    else:
+        _say(f"probe failed: {res['reason']}")
+    raise typer.Exit(0 if res["status"] == "ok" else 2)
+
+
+@app.command()
 def ui(root: Path = typer.Option(DEFAULT_ROOT, help="Where runs and uploads live"), port: int = 8765, host: str = "127.0.0.1",
        allow_remote: bool = typer.Option(False, help="Allow a non-loopback address (trusted networks only)"), open_browser: bool = typer.Option(True, "--open/--no-open")):
     """Start the local web UI. Prints a one-time link containing this launch's access token."""
