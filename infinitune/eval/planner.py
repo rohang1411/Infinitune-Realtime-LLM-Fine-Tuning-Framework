@@ -42,12 +42,7 @@ FIXES = {
     "json_schema_given": "provide a JSON Schema for the outputs",
 }
 IMPLEMENTATION_NOTE = {
-    "slot_fact_recall": "implemented by utils/e2e_facts.py and the E2E suite, not by the generic metric module",
-    "prequential_accuracy": "implemented by the streaming suites (benchmarks/run.py), not the generic metric module",
-    "plateau_detector": "implemented by the streaming suites, not the generic metric module",
-    "forgetting_matrix": "implemented by the continual suite, not the generic metric module",
-    "gate_decisions": "implemented by infinitune.eval.gate and the serving router",
-    "drift_recovery": "implemented by benchmarks/drift_stream.py",
+    "bertscore": "needs an embedding model (not bundled, not downloaded by default); every other registry metric except the pairwise judge call itself is implemented",
 }
 
 

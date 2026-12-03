@@ -363,3 +363,11 @@ _DISPATCH: Dict[str, Callable] = {
     "numeric_answer_accuracy": _numeric_acc, "json_valid_rate": _json_valid, "length_stats": _length_stats,
     "repetition_rate": _repetition, "preference_accuracy": _pref_acc, "hamming_loss": _hamming, "subset_accuracy": _subset,
 }
+
+
+# second batch (text overlap, structured output, code, stream, suite, system, judge aggregates)
+from infinitune.eval._metrics_extra import EXTRA_DISPATCH, EXTRA_REQUIRES  # noqa: E402
+
+REQUIRES.update(EXTRA_REQUIRES)
+_DISPATCH.update(EXTRA_DISPATCH)
+IMPLEMENTED = frozenset(REQUIRES)

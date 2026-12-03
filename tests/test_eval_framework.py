@@ -63,7 +63,7 @@ def test_missing_inputs_are_not_run_not_zero():
         r = compute_metric(mid, [{"foo": 1}])
         assert r.status == "not_run" and r.value is None and "lack" in r.reason
     assert compute_metric("accuracy", []).status == "not_run"
-    assert compute_metric("bleu", [{"label": "a", "prediction": "b"}]).status == "not_run"
+    assert compute_metric("bertscore", [{"label": "a", "prediction": "b"}]).status == "not_run"
 
 
 def test_loss_family():
@@ -199,9 +199,9 @@ def test_modes_auto_custom_off_and_forcing():
 
 
 def test_unimplemented_metrics_are_listed_honestly_not_scheduled():
-    p = plan_evals(TaskProfile(output_kind="free_text", has_reference=True, task_hint="translation"))
-    chrf = {m.id: m for m in p.metrics}["chrf"]
-    assert chrf.bucket == "recommended" and not chrf.implemented and "chrf" not in p.active()
+    p = plan_evals(TaskProfile(output_kind="free_text", has_reference=True, task_hint="translation"), select=["bertscore"], mode="custom")
+    bs = {m.id: m for m in p.metrics}["bertscore"]
+    assert not bs.implemented and "bertscore" not in p.active()
     assert all(a in IMPLEMENTED for a in p.active())
 
 
