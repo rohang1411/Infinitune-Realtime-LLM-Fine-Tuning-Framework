@@ -257,11 +257,14 @@ def serve(base_model: str = typer.Argument(..., help="Base model id, e.g. distil
           shadow: bool = typer.Option(False, help="Mirror requests to the candidate and discard its answers"),
           api_key: Optional[str] = typer.Option(None, envvar="INFINITUNE_API_KEY", help="Require this bearer key on /v1/*"),
           feedback_dir: Optional[Path] = typer.Option(None, help="Collect feedback events at POST /v1/feedback into this directory (PII is redacted on the way in)"),
+          backend_kind: str = typer.Option("peft", "--backend", help="peft (in-process reference engine), vllm or llama.cpp (drive a running server; untested against the real servers)"),
+          server_url: Optional[str] = typer.Option(None, help="With --backend vllm|llama.cpp: the engine's base URL, e.g. http://127.0.0.1:8001"),
+          server_model: Optional[str] = typer.Option(None, help="With a remote backend: what that server calls the base model (default: the BASE_MODEL argument)"),
           host: str = "127.0.0.1", port: int = 8000, device: str = "cpu", max_batch: int = 8):
     """Serve adapters through an OpenAI-compatible API (reference PEFT engine: correct, not fast)."""
     import uvicorn
     from infinitune.serve import AdapterRouter, create_serving_app
-    from infinitune.serve.peft_backend import AdapterRejected, PeftBackend
+    from infinitune.serve.backend import AdapterRejected
     pairs = []
     for a in adapter:
         if "=" not in a:
@@ -275,7 +278,19 @@ def serve(base_model: str = typer.Argument(..., help="Base model id, e.g. distil
     if host not in ("127.0.0.1", "localhost", "::1") and not api_key:
         typer.echo("refusing a non-loopback bind without --api-key", err=True)
         raise typer.Exit(1)
-    backend = PeftBackend(base_model, device=device)
+    if backend_kind == "peft":
+        from infinitune.serve.peft_backend import PeftBackend
+        backend = PeftBackend(base_model, device=device)
+    elif backend_kind in ("vllm", "llama.cpp"):
+        if not server_url:
+            typer.echo(f"--backend {backend_kind} needs --server-url", err=True)
+            raise typer.Exit(1)
+        from infinitune.serve.remote_backends import LlamaCppBackend, VllmBackend
+        cls = VllmBackend if backend_kind == "vllm" else LlamaCppBackend
+        backend = cls(server_url, base_model=base_model, base_model_alias=server_model)
+    else:
+        typer.echo(f"unknown --backend {backend_kind!r}: use peft, vllm or llama.cpp", err=True)
+        raise typer.Exit(1)
     try:
         for name, path in pairs:
             backend.apply_adapter(name, path, pin=(name == pairs[0][0]))

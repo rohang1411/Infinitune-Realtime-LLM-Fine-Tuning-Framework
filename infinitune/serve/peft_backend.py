@@ -14,11 +14,9 @@ from pathlib import Path
 from typing import Any, Dict, Iterator, List, Optional
 
 from infinitune.export import check_adapter_compat, verify_adapter
-from infinitune.serve.backend import GenRequest, GenResult, ServingBackend
+from infinitune.serve.backend import AdapterRejected, GenRequest, GenResult, ServingBackend
 
 
-class AdapterRejected(RuntimeError):
-    """The adapter failed an integrity or compatibility check; the message says what to change."""
 
 
 def _truncate_at_stop(text: str, stops) -> tuple[str, bool]:

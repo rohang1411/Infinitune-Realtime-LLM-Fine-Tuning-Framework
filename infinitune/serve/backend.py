@@ -7,6 +7,10 @@ from dataclasses import dataclass, field
 from typing import Any, Dict, Iterator, List, Optional, Sequence
 
 
+class AdapterRejected(RuntimeError):
+    """An adapter bundle was refused (failed verification, digest or compatibility checks, or the engine would not load it)."""
+
+
 @dataclass
 class GenRequest:
     messages: Optional[List[Dict[str, str]]] = None
