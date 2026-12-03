@@ -79,12 +79,54 @@ def test_stop_request_saves_a_checkpoint_and_marks_the_run_stopped(store, tok_mo
     assert store.has_checkpoint(rid)                         # so it can be resumed later
 
 
-def test_unsupported_objective_fails_with_a_reason_not_a_downgrade(store, tok_model):
+def test_preference_objectives_run_through_the_loop(store, tok_model):
+    rng = random.Random(1)
+    pairs = [{"prompt": f"Say hello to person {i}.", "chosen": " Hello, nice to meet you!", "rejected": " go away " + "x" * rng.randint(1, 3)} for i in range(60)]
+    unpaired = [{"prompt": p["prompt"], "completion": p["chosen"] if i % 2 else p["rejected"], "label": bool(i % 2)} for i, p in enumerate(pairs)]
+    for typ, recs in (("dpo", pairs), ("orpo", pairs), ("kto", unpaired)):
+        cfg = _cfg(objective={"type": typ}, training={"max_steps": 6, "batch_size": 4, "learning_rate": 1e-3, "save_checkpoints": {"enabled": False, "save_final": False}},
+                   splits={"dev_frac": 0.1, "test_frac": 0.05, "min_eval": 4})
+        rid = _queued(store, cfg)
+        s = execute_run(store, rid, records=recs)
+        assert s["status"] == "ok" and s["steps"] == 6 and s["loss_path"] == "full" and s["last_loss"] == s["last_loss"], (typ, s)
+        assert s["dev_accuracy"] is None                      # accuracy is a classification metric; none is invented for preferences
+
+
+def test_objective_data_mismatch_is_explained(store, tok_model):
     rid = _queued(store, _cfg(objective={"type": "dpo"}))
     s = execute_run(store, rid, records=_records())
-    assert s["status"] == "error" and "not supported" in s["reason"]
-    assert store.get(rid)["state"] == "failed" and "dpo" in store.get(rid)["error"]
-    assert json.loads((store.path(rid) / "summary.json").read_text())["status"] == "error"
+    assert s["status"] == "error" and "needs preference" in s["reason"]
+    assert store.get(rid)["state"] == "failed" and json.loads((store.path(rid) / "summary.json").read_text())["status"] == "error"
+
+
+def test_resume_reproduces_an_uninterrupted_run(tmp_path, tok_model):
+    import torch
+    from safetensors.torch import load_file
+    kw = {"training": {"max_steps": 16, "save_checkpoints": {"save_every_steps": 8}}}
+    s1 = RunStore(tmp_path / "a")
+    ra = _queued(s1, _cfg(**kw))
+    full = execute_run(s1, ra, records=_records())
+    s2 = RunStore(tmp_path / "b")
+    rb = _queued(s2, _cfg(**kw))
+    part = execute_run(s2, rb, records=_records(), stop_at_step=8)
+    assert part["status"] == "not_run" and s2.get(rb)["state"] == "stopped"
+    s2.transition(rb, "queued")                                # allowed because a checkpoint exists
+    res = execute_run(s2, rb, records=_records(), resume=True)
+    assert res["steps"] == 16 and s2.get(rb)["state"] == "completed"
+    assert any(e["kind"] == "resumed" and e["data"]["step"] == 8 for e in s2.log(rb).read())
+    a = load_file(str(s1.path(ra) / "checkpoints" / "final" / "adapter_model.safetensors"))
+    b = load_file(str(s2.path(rb) / "checkpoints" / "final" / "adapter_model.safetensors"))
+    assert a.keys() == b.keys()
+    worst = max(float((a[k] - b[k]).abs().max()) for k in a)
+    assert worst < 1e-5, worst                                 # same data order, optimizer moments and RNG: the same adapter
+    assert res["first_loss"] == full["first_loss"]
+    s1.close(); s2.close()
+
+
+def test_resume_without_a_checkpoint_is_refused(store, tok_model):
+    rid = _queued(store, _cfg())
+    s = execute_run(store, rid, records=_records(), resume=True)
+    assert s["status"] == "error" and "no checkpoint" in s["reason"]
 
 
 def test_nf4_is_refused_and_wrong_data_shape_is_explained(store, tok_model):

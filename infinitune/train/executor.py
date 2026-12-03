@@ -5,9 +5,9 @@ LoRA -> shared template engine -> objective -> AdamW loop with accumulation, aut
 stop requests, swap watch -> summary with provenance. Every number written comes from this process: step times, losses and
 peak resident memory are measured, never estimated.
 
-Supported here: objectives sft, cpt, classification; precision fp32/bf16/fp16 on cpu/cuda/mps. NOT supported (the run fails
-with a message, it is never silently downgraded): dpo/orpo/kto (the objectives exist but their pair data path is not wired
-into this loop), nf4/int8 training, multi-process or multi-GPU.
+Supported here: objectives sft, cpt, classification, dpo, orpo, kto; precision fp32/bf16/fp16 on cpu/cuda/mps; resume from a
+checkpoint (adapter + optimizer + scheduler + RNG + data order). NOT supported (the run fails with a message, it is never
+silently downgraded): nf4/int8 training, multi-process or multi-GPU.
 """
 
 from __future__ import annotations
@@ -24,7 +24,8 @@ import yaml
 from infinitune.provenance import Provenance, STATUS_ERROR, STATUS_OK
 from infinitune.store.runs import RunStore
 
-SUPPORTED_OBJECTIVES = ("sft", "cpt", "classification")
+SUPPORTED_OBJECTIVES = ("sft", "cpt", "classification", "dpo", "orpo", "kto")
+PAIR_OBJECTIVES = ("dpo", "orpo")
 SUPPORTED_PRECISION = ("fp32", "bf16", "fp16", "auto")
 
 
@@ -107,8 +108,11 @@ def _peft_model(model, cfg: Dict[str, Any]):
     return get_peft_model(model, lc)
 
 
-def execute_run(store: RunStore, run_id: str, *, tokenizer=None, model=None, records=None, max_dev_gen: int = 200) -> Dict[str, Any]:
-    """Run to completion. Transitions the run queued -> running -> finishing -> completed, or -> failed/stopped. Returns the summary."""
+def execute_run(store: RunStore, run_id: str, *, tokenizer=None, model=None, records=None, max_dev_gen: int = 200, resume: bool = False,
+                stop_at_step: Optional[int] = None) -> Dict[str, Any]:
+    """Run to completion. Transitions the run queued -> running -> finishing -> completed, or -> failed/stopped. Returns the summary.
+
+    ``resume`` continues from the newest checkpoint that has trainer state. ``stop_at_step`` stops (and checkpoints) after that optimizer step."""
     import torch
     t_start = time.time()
     d = store.path(run_id)
@@ -117,7 +121,7 @@ def execute_run(store: RunStore, run_id: str, *, tokenizer=None, model=None, rec
         if store.get(run_id)["state"] != "queued":
             raise RunFailed(f"run is {store.get(run_id)['state']!r}, not queued")
         store.transition(run_id, "running")
-        summary = _train(store, run_id, cfg, d, tokenizer, model, records, max_dev_gen, t_start)
+        summary = _train(store, run_id, cfg, d, tokenizer, model, records, max_dev_gen, t_start, resume, stop_at_step)
         return summary
     except _Stopped:
         store.transition(run_id, "stopped", "stop requested")
@@ -139,7 +143,12 @@ class _Stopped(Exception):
     pass
 
 
-def _train(store, run_id, cfg, d: Path, tokenizer, model, records, max_dev_gen, t_start) -> Dict[str, Any]:
+def _latest_checkpoint(d: Path) -> Optional[Path]:
+    cands = sorted(p for p in (d / "checkpoints").glob("step_*") if (p / "trainer_state.pt").is_file())
+    return cands[-1] if cands else None
+
+
+def _train(store, run_id, cfg, d: Path, tokenizer, model, records, max_dev_gen, t_start, resume=False, stop_at_step=None) -> Dict[str, Any]:
     import torch
     from transformers import AutoModelForCausalLM, AutoTokenizer
     from infinitune.data.sources import content_hash
@@ -160,7 +169,9 @@ def _train(store, run_id, cfg, d: Path, tokenizer, model, records, max_dev_gen, 
         records, det, lm, report = load_records(cfg)
         canonical = det.canonical
     else:
-        canonical = "classification" if records and "label" in records[0] else ("conversational" if "messages" in records[0] else ("prompt_completion" if "prompt" in records[0] else "language_modeling"))
+        r0 = records[0]
+        canonical = ("preference" if "chosen" in r0 else "unpaired_preference" if ("label" in r0 and "prompt" in r0) else "classification" if "label" in r0
+                     else "conversational" if "messages" in r0 else "prompt_completion" if "prompt" in r0 else "language_modeling")
     obj = get_objective(obj_cfg["type"], response_only=obj_cfg["response_only_logits"])
     if canonical not in obj.canonical:
         raise RunFailed(f"objective {obj_cfg['type']!r} needs {'/'.join(obj.canonical)} data but the data is {canonical!r}")
@@ -192,8 +203,14 @@ def _train(store, run_id, cfg, d: Path, tokenizer, model, records, max_dev_gen, 
         for p in trainable:
             p.data = p.data.float()                                 # adapter weights in fp32 even when the base is bf16/fp16
 
-    enc_train = [obj.encode(engine, records[i]) for i in train_idx]
-    enc_dev = [obj.encode(engine, records[i]) for i in dev_idx]
+    pairs = obj_cfg["type"] in PAIR_OBJECTIVES
+    encode = obj.encode_pair if pairs else obj.encode
+    collate = obj.collate_pairs if pairs else obj.collate
+    enc_train = [encode(engine, records[i]) for i in train_idx]
+    enc_dev = [encode(engine, records[i]) for i in dev_idx]
+
+    def to_dev(b):
+        return {k: (v.to(device) if hasattr(v, "to") else v) for k, v in b.items()}
     store.emit(run_id, "model", {"trainable_params": n_train_params, "device": device, "precision": precision, "base_params": sum(p.numel() for p in base.parameters())})
 
     opt = torch.optim.AdamW(trainable, lr=tr["learning_rate"], weight_decay=0.0)
@@ -204,6 +221,8 @@ def _train(store, run_id, cfg, d: Path, tokenizer, model, records, max_dev_gen, 
     order: List[int] = []
     swap = SwapWatch()
     peak_rss, step_times, losses, tokens_seen = _rss_gb(), [], [], 0
+    first_loss: List[Optional[float]] = [None]
+    step = 0
     save_every, ckpt_on = tr["save_checkpoints"]["save_every_steps"], tr["save_checkpoints"]["enabled"]
     eval_every = cfg["evaluation"]["eval_interval"]
 
@@ -214,7 +233,7 @@ def _train(store, run_id, cfg, d: Path, tokenizer, model, records, max_dev_gen, 
         tot, n = 0.0, 0
         with torch.no_grad():
             for i in range(0, len(enc_dev), max(1, mb)):
-                b = {k: v.to(device) for k, v in obj.collate(enc_dev[i:i + mb]).items()}
+                b = to_dev(collate(enc_dev[i:i + mb]))
                 tot += float(obj.loss(net, b)) * len(enc_dev[i:i + mb]); n += len(enc_dev[i:i + mb])
         net.train()
         return tot / n
@@ -222,7 +241,10 @@ def _train(store, run_id, cfg, d: Path, tokenizer, model, records, max_dev_gen, 
     def save(name: str) -> None:
         out = d / "checkpoints" / name
         net.save_pretrained(str(out))
-        store.emit(run_id, "checkpoint", {"name": name})
+        torch.save({"step": step, "optimizer": opt.state_dict(), "scheduler": sched.state_dict(), "rng": torch.get_rng_state(), "gen": gen.get_state(),
+                    "order": list(order), "losses": losses[-200:], "first_loss": first_loss[0], "tokens_seen": tokens_seen,
+                    "cuda_rng": torch.cuda.get_rng_state_all() if device == "cuda" else None}, out / "trainer_state.pt")
+        store.emit(run_id, "checkpoint", {"name": name, "step": step})
 
     def micro_step(cur_mb: int, cur_ga: int) -> float:
         nonlocal order, tokens_seen
@@ -235,7 +257,7 @@ def _train(store, run_id, cfg, d: Path, tokenizer, model, records, max_dev_gen, 
         opt.zero_grad(set_to_none=True)
         for j in range(0, len(batch_enc), cur_mb):
             chunk = batch_enc[j:j + cur_mb]
-            b = {k: v.to(device) for k, v in obj.collate(chunk).items()}
+            b = to_dev(collate(chunk))
             loss = obj.loss(net, b) / cur_ga
             loss.backward()
             total += float(loss.detach())
@@ -244,10 +266,28 @@ def _train(store, run_id, cfg, d: Path, tokenizer, model, records, max_dev_gen, 
         opt.step()
         return total
 
+    if resume:
+        ck = _latest_checkpoint(d)
+        if ck is None:
+            raise RunFailed("cannot resume: no checkpoint with trainer state exists for this run")
+        from peft import set_peft_model_state_dict
+        from safetensors.torch import load_file
+        set_peft_model_state_dict(net, load_file(str(ck / "adapter_model.safetensors")))
+        st = torch.load(str(ck / "trainer_state.pt"), map_location="cpu", weights_only=False)
+        opt.load_state_dict(st["optimizer"]); sched.load_state_dict(st["scheduler"])
+        torch.set_rng_state(st["rng"]); gen.set_state(st["gen"])
+        if st.get("cuda_rng") is not None and device == "cuda":
+            torch.cuda.set_rng_state_all(st["cuda_rng"])
+        step, order, losses, tokens_seen, first_loss[0] = st["step"], list(st["order"]), list(st["losses"]), st["tokens_seen"], st["first_loss"]
+        store.emit(run_id, "resumed", {"from": ck.name, "step": step})
+
     with SleepInhibitor():
-        step = 0
         t_train = time.perf_counter()
         while step < tr["max_steps"]:
+            if stop_at_step is not None and step >= stop_at_step:
+                if ckpt_on:
+                    save(f"step_{step:06d}")
+                raise _Stopped()
             if store.stop_requested(run_id):
                 if ckpt_on:
                     save(f"step_{step:06d}")
@@ -271,6 +311,8 @@ def _train(store, run_id, cfg, d: Path, tokenizer, model, records, max_dev_gen, 
             step += 1
             dt = time.perf_counter() - t0
             step_times.append(dt); losses.append(loss)
+            if first_loss[0] is None:
+                first_loss[0] = loss
             peak_rss = max(peak_rss, _rss_gb()) if not math.isnan(peak_rss) else peak_rss
             store.heartbeat(run_id)
             warn = swap.check(dt)
@@ -297,10 +339,10 @@ def _train(store, run_id, cfg, d: Path, tokenizer, model, records, max_dev_gen, 
     summary = {
         "status": STATUS_OK, "suite": "run", "run_id": run_id, "objective": obj_cfg["type"], "loss_path": obj.last_path,
         "steps": step, "train_rows": len(train_idx), "dev_rows": len(dev_idx), "trainable_params": n_train_params,
-        "first_loss": losses[0], "last_loss": losses[-1], "mean_last10_loss": sum(losses[-10:]) / len(losses[-10:]),
+        "first_loss": first_loss[0], "last_loss": losses[-1], "mean_last10_loss": sum(losses[-10:]) / len(losses[-10:]),
         "dev_loss": dl, "dev_accuracy": dev_acc["accuracy"] if dev_acc else None, "dev_accuracy_rows": dev_acc["n"] if dev_acc else None,
         "dev_other_rate": dev_acc["other_rate"] if dev_acc else None,
-        "step_seconds_median": order_s[len(order_s) // 2], "train_seconds": train_seconds,
+        "step_seconds_median": order_s[len(order_s) // 2] if order_s else None, "train_seconds": train_seconds,
         "tokens_per_second": tokens_seen / max(train_seconds, 1e-9), "peak_rss_gb": None if math.isnan(peak_rss) else round(peak_rss, 3),
         "device": device, "precision": precision, "wall_seconds": time.time() - t_start,
         "provenance": Provenance.capture(run_id=run_id, config_hash=store.get(run_id)["config_hash"], seed=cfg["splits"]["seed"],
