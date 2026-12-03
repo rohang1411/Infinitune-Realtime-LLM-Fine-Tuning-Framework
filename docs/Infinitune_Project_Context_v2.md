@@ -307,7 +307,7 @@ Every step writes status + provenance; a failure at any step is a structured err
 
 | Evidence | Result |
 |---|---|
-| Full test suite (`pytest tests`) | See §8.1 |
+| Full test suite (`pytest tests`) | 609 passed, 2 skipped (§8.1) |
 | Fabrication lint (`tools/lint_fabrication.py`) | Clean after two reviewed allowlist entries (best-effort span locator; best-effort unwrap of a PEFT model) |
 | Golden chat templates on real tokenizers | 5 families pass; 2 real bugs fixed |
 | Catalog vs Hub `config.json` | 9 of 10 verified 2026-12-02; Llama-3.1-8B UNVERIFIED (gated) |
@@ -317,7 +317,7 @@ Every step writes status + provenance; a failure at any step is a structured err
 
 ### 8.1 Test totals
 
-At the last full run (before the serving CLI command and this document were added): **607 passed, 2 skipped, 2 failed**; both failures were then fixed (an old test pinned `kafka-python==2.0.2`; two lint findings needed reviewed allowlist entries) and the two files re-ran green. The final full run is recorded in the commit/summary message. The 2 skips are expected to be gated-model checks reported UNVERIFIED (Llama-3.1-8B catalog entry, Gemma golden template); not re-confirmed with `-rs`. **CI (`.github/workflows/ci.yml`) was written but has never run.**
+Final full run on the committed branch (Python 3.13, CPU, 2026-12-03, `pytest tests -rs`): **609 passed, 2 skipped, 0 failed** in 353 s (MEASURED); fabrication lint clean. The 2 skips are the gated Llama-3.1-8B catalog check (`GatedRepoError`, so UNVERIFIED) and an optional comparison against the `river` package (not installed). Earlier in the work, two failures (an old test pinned `kafka-python==2.0.2`; two lint findings) were fixed and re-run. **CI (`.github/workflows/ci.yml`) was written but has never run.**
 
 ---
 
