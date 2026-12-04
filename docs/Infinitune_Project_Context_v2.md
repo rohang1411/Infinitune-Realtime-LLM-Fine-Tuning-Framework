@@ -207,7 +207,7 @@ This is the component that answers "before I download 16 GB, can my laptop do it
 - **`metrics.py`** implements **all 49** metrics in the registry (MEASURED by counting `IMPLEMENTED` against `eval_registry.yaml`; 26 in `metrics.py`, 23 in `_metrics_extra.py`). Core: accuracy, balanced accuracy, macro-F1, per-class F1, MCC, confusion matrix, AUROC, ECE, exact match, token F1, forced-choice accuracy, format-valid, JSON-valid, hamming loss, subset accuracy, MAE, Spearman, within-1, numeric-answer accuracy, perplexity, held-out loss, bits-per-byte, length stats, repetition rate, stop rate, preference accuracy. Added: schema_valid_rate, field_f1, ROUGE-L, BLEU, chrF, slot_fact_recall, contradiction_rate, refusal_rate, reward_margin, prequential_accuracy, plateau_detector, forgetting_matrix, drift_recovery, freshness_latency, gate_decisions, train_tokens_per_s, peak_memory, ttft_itl_latency, pass_at_k, judge pairwise/rubric, anchor_regression, bertscore. Each returns a result with a CI where the registry declares one, or `not_run` naming the missing input. **Honest limits:** BLEU and chrF are this repository's own implementations (edge cases tested: disjoint text scores 0, zero-length n-gram orders are skipped) and were **not cross-checked against sacreBLEU**; `pass_at_k`, the judge metrics and `anchor_regression` **aggregate results the caller supplies** (nothing here executes generated code, calls a judge model, or ships an anchor set; `anchor_regression` returns `not_run` without one); the contradiction detector only compares numeric slots; **BERTScore** is greedy cosine matching of token embeddings (no idf, no baseline rescaling) over an encoder the caller installs with `configure_bertscore(hf_token_encoder("<model>"))`; with no encoder it returns `not_run` and nothing is downloaded implicitly, and it is not comparable with published BERTScore numbers unless the same encoder and layer are used. TESTED with a toy encoder (exact values) and one real 22M-parameter encoder (a close paraphrase scores above an unrelated sentence); it was **not cross-checked against the `bert-score` package**.
 - **`gate.py`** decides promotion: one-sided paired bootstrap on identical example IDs, exact McNemar for 0/1 scores, and per-metric guardrail tolerances (an unmeasured guardrail cannot be waived). A candidate must beat the baseline by more than noise or it is not promoted. `ModelRegistry` keeps versions with promote/rollback.
 - **Why not leave evaluation to a library (lm-eval-harness etc.)?** They score fixed benchmarks; the gap here is *choosing metrics from the task and refusing weak evidence*. The planner can still call a library metric later.
-- The gate is **TESTED on synthetic outcomes** and now **on a live loop** (§4.14): a label-flip scenario was run end to end on CPU and the gate refused the poisoned candidate (`reports/measured/gate_safety.json`). That task is trivially easy (candidate accuracy 1.0 vs 0.0, so the confidence interval has zero width); it shows the plumbing works and that a catastrophic regression is refused, **not** that the gate is sensitive to small, realistic margins. A small-margin sensitivity test was **NOT run**.
+- The gate is **TESTED on synthetic outcomes** and now **on a live loop** (§4.14): a label-flip scenario was run end to end on CPU and the gate refused the poisoned candidate (`reports/measured/gate_safety.json`). That task is trivially easy (candidate accuracy 1.0 vs 0.0, so the confidence interval has zero width). Small-margin behaviour was measured by **simulation** of the gate's statistics (§4.14): false-promote ≤ ~5%, low power at small n. Not measured on real models.
 
 ### 4.8 `infinitune/store/` — run store and events
 
@@ -260,7 +260,20 @@ An event schema (`schemas/feedback_event.json`: accept/reject/edit/rating/prefer
 
 **Live gate-safety run (MEASURED, CPU, distilgpt2 + LoRA r8, 60 steps, 320 invented train rows per cycle, 100 trusted rows; `benchmarks/gate_safety.py` → `reports/measured/gate_safety.json`):** (1) clean candidate vs base model: accuracy 1.0 vs 0.0, promoted; (2) candidate trained on label-flipped feedback vs v1: accuracy 0.0 vs 1.0, **refused, promoted pointer stayed on v1**; (3) a fresh clean candidate under a superiority gate: 1.0 vs 1.0, not promoted ("no improvement"). Also TESTED in `tests/test_cycle.py` and over HTTP in `tests/test_service_jobs.py`.
 
-**Read this narrowly:** invented, trivially separable data; two extreme cases and one tie; a zero-width confidence interval. Gate sensitivity on small or noisy differences, real datasets, larger models and generative metrics is **NOT measured**.
+**Read this narrowly:** invented, trivially separable data; two extreme cases and one tie; a zero-width confidence interval. That run says nothing about small differences; the simulation below covers the statistics only.
+
+**Gate operating characteristics (SIMULATION, no model is run; `benchmarks/gate_operating_characteristics.py` → `reports/measured/gate_operating_characteristics.json`; 300 repetitions per cell, alpha 0.05).** Paired 0/1 outcomes with the incumbent right on 80% of rows and the two models disagreeing on 10% of rows (assumed, not measured on real models). Share of candidates the gate promotes, by true accuracy difference:
+
+| mode, n | −5 pts | −3 | −1 | 0 | +1 | +3 | +5 |
+|---|---|---|---|---|---|---|---|
+| margin 0, n=100 | 0% | 0.3% | 2% | 3.7% | 8% | 20% | 48% |
+| margin 0, n=500 | 0% | 0% | 0.3% | 5.0% | 12% | 72% | 98% |
+| margin 0, n=1000 | 0% | 0% | 0% | 3.7% | 21% | 93% | 100% |
+| superiority (exact McNemar), n=100 | 0% | 0% | 1.7% | 2.0% | 5% | 14% | 39% |
+| superiority, n=500 | 0% | 0% | 1.7% | 4.0% | 13% | 66% | 97% |
+| superiority, n=1000 | 0% | 0% | 0% | 3.3% | 25% | 92% | 100% |
+
+Reading it: a tie or a regression is promoted in at most about 5% of cases (the design alpha), and real regressions of 3 points or more essentially never. The price is power: with `margin 0` the bootstrap test needs a significant *improvement* (a null of "no better"), so a true +3-point gain is promoted only about 20% of the time at n=100, 72% at n=500, and a +1-point gain is promoted at most about a quarter of the time even at n=1000. Use at least several hundred trusted rows, expect small gains to be refused, and set `noninferiority_margin` above 0 if "no worse" is the real requirement. Conditional on the stated disagreement rate; real models differ.
 
 
 ### 4.15 What stayed from v1 (unchanged)
@@ -424,7 +437,7 @@ Final full run on the committed branch (Python 3.13, CPU, 2026-12-03, `pytest te
 **Not verified**
 - Llama-3.1-8B catalog entry (gated, UNVERIFIED).
 - Memory-estimate accuracy beyond 6 CPU fp32 cases on one machine (and those were used to diagnose the fix); data-format detection precision on real data; MinHash recall on real corpora; micro-batching speed-up.
-- Gate sensitivity at small margins and on real data.
+- Gate sensitivity on real models and data (its statistics are simulated, §4.14).
 - BLEU/chrF against sacreBLEU and BERTScore against the `bert-score` package; PII detection recall (regex only).
 - Cause of the run10 re-score difference (§1.4).
 - Template golden tests cover 5 families; Gemma not tested.
@@ -436,6 +449,6 @@ Final full run on the committed branch (Python 3.13, CPU, 2026-12-03, `pytest te
 1. Run the suite and CI on a clean Python 3.11/3.12 and on a GPU machine; fix whatever breaks.
 2. **Measure** peak memory and tokens/s on a larger model, one NVIDIA GPU (bf16 and nf4) and one Mac, with a held-out set of configs not used to tune the estimator; update the advisor's claims with those numbers.
 3. Investigate the re-score discrepancy (evaluate with the original `evaluate.py` path on the same pool).
-4. Re-run the gate-safety scenario on real data with realistic margins (e.g. 1–3 points) and repeated seeds, and report the false-promote / false-refuse rates.
+4. Re-run the gate-safety scenario on real data with realistic margins (e.g. 1–3 points) and repeated seeds, and compare the false-promote and detection rates with the simulation in §4.14.
 5. Stand up real vLLM and llama.cpp servers, run the backend tests against them, and **measure** throughput and swap latency; re-run the SDE suites.
 6. Cross-check BLEU/chrF with sacreBLEU and BERTScore with `bert-score`, wire a real judge model and an anchor set, and add Kafka offsets to checkpoints.
