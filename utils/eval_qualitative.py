@@ -1085,7 +1085,9 @@ class QualitativeEvaluator:
 
         # Batch generation with decoder-only models natively requires left padding
         original_padding_side = self.tokenizer.padding_side
+        original_truncation_side = getattr(self.tokenizer, "truncation_side", "right")
         self.tokenizer.padding_side = "left"
+        self.tokenizer.truncation_side = "left"      # keep the trailing task cue of an over-length prompt, as training does
 
         batch_size = getattr(self, "_eval_batch_size", 16)
         
@@ -1133,6 +1135,7 @@ class QualitativeEvaluator:
                         predictions.append("")
 
         self.tokenizer.padding_side = original_padding_side
+        self.tokenizer.truncation_side = original_truncation_side
         if was_training:
             model.train()
         else:

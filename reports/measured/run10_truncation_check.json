@@ -1,0 +1,13 @@
+{
+ "status": "ok",
+ "suite": "run10_truncation_check",
+ "n": 4000,
+ "n_long_rows": 480,
+ "max_seq_length": 512,
+ "accuracy_left_truncation_all": 0.9055,
+ "accuracy_right_truncation_long_rows": 0.21041666666666667,
+ "accuracy_left_truncation_long_rows": 0.86875,
+ "accuracy_if_v1_truncation": 0.8265,
+ "off_format_long_rows_right": 345,
+ "v1_csv_accuracy": 0.8265
+}

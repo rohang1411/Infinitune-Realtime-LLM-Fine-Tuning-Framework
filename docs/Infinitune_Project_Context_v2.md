@@ -79,8 +79,9 @@ The v1 headline (82.65%, 3,306/4,000, DistilGPT-2 + LoRA r16 on IMDb) came from 
 
 MEASURED on CPU, torch 2.9, Python 3.13, seed 42. **The reproduction gate failed** (|Δ| = 0.0747 at step 600). The re-scored numbers are real model outputs (the predictions file shows the raw generation for every row), but:
 
-- They do **not** reproduce the v1 CSV. The cause is **not established**. Candidates, none verified: a different evaluation pool or ordering (the pool here is the first 4,000 rows of the seed-42 shuffled test split, hashed in `pool_ids.json`), a different decoding path in the original evaluator, or a training/eval prompt difference in the original run.
-- The off-format rate is 0.0 here. The v1 review inferred 8–11% from the stored F1. That inference concerned the *original* evaluator's outputs, which cannot be examined; the two statements are not in conflict, but neither explains the other.
+- They do **not** reproduce the v1 CSV, and the cause is now **found and reproduced exactly** (2026-12-04, `benchmarks/run10_truncation_check.py` → `reports/measured/run10_truncation_check.json`, MEASURED on CPU). v1's online evaluator tokenised prompts with the tokenizer's default **right** truncation at `max_seq_length` 512, while training (and this re-score) truncate the prompt from the **left** so the trailing `Sentiment:` cue survives. In the 4,000-row pool, **480 rows (12%) have prompts longer than 512 tokens**; with right truncation the cue is cut off and the model's output is off-format (345 of those 480 rows) or wrong. Replaying only those 480 rows with right truncation on the same final adapter (all other rows unchanged, since truncation does not touch them) gives **accuracy on the long rows 21.0% (vs 86.9% with the cue kept) and overall accuracy 0.8265, identical to v1's CSV figure** (3,306/4,000). So the v1 headline understated this adapter by about 7.9 points on this pool, and the loss was concentrated in long inputs rather than in the model. Limits: one adapter, one pool, one seed; this shows the gap is explained by truncation, not that no other difference exists. The original evaluator's own outputs were not available to compare row by row.
+- The off-format rate is 0.0 here. The v1 review inferred 8–11% from the stored F1; that is consistent with the truncation finding above (the original evaluator did produce off-format answers, on the long rows), though the exact rate was not re-derived.
+- **Fix applied to v1's evaluators (a change to v1 files, the only one):** `utils/eval_metrics_train.py` and `utils/eval_qualitative.py` now set `truncation_side = "left"` around generation and restore it afterwards (`tests/test_v1_eval_truncation.py` fails without the change). Any earlier v1 number on inputs longer than `max_seq_length` (long IMDb reviews, long dialogue) was computed with the cue cut off and is a lower bound; numbers on short-input tasks are unaffected. The fixed evaluators were **not** re-run end to end on run10 (§13 step 3).
 - The AAUC the ledger computes (0.7285 trapezoidal over only three checkpoints) is **not comparable** with v1's 0.7902 (33 checkpoints). The regenerated `CLAIMS.md` marks DS-3 AAUC as FAIL against its 0.78 threshold for that reason and MCC as PASS (0.8115 ≥ 0.68). Treat both as "three checkpoints scored", not as a final statement.
 - This is one seed, one model, no Kafka. It supports "the saved adapters do much better than v1's CSV says on this pool", not any claim about streaming.
 
@@ -355,12 +356,12 @@ Read this narrowly: one run per cell, one small model (distilgpt2, 50k vocabular
 
 | Evidence | Result |
 |---|---|
-| Full test suite (`pytest tests`) | 671 passed, 2 skipped (§8.1) |
+| Full test suite (`pytest tests`) | 672 passed, 2 skipped (§8.1) |
 | Fabrication lint (`tools/lint_fabrication.py`) | Clean after two reviewed allowlist entries (best-effort span locator; best-effort unwrap of a PEFT model) |
 | Golden chat templates on real tokenizers | 5 families pass; 2 real bugs fixed |
 | Catalog vs Hub `config.json` | 9 of 10 verified 2026-12-02; Llama-3.1-8B UNVERIFIED (gated) |
 | Real adapter served through the PEFT backend | distilgpt2 + random LoRA: integrity, compatibility, isolation, LRU, streaming pass |
-| Real re-score of run10 checkpoints | Ran; gate failed (§1.4) |
+| Real re-score of run10 checkpoints | Ran; gate failed (§1.4), then the cause (v1 right-truncation of long prompts) was found and replayed to exactly 0.8265 |
 | Live label-flip gate-safety run | Ran on CPU: poisoned candidate refused, promoted pointer unchanged (§4.14; easy task) |
 | Padded-length memory model vs probe | 6 CPU cases: median error 31.9% → 3.3% (§4.6; not independent) |
 | Merged export | Real distilgpt2 LoRA: merged-model logits within 1e-3 of the adapter model |
@@ -370,7 +371,7 @@ Read this narrowly: one run per cell, one small model (distilgpt2, 50k vocabular
 
 ### 8.1 Test totals
 
-Final full run on the committed branch (Python 3.13, CPU, 2026-12-03, `pytest tests -q -rs`, after the cycle, CLI lifecycle, UI, feedback, memory-model, remote-backend and BERTScore work): **671 passed, 2 skipped, 0 failed** in 385 s (MEASURED); fabrication lint clean. The 2 skips are the gated Llama-3.1-8B catalog check (`GatedRepoError`, so UNVERIFIED) and an optional comparison against the `river` package (not installed). Earlier in the work, failures (an old test pinned `kafka-python==2.0.2`; lint findings; a recursion bug in `make_run_splits`; two UI rendering bugs; wrong BLEU/chrF edge cases) were found and fixed, then re-run. A passing suite shows the code does what the tests check; most model-facing tests use distilgpt2 on CPU and small invented data. **CI (`.github/workflows/ci.yml`) was written but has never run.****
+Final full run on the committed branch (Python 3.13, CPU, 2026-12-03, `pytest tests -q -rs`, after the cycle, CLI lifecycle, UI, feedback, memory-model, remote-backend, BERTScore, gate-simulation and v1 evaluator truncation-fix work): **672 passed, 2 skipped, 0 failed** in 950 s (MEASURED); fabrication lint clean. The 2 skips are the gated Llama-3.1-8B catalog check (`GatedRepoError`, so UNVERIFIED) and an optional comparison against the `river` package (not installed). Earlier in the work, failures (an old test pinned `kafka-python==2.0.2`; lint findings; a recursion bug in `make_run_splits`; two UI rendering bugs; wrong BLEU/chrF edge cases) were found and fixed, then re-run. A passing suite shows the code does what the tests check; most model-facing tests use distilgpt2 on CPU and small invented data. **CI (`.github/workflows/ci.yml`) was written but has never run.****
 
 ---
 
@@ -439,7 +440,6 @@ Final full run on the committed branch (Python 3.13, CPU, 2026-12-03, `pytest te
 - Memory-estimate accuracy beyond 6 CPU fp32 cases on one machine (and those were used to diagnose the fix); data-format detection precision on real data; MinHash recall on real corpora; micro-batching speed-up.
 - Gate sensitivity on real models and data (its statistics are simulated, §4.14).
 - BLEU/chrF against sacreBLEU and BERTScore against the `bert-score` package; PII detection recall (regex only).
-- Cause of the run10 re-score difference (§1.4).
 - Template golden tests cover 5 families; Gemma not tested.
 
 ---
@@ -448,7 +448,7 @@ Final full run on the committed branch (Python 3.13, CPU, 2026-12-03, `pytest te
 
 1. Run the suite and CI on a clean Python 3.11/3.12 and on a GPU machine; fix whatever breaks.
 2. **Measure** peak memory and tokens/s on a larger model, one NVIDIA GPU (bf16 and nf4) and one Mac, with a held-out set of configs not used to tune the estimator; update the advisor's claims with those numbers.
-3. Investigate the re-score discrepancy (evaluate with the original `evaluate.py` path on the same pool).
+3. Re-run the v1 evaluator end to end on run10 with the truncation fix (`utils/eval_metrics_train.py`, `utils/eval_qualitative.py`) to confirm the fixed online evaluator reproduces the re-score, and re-check any other v1 metric that used right truncation.
 4. Re-run the gate-safety scenario on real data with realistic margins (e.g. 1–3 points) and repeated seeds, and compare the false-promote and detection rates with the simulation in §4.14.
 5. Stand up real vLLM and llama.cpp servers, run the backend tests against them, and **measure** throughput and swap latency; re-run the SDE suites.
 6. Cross-check BLEU/chrF with sacreBLEU and BERTScore with `bert-score`, wire a real judge model and an anchor set, and add Kafka offsets to checkpoints.

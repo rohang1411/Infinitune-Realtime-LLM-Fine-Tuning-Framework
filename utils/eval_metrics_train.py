@@ -615,12 +615,17 @@ class Evaluator:
             self._eval_cursor_by_class = collections.defaultdict(int)
 
     def _generate_single_response(self, model, prompt_text: str, generation_config: GenerationConfig) -> str:
-        inputs = self.tokenizer(
-            prompt_text,
-            return_tensors="pt",
-            max_length=self.max_seq_length,
-            truncation=True,
-        ).to(self.device)
+        original_truncation_side = getattr(self.tokenizer, "truncation_side", "right")
+        self.tokenizer.truncation_side = "left"                       # keep the trailing task cue (see _generate_batch_records)
+        try:
+            inputs = self.tokenizer(
+                prompt_text,
+                return_tensors="pt",
+                max_length=self.max_seq_length,
+                truncation=True,
+            ).to(self.device)
+        finally:
+            self.tokenizer.truncation_side = original_truncation_side
         prompt_token_len = inputs["input_ids"].shape[1]
         with torch.inference_mode():
             output_ids = model.generate(**inputs, generation_config=generation_config)
@@ -638,7 +643,12 @@ class Evaluator:
             return records
 
         original_padding_side = self.tokenizer.padding_side
+        original_truncation_side = getattr(self.tokenizer, "truncation_side", "right")
         self.tokenizer.padding_side = "left"
+        # Truncate a long prompt from the LEFT so the trailing task cue (e.g. "Sentiment:") survives, exactly as training does
+        # (left_prompt). With the tokenizer default (right) the cue of every over-length input is cut off and the answer is scored
+        # as off-format: on the run10 IMDb pool that alone cost 7.9 accuracy points (reports/measured/run10_truncation_check.json).
+        self.tokenizer.truncation_side = "left"
         try:
             for batch_start in range(0, len(samples), self.generation_batch_size):
                 batch_samples = samples[batch_start: batch_start + self.generation_batch_size]
@@ -695,6 +705,7 @@ class Evaluator:
                         )
         finally:
             self.tokenizer.padding_side = original_padding_side
+            self.tokenizer.truncation_side = original_truncation_side
         return records
 
     def evaluate(self, model, step):
