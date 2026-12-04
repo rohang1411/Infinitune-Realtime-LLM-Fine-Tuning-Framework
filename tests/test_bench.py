@@ -170,3 +170,33 @@ def test_the_bench_notebook_is_valid_runs_only_known_presets_and_holds_no_secret
     assert listed and all(p in PRESETS for p in listed)
     assert "imdb-distilgpt2" in joined and "--quick" in joined                                            # smoke test before the long runs
     assert not re.search(r"(hf_|ghp_|sk-)[A-Za-z0-9]{10,}", joined)
+
+
+def test_dataset_loader_falls_back_to_the_second_id_and_reports_every_failed_id(monkeypatch):
+    import datasets
+    from infinitune.bench import tasks as T
+    calls = []
+
+    def fake_load(name, *a, **k):
+        calls.append(name)
+        if name == "stanfordnlp/imdb":
+            raise ValueError("Invalid HF URI")                   # what a new client says about a bare id, mirrored for the namespaced one here
+        return [1, 2, 3]
+    monkeypatch.setattr(datasets, "load_dataset", fake_load)
+    assert T._hf(T.IMDB_IDS, "train") == [1, 2, 3] and calls == ["stanfordnlp/imdb", "imdb"]
+    monkeypatch.setattr(datasets, "load_dataset", lambda name, *a, **k: (_ for _ in ()).throw(ValueError("nope " + name)))
+    with pytest.raises(RuntimeError) as ei:
+        T._hf(T.IMDB_IDS, "test")
+    assert "stanfordnlp/imdb" in str(ei.value) and "imdb: ValueError" in str(ei.value)       # both candidates are named in the error
+
+
+def test_preflight_reports_each_failing_check_with_its_exception_and_keeps_going(monkeypatch, tmp_path, capsys):
+    from infinitune.bench import preflight as PF
+    monkeypatch.setattr(PF, "_env", lambda root: "ok")
+    monkeypatch.setattr(PF, "_hub", lambda: (_ for _ in ()).throw(ConnectionError("offline")))
+    monkeypatch.setattr(PF, "_data", lambda pid: "ok")
+    monkeypatch.setattr(PF, "_model_files", lambda pid: "ok")
+    res = PF.run_checks(["imdb-distilgpt2"], tmp_path)
+    bad = [c for c in res["checks"] if not c["ok"]]
+    assert not res["ok"] and [c["check"] for c in bad] == ["huggingface hub"] and "offline" in bad[0]["detail"] and "Traceback" in bad[0]["traceback"]
+    assert any(c["check"] == "imdb-distilgpt2: data" and c["ok"] for c in res["checks"])      # later checks still ran

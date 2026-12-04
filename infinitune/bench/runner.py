@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import sys
 import time
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
@@ -105,7 +106,10 @@ def run_preset(preset_id: str, *, root: Path, quick: bool = False, device: Optio
                               "provenance": Provenance.capture(seed=seed).to_dict(), "steps": {}}
 
     def fail(step: str, exc: BaseException) -> Dict[str, Any]:
+        import traceback
         result["reason"] = f"{step}: {type(exc).__name__}: {exc}"
+        result["traceback"] = "".join(traceback.format_exception(type(exc), exc, exc.__traceback__))[-6000:]      # full trace kept in result.json
+        print(result["traceback"], file=sys.stderr, flush=True)                                                      # and printed, so the Colab cell/log shows the exact line
         result["wall_seconds"] = time.time() - t_all
         res_path.write_text(json.dumps(result, indent=2, default=str), encoding="utf-8")
         _say(f"FAILED at {step}: {exc}")

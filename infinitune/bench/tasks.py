@@ -49,9 +49,24 @@ def slot_value_rate(mr: str, text: str) -> Tuple[int, int]:
 
 # ------------------------------------------------------------------ data loading
 
-def _hf(name: str, split: str, config: Optional[str] = None):
+IMDB_IDS = ("stanfordnlp/imdb", "imdb")            # namespaced id first: current Hub clients reject bare ids
+GSM8K_IDS = ("openai/gsm8k", "gsm8k")
+ALPACA_IDS = ("tatsu-lab/alpaca",)
+
+def _hf(names, split: str, config: Optional[str] = None):
+    """Load a Hub dataset split. ``names`` is one id or several candidates tried in order: newer ``datasets``/``huggingface_hub`` releases (the Colab
+    default) reject the old bare ids such as ``imdb`` ("Repository id must be namespace/name"), while an offline cache may only hold the bare id.
+    Every failed candidate is kept so the final error says what was tried."""
     from datasets import load_dataset
-    return load_dataset(name, config, split=split) if config else load_dataset(name, split=split)
+    tried: List[str] = []
+    for name in ([names] if isinstance(names, str) else list(names)):
+        try:
+            ds = load_dataset(name, config, split=split) if config else load_dataset(name, split=split)
+            print(f"[bench] dataset {name!r} split {split!r}: {len(ds)} rows", flush=True)
+            return ds
+        except Exception as exc:                                    # noqa: BLE001 - try the next id, report all at the end
+            tried.append(f"{name}: {type(exc).__name__}: {str(exc)[:200]}")
+    raise RuntimeError("could not load dataset split %r; tried -> %s" % (split, " | ".join(tried)))
 
 
 def _e2e(split: str) -> List[Dict[str, Any]]:
@@ -74,7 +89,7 @@ def load_task(p: Preset, seed: int = SEED, loaders: Optional[Dict[str, Any]] = N
     if loaders and p.task in loaders:
         return loaders[p.task](p, n_train, n_eval, seed)
     if p.task == "imdb":
-        tr, te = _hf("imdb", "train"), _hf("imdb", "test")
+        tr, te = _hf(IMDB_IDS, "train"), _hf(IMDB_IDS, "test")
         names = {0: "negative", 1: "positive"}
         train = [{"input": r["text"], "label": names[r["label"]]} for r in _take(list(tr), n_train, seed)]
         pos = [r for r in te if r["label"] == 1]
@@ -84,7 +99,7 @@ def load_task(p: Preset, seed: int = SEED, loaders: Optional[Dict[str, Any]] = N
         random.Random(seed).shuffle(ev)
         return train, [{"input": r["text"], "label": names[r["label"]]} for r in ev]
     if p.task == "gsm8k":
-        tr, te = list(_hf("gsm8k", "train", "main")), list(_hf("gsm8k", "test", "main"))
+        tr, te = list(_hf(GSM8K_IDS, "train", "main")), list(_hf(GSM8K_IDS, "test", "main"))
         train = [{"prompt": f"Question: {r['question']}\nAnswer:", "completion": " " + r["answer"]} for r in _take(tr, n_train, seed)]
         ev = [{"prompt": f"Question: {r['question']}\nAnswer:", "gold": gsm8k_gold(r["answer"])} for r in _take(te, n_eval, seed)]
         return train, ev
@@ -97,7 +112,7 @@ def load_task(p: Preset, seed: int = SEED, loaders: Optional[Dict[str, Any]] = N
             ev.append({"prompt": f"Meaning representation: {r['meaning_representation']}\nDescription:", "mr": r["meaning_representation"], "refs": list(refs)})
         return train, ev
     if p.task == "alpaca":
-        rows = list(_hf("tatsu-lab/alpaca", "train"))
+        rows = list(_hf(ALPACA_IDS, "train"))
         idx = list(range(len(rows)))
         random.Random(seed).shuffle(idx)
         held, rest = [rows[i] for i in idx[:n_eval]], [rows[i] for i in idx[n_eval:n_eval + n_train]]

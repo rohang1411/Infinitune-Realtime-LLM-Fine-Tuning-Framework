@@ -610,6 +610,14 @@ def bench_run(preset: str, quick: bool = typer.Option(False, "--quick", help="A 
     raise typer.Exit(0 if res.get("status") == "ok" else 2)
 
 
+@bench_app.command("check")
+def bench_check(presets: Optional[str] = typer.Option(None, help="Comma-separated preset ids (default: all)"), root: Path = typer.Option(DEFAULT_ROOT)):
+    """Preflight in about a minute: environment, GPU mechanics, Hub access, and each preset's data and model files. Run this before a long benchmark."""
+    from infinitune.bench.preflight import run_checks
+    res = run_checks([s.strip() for s in presets.split(",")] if presets else None, Path(root))
+    raise typer.Exit(0 if res["ok"] else 2)
+
+
 @bench_app.command("all")
 def bench_all(presets: Optional[str] = typer.Option(None, help="Comma-separated preset ids (default: every preset in order)"), quick: bool = typer.Option(False, "--quick"),
               root: Path = typer.Option(DEFAULT_ROOT), device: Optional[str] = typer.Option(None), precision: Optional[str] = typer.Option(None),
