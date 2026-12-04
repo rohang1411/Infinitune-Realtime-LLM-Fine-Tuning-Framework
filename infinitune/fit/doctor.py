@@ -198,7 +198,8 @@ def doctor(cache_dir: Optional[str] = None, probe: bool = True, env: Optional[Di
         props = torch.cuda.get_device_properties(0)
         free, total = torch.cuda.mem_get_info(0)
         dev.name, dev.total_bytes, dev.usable_bytes = props.name, float(total), float(free)
-        dev.bf16 = bool(torch.cuda.is_bf16_supported()) if probe is False else _dtype_works(torch, "cuda", torch.bfloat16)
+        works = bool(torch.cuda.is_bf16_supported()) if probe is False else _dtype_works(torch, "cuda", torch.bfloat16)
+        dev.bf16 = bool(works and props.major >= 8)          # a T4 (7.5) can emulate bf16 slowly; treat only Ampere and newer as bf16-capable
         entry = _catalog_gpu(props.name)
         if entry:
             dev.tflops_bf16, dev.tflops_fp16, dev.bw_gbs, dev.source = entry.get("tflops_bf16"), entry.get("tflops_fp16"), entry.get("bw_gbs"), "catalog"

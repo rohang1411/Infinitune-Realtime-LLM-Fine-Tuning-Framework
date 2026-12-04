@@ -47,7 +47,9 @@ def _device(pref: Optional[str]) -> str:
 def _dtype(precision: str, device: str):
     import torch
     if precision == "auto":
-        precision = "bf16" if device == "cuda" and torch.cuda.is_bf16_supported() else ("fp16" if device in ("cuda", "mps") else "fp32")
+        # torch reports bf16 as "supported" on a T4 because it can emulate it (slowly); native bf16 needs compute capability 8.0+ (Ampere and newer)
+        native_bf16 = device == "cuda" and torch.cuda.get_device_capability(0)[0] >= 8
+        precision = "bf16" if native_bf16 else ("fp16" if device in ("cuda", "mps") else "fp32")
     if precision in ("nf4", "int8"):
         raise RunFailed(f"precision {precision!r} is not supported by this executor (QLoRA training is not implemented); use fp32, bf16 or fp16")
     return {"fp32": torch.float32, "bf16": torch.bfloat16, "fp16": torch.float16}[precision], precision
@@ -208,6 +210,10 @@ def _train(store, run_id, cfg, d: Path, tokenizer, model, records, max_dev_gen, 
         obj.prompt_template, obj.response_template = cfg["preprocessing"]["prompt_template"], cfg["preprocessing"]["response_template"]
     base = model or AutoModelForCausalLM.from_pretrained(mdl["name"], revision=mdl.get("revision"), torch_dtype=dtype)
     base = base.to(device)
+    if tr.get("gradient_checkpointing"):
+        base.config.use_cache = False                               # incompatible with checkpointing, and useless in training
+        base.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})
+        base.enable_input_require_grads()                           # the frozen embedding output must carry grad for LoRA layers to train
     net = _peft_model(base, cfg)
     net.train()
     trainable = [p for p in net.parameters() if p.requires_grad]
@@ -259,6 +265,11 @@ def _train(store, run_id, cfg, d: Path, tokenizer, model, records, max_dev_gen, 
                     "cuda_rng": torch.cuda.get_rng_state_all() if device == "cuda" else None}, out / "trainer_state.pt")
         store.emit(run_id, "checkpoint", {"name": name, "step": step})
 
+    # fp16 needs loss scaling or small gradients underflow to zero (bf16 and fp32 do not). Adapter weights are fp32, so unscale_ is legal.
+    scaler = torch.amp.GradScaler("cuda") if (device == "cuda" and precision == "fp16") else None
+    if device == "cuda":
+        torch.cuda.reset_peak_memory_stats()
+
     def micro_step(cur_mb: int, cur_ga: int) -> float:
         nonlocal order, tokens_seen
         batch_enc = []
@@ -272,11 +283,17 @@ def _train(store, run_id, cfg, d: Path, tokenizer, model, records, max_dev_gen, 
             chunk = batch_enc[j:j + cur_mb]
             b = to_dev(collate(chunk))
             loss = obj.loss(net, b) / cur_ga
-            loss.backward()
+            (scaler.scale(loss) if scaler is not None else loss).backward()
             total += float(loss.detach())
             tokens_seen += int(b["attention_mask"].sum())
+        if scaler is not None:
+            scaler.unscale_(opt)
         torch.nn.utils.clip_grad_norm_(trainable, 1.0)
-        opt.step()
+        if scaler is not None:
+            scaler.step(opt)                                        # skips the update when the scaled gradients overflowed
+            scaler.update()
+        else:
+            opt.step()
         return total
 
     if resume:
@@ -357,6 +374,8 @@ def _train(store, run_id, cfg, d: Path, tokenizer, model, records, max_dev_gen, 
         "dev_other_rate": dev_acc["other_rate"] if dev_acc else None,
         "step_seconds_median": order_s[len(order_s) // 2] if order_s else None, "train_seconds": train_seconds,
         "tokens_per_second": tokens_seen / max(train_seconds, 1e-9), "peak_rss_gb": None if math.isnan(peak_rss) else round(peak_rss, 3),
+        "peak_gpu_gb": round(torch.cuda.max_memory_allocated() / 1e9, 3) if device == "cuda" else None,
+        "gradient_checkpointing": bool(tr.get("gradient_checkpointing")),
         "device": device, "precision": precision, "wall_seconds": time.time() - t_start, "template_hash": engine.template_hash,
         "provenance": Provenance.capture(run_id=run_id, config_hash=store.get(run_id)["config_hash"], seed=cfg["splits"]["seed"],
                                         model_revision=mdl.get("revision"), dataset_sha=sp.frozen_sha, n=len(records)).to_dict(),

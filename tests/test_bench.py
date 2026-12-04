@@ -1,0 +1,172 @@
+"""Benchmark presets: parsing helpers, generation batching, and a full tiny run (train -> generate -> score, tuned vs base) on CPU."""
+
+import json
+import random
+
+import pytest
+
+from infinitune.bench import PRESETS, build_config, get_preset, quick_variant
+from infinitune.bench import tasks as T
+from infinitune.bench.generate import generate_texts
+from infinitune.config import resolve
+
+
+def test_every_preset_and_its_quick_variant_resolve_to_a_valid_config():
+    for p in PRESETS.values():
+        for q in (p, quick_variant(p)):
+            cfg = resolve(raw=build_config(q)).data
+            assert cfg["training"]["max_steps"] == q.max_steps and cfg["model"]["name"] == p.model
+        assert quick_variant(p).max_steps <= 30 and quick_variant(p).eval_rows <= 40
+    with pytest.raises(KeyError, match="available"):
+        get_preset("nope")
+
+
+def test_the_quick_variant_reads_only_the_rows_it_will_use():
+    p = quick_variant(get_preset("gsm8k-qwen0.5b"))
+    assert p.rows_needed == p.max_steps * p.batch_size * p.grad_accum <= 120
+
+
+def test_gsm8k_answers_are_parsed_the_same_way_for_gold_and_model():
+    gold = "She sells 16 - 3 - 4 = <<16-3-4=9>>9 eggs.\nShe makes 9 * 2 = $<<9*2=18>>18 a day.\n#### 1,018"
+    assert T.gsm8k_gold(gold) == "1018" and T.gsm8k_gold("no marker") == ""
+    assert T.gsm8k_extract("so 9*2 = 18\n#### 18") == "18"
+    assert T.gsm8k_extract("the answer is 1,018 dollars") == "1018"                 # no marker: last number
+    assert T.gsm8k_extract("first 5 then 7 then 42.5") == "42.5"
+    assert T.gsm8k_extract("no digits here") == ""
+    assert T.gsm8k_extract("#### -7") == "-7"
+
+
+def test_e2e_slots_are_parsed_even_with_commas_inside_values():
+    mr = "name[The Eagle], eatType[coffee shop], priceRange[less than £20, cheap], customer rating[low]"
+    assert T.parse_mr(mr) == [("name", "The Eagle"), ("eatType", "coffee shop"), ("priceRange", "less than £20, cheap"), ("customer rating", "low")]
+    assert T.slot_value_rate(mr, "The Eagle is a coffee shop with a low rating.") == (3, 4)
+    assert T.slot_value_rate("", "anything") == (0, 0)
+
+
+def test_scorers_report_off_format_and_missing_answers_instead_of_hiding_them():
+    rows = [{"input": "x", "label": "positive"}, {"input": "y", "label": "negative"}, {"input": "z", "label": "positive"}]
+    _, per_row, m = T.score_imdb(rows, ["positive", "garbage", "Negative!"])
+    assert per_row == [1.0, 0.0, 0.0] and m["off_format_rate"]["value"] == pytest.approx(1 / 3) and m["accuracy"]["value"] == pytest.approx(1 / 3)
+    _, per_row, m = T.score_gsm8k([{"gold": "18"}, {"gold": "5"}], ["#### 18", "I do not know"])
+    assert per_row == [1.0, 0.0] and m["no_answer_rate"]["value"] == 0.5
+
+
+@pytest.fixture(scope="module")
+def tok():
+    transformers = pytest.importorskip("transformers")
+    try:
+        t = transformers.AutoTokenizer.from_pretrained("distilgpt2")
+    except Exception as exc:                                # noqa: BLE001
+        pytest.skip(f"distilgpt2 unavailable: {exc}")
+    t.pad_token = t.eos_token
+    return t
+
+
+@pytest.fixture(scope="module")
+def lm():
+    transformers = pytest.importorskip("transformers")
+    try:
+        return transformers.AutoModelForCausalLM.from_pretrained("distilgpt2").eval()
+    except Exception as exc:                                # noqa: BLE001
+        pytest.skip(f"distilgpt2 unavailable: {exc}")
+
+
+def test_batched_left_padded_generation_equals_one_at_a_time_and_keeps_input_order(tok, lm):
+    prompts = ["The capital of France is", "Once upon a time there was a very long story about a dragon who", "Hi", "2 + 2 ="]
+    together = generate_texts(lm, tok, prompts, max_prompt_tokens=64, max_new_tokens=6, batch_size=4)
+    alone = [generate_texts(lm, tok, [p], max_prompt_tokens=64, max_new_tokens=6, batch_size=1)[0] for p in prompts]
+    assert together == alone and len(set(together)) > 1
+
+
+def test_a_long_prompt_loses_its_head_not_its_tail(tok, lm):
+    seen = []
+    orig = lm.generate
+
+    def spy(*a, **k):
+        seen.append(k["input_ids"].clone())
+        return orig(*a, **k)
+    lm.generate = spy
+    try:
+        generate_texts(lm, tok, ["word " * 100 + "THE-END-CUE:"], max_prompt_tokens=16, max_new_tokens=2, batch_size=1)
+    finally:
+        del lm.generate
+    ids = seen[0][0].tolist()
+    assert len(ids) == 16 and ids[-3:] == tok.encode("THE-END-CUE:")[-3:]
+
+
+def _imdb_like(p, n_train, n_eval, seed):
+    rng = random.Random(seed)
+    pos, neg = ["great", "superb", "wonderful", "brilliant"], ["awful", "dreadful", "boring", "terrible"]
+
+    def row(i):
+        lab = rng.choice(["positive", "negative"])
+        return {"input": f"This was a {rng.choice(pos if lab == 'positive' else neg)} {rng.choice(['film', 'movie'])} number {i}", "label": lab}
+    return [row(i) for i in range(n_train)], [row(10_000 + i) for i in range(n_eval)]
+
+
+def _gsm_like(p, n_train, n_eval, seed):
+    rng = random.Random(seed)
+
+    def row():
+        a, b = rng.randint(2, 9), rng.randint(2, 9)
+        return a, b
+    train = []
+    for _ in range(n_train):
+        a, b = row()
+        train.append({"prompt": f"Question: What is {a} plus {b}?\nAnswer:", "completion": f" {a} + {b} = {a + b}\n#### {a + b}"})
+    ev = []
+    for _ in range(n_eval):
+        a, b = row()
+        ev.append({"prompt": f"Question: What is {a} plus {b}?\nAnswer:", "gold": str(a + b)})
+    return train, ev
+
+
+def test_a_full_tiny_classification_run_scores_tuned_against_base_and_resumes_from_a_finished_result(tmp_path, tok):
+    from infinitune.bench import runner
+    res = runner.run_preset("imdb-distilgpt2", root=tmp_path, quick=True, loaders={"imdb": _imdb_like}, tokenizer_override=tok, device="cpu", precision="fp32")
+    assert res["status"] == "ok", res.get("reason")
+    ev = res["evaluation"]
+    assert ev["primary_metric"] == "accuracy" and ev["n_eval_rows"] == 40
+    assert ev["base"]["off_format_rate"]["value"] == 1.0                      # the untuned model never answers with a label word
+    assert ev["tuned"]["off_format_rate"]["value"] < 0.2                       # fine-tuning teaches the answer format; 30 quick steps do not guarantee accuracy
+    assert ev["tuned"]["accuracy"]["value"] > ev["base"]["accuracy"]["value"]
+    pc = ev["paired_comparison"]
+    assert pc["delta_tuned_minus_base"] > 0.2 and pc["ci95"][0] > 0 and pc["mcnemar_exact_p_two_sided"] < 0.01
+    assert res["steps"]["train"]["last_loss"] < res["steps"]["train"]["first_loss"] and res["steps"]["fit_check"]["predicted_peak_gb"] > 0
+    out = tmp_path / "bench" / "imdb-distilgpt2_quick"
+    assert (out / "result.json").is_file() and "QUICK smoke run: not a result" in (out / "report.md").read_text(encoding="utf-8")
+    again = runner.run_preset("imdb-distilgpt2", root=tmp_path, quick=True, loaders={"imdb": _imdb_like}, tokenizer_override=tok)
+    assert again["run_id"] == res["run_id"] and again["wall_seconds"] == res["wall_seconds"]      # reused, not retrained
+
+
+def test_a_generation_task_runs_through_the_sft_path_and_a_data_failure_is_a_recorded_error(tmp_path, tok, monkeypatch):
+    import dataclasses
+    from infinitune.bench import runner
+    monkeypatch.setitem(PRESETS, "gsm8k-qwen0.5b", dataclasses.replace(PRESETS["gsm8k-qwen0.5b"], model="distilgpt2"))
+    res = runner.run_preset("gsm8k-qwen0.5b", root=tmp_path, quick=True, loaders={"gsm8k": _gsm_like}, tokenizer_override=tok, device="cpu", precision="fp32")
+    assert res["status"] == "ok", res.get("reason")
+    ev = res["evaluation"]
+    assert ev["primary_metric"] == "numeric_answer_accuracy" and ev["tuned"]["numeric_answer_accuracy"]["status"] == "ok"
+    assert ev["samples"] and any(s["tuned_output"] != s["base_output"] for s in ev["samples"])      # tuning changed what the model writes (30 quick steps do not guarantee the format)
+    assert all("####" not in s["base_output"] for s in ev["samples"])            # the base model did not
+    bad = runner.run_preset("imdb-distilgpt2", root=tmp_path / "x", quick=True, loaders={"imdb": lambda *a: (_ for _ in ()).throw(OSError("no network"))})
+    assert bad["status"] == "error" and "data: OSError: no network" in bad["reason"]
+    assert json.loads((tmp_path / "x" / "bench" / "imdb-distilgpt2_quick" / "result.json").read_text())["status"] == "error"
+
+
+def test_the_bench_notebook_is_valid_runs_only_known_presets_and_holds_no_secrets():
+    import ast
+    import re
+    from pathlib import Path
+    nb = json.loads((Path(__file__).resolve().parents[1] / "notebooks" / "infinitune_bench_colab.ipynb").read_text(encoding="utf-8"))
+    src = []
+    for c in nb["cells"]:
+        text = "".join(c["source"])
+        if c["cell_type"] == "code" and not text.lstrip().startswith("%%"):
+            ast.parse("\n".join(l for l in text.splitlines() if not l.lstrip().startswith(("!", "%"))))       # every python cell is syntactically valid
+        src.append(text)
+    joined = "\n".join(src)
+    listed = re.findall(r'"([a-z0-9.\-]+-[a-z0-9.\-]+)"', re.search(r"PRESETS_TO_RUN = \[(.*?)\]", joined, re.S).group(1))
+    assert listed and all(p in PRESETS for p in listed)
+    assert "imdb-distilgpt2" in joined and "--quick" in joined                                            # smoke test before the long runs
+    assert not re.search(r"(hf_|ghp_|sk-)[A-Za-z0-9]{10,}", joined)

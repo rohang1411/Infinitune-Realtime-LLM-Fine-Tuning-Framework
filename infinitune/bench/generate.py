@@ -1,0 +1,50 @@
+"""Batched greedy generation for decoder-only models (left padding, length-sorted batches, OOM back-off)."""
+
+from __future__ import annotations
+
+from typing import Any, List, Sequence
+
+
+def generate_texts(net, tok, prompts: Sequence[str], *, max_prompt_tokens: int, max_new_tokens: int, batch_size: int = 16, device: str = "cpu",
+                   progress=None) -> List[str]:
+    """Greedy continuation of each prompt. A prompt longer than ``max_prompt_tokens`` loses its HEAD (the task cue at the end survives).
+    Outputs are returned in the input order; generation stops at EOS or after ``max_new_tokens``."""
+    import torch
+    from infinitune.train.runtime import is_oom
+    if tok.pad_token_id is None:
+        tok.pad_token = tok.eos_token
+    pad = tok.pad_token_id
+    enc = [tok.encode(p, add_special_tokens=True)[-max_prompt_tokens:] for p in prompts]
+    order = sorted(range(len(enc)), key=lambda i: len(enc[i]))
+    out: List[str] = [""] * len(enc)
+    was_training = net.training
+    net.eval()
+    bs, i = max(1, batch_size), 0
+    while i < len(order):
+        idx = order[i:i + bs]
+        width = max(len(enc[j]) for j in idx)
+        ids = torch.full((len(idx), width), pad, dtype=torch.long)
+        mask = torch.zeros((len(idx), width), dtype=torch.long)
+        for r, j in enumerate(idx):
+            ids[r, width - len(enc[j]):] = torch.tensor(enc[j])
+            mask[r, width - len(enc[j]):] = 1
+        try:
+            with torch.no_grad():
+                gen = net.generate(input_ids=ids.to(device), attention_mask=mask.to(device), max_new_tokens=max_new_tokens, do_sample=False,
+                                   pad_token_id=pad, eos_token_id=tok.eos_token_id)
+        except BaseException as exc:                                # noqa: BLE001 - shrink the batch once per OOM, else surface the error
+            if is_oom(exc) and bs > 1:
+                bs = max(1, bs // 2)
+                if device == "cuda":
+                    torch.cuda.empty_cache()
+                continue
+            raise
+        texts = tok.batch_decode(gen[:, width:], skip_special_tokens=True)
+        for r, j in enumerate(idx):
+            out[j] = texts[r].strip()
+        i += len(idx)
+        if progress:
+            progress(min(i, len(order)), len(order))
+    if was_training:
+        net.train()
+    return out

@@ -570,9 +570,71 @@ def quickstart(directory: Path = typer.Option(Path("infinitune-quickstart"), hel
     check(cfg, data=str(csv), machine=None, ram_gb=None, offline=False, tokenizer=None, json_out=False)
 
 
+bench_app = typer.Typer(no_args_is_help=True, help="One-command benchmark presets: train, generate on held-out rows, score, compare with the base model.")
+app.add_typer(bench_app, name="bench")
+
+
+@bench_app.command("list")
+def bench_list(json_out: bool = typer.Option(False, "--json")):
+    """The presets, with their model, size and an honest time note."""
+    from infinitune.bench import PRESETS
+    rows = [{"id": p.id, "title": p.title, "model": p.model, "steps": p.max_steps, "eval_rows": p.eval_rows, "t4_minutes": p.est_minutes_t4} for p in PRESETS.values()]
+    if json_out:
+        _emit_json(rows)
+        return
+    for r in rows:
+        _say(f"{r['id']:<18} {r['model']:<22} {r['steps']:>5} steps, {r['eval_rows']:>5} eval rows  | {r['title']}  | T4: {r['t4_minutes']}")
+
+
+@bench_app.command("run")
+def bench_run(preset: str, quick: bool = typer.Option(False, "--quick", help="A few minutes: same code path, far fewer steps and rows. A smoke check, not a result."),
+              root: Path = typer.Option(DEFAULT_ROOT, help="Where runs and results live"), device: Optional[str] = typer.Option(None, help="cuda | cpu | mps (default: best available)"),
+              precision: Optional[str] = typer.Option(None, help="fp32 | fp16 | bf16 (default: auto; a T4 gets fp16)"),
+              seed: int = typer.Option(42), force: bool = typer.Option(False, help="Redo even if a finished result exists"), json_out: bool = typer.Option(False, "--json")):
+    """Train a preset and score tuned vs base on held-out rows. Writes result.json and report.md under ROOT/bench/<preset>/."""
+    from infinitune.bench import get_preset, run_preset
+    try:
+        get_preset(preset.split(":")[0])
+    except KeyError as exc:
+        typer.echo(str(exc.args[0]), err=True)
+        raise typer.Exit(1)
+    res = run_preset(preset, root=Path(root), quick=quick, device=device, precision=precision, seed=seed, force=force)
+    if json_out:
+        _emit_json(res)
+    elif res.get("status") == "ok":
+        pc = res["evaluation"].get("paired_comparison") or {}
+        _say(f"{res['preset']}: {res['evaluation']['primary_metric']} tuned vs base, paired delta {pc.get('delta_tuned_minus_base', float('nan')):+.4f} "
+             f"(95% CI {pc.get('ci95')}); report: {Path(root) / 'bench' / res['preset'].replace(':', '_') / 'report.md'}")
+    else:
+        _say(f"{res['preset']} FAILED: {res.get('reason')}")
+    raise typer.Exit(0 if res.get("status") == "ok" else 2)
+
+
+@bench_app.command("all")
+def bench_all(presets: Optional[str] = typer.Option(None, help="Comma-separated preset ids (default: every preset in order)"), quick: bool = typer.Option(False, "--quick"),
+              root: Path = typer.Option(DEFAULT_ROOT), device: Optional[str] = typer.Option(None), precision: Optional[str] = typer.Option(None),
+              budget_minutes: Optional[float] = typer.Option(None, help="Stop starting new presets after this many minutes (a running one is not interrupted)"),
+              force: bool = typer.Option(False)):
+    """Run several presets one after another; finished ones are skipped, so a disconnected session can simply be started again."""
+    import time as _time
+    from infinitune.bench import PRESETS, run_preset
+    ids = [s.strip() for s in presets.split(",")] if presets else list(PRESETS)
+    t0, results = _time.time(), []
+    for pid in ids:
+        if budget_minutes is not None and (_time.time() - t0) / 60 > budget_minutes:
+            _say(f"budget of {budget_minutes} min used; not starting {pid}")
+            results.append({"preset": pid, "status": "not_run", "reason": "time budget used"})
+            continue
+        results.append(run_preset(pid, root=Path(root), quick=quick, device=device, precision=precision, force=force))
+    for r in results:
+        _say(f"{r['preset']:<24} {r['status']:<8} {r.get('reason') or ''}"[:200])
+    raise typer.Exit(0 if all(r["status"] in ("ok", "not_run") for r in results) else 2)
+
+
 def main(argv: Optional[List[str]] = None) -> None:
     app(args=argv, prog_name="infinitune")
 
 
 if __name__ == "__main__":
     main(sys.argv[1:])
+

@@ -247,7 +247,7 @@ An event schema (`schemas/feedback_event.json`: accept/reject/edit/rating/prefer
 
 ### 4.13 `infinitune/cli.py`
 
-`doctor [--fix]`, `check`, `quickstart`, `ui [--serving-url --serving-key]`, `serve [--feedback-dir --backend --server-url --server-model]`, `probe`, `data inspect`, `config explain|validate|schema`, `eval plan`, `runs list|show`, `train`, `cycle`, `registry show|promote|rollback`, `export adapter|merged|gguf`, `reproduce`. `doctor --fix` only **prints** suggested commands; it never changes the machine. Exit codes: 0 ok, 1 input problem, 2 the answer is "no" (won't run, invalid, unusable) so scripts can branch. TESTED (`tests/test_cli*.py`, `test_cli_lifecycle.py`).
+`doctor [--fix]`, `check`, `quickstart`, `ui [--serving-url --serving-key]`, `serve [--feedback-dir --backend --server-url --server-model]`, `probe`, `data inspect`, `config explain|validate|schema`, `eval plan`, `runs list|show`, `train`, `cycle`, `registry show|promote|rollback`, `export adapter|merged|gguf`, `reproduce`, `bench list|run|all`. `doctor --fix` only **prints** suggested commands; it never changes the machine. Exit codes: 0 ok, 1 input problem, 2 the answer is "no" (won't run, invalid, unusable) so scripts can branch. TESTED (`tests/test_cli*.py`, `test_cli_lifecycle.py`).
 
 ### 4.14 `infinitune/train/cycle.py` — the train → score → gate → promote loop
 
@@ -282,6 +282,16 @@ Reading it: a tie or a regression is promoted in at most about 5% of cases (the 
 `producer.py`, `trainer.py`, `inference.py`, `evaluate.py`, `utils/` (stream protocol v2, checkpoint manager, stream filter, continual engine, serving router), the Colab notebooks, `output/` runs. See the v1 document for their detail. v2's new packages do not yet *replace* these; they are the foundation they should migrate onto.
 
 ---
+
+### 4.16 `infinitune/bench/` — one-command benchmark presets and the Colab notebook
+
+`infinitune bench list`, `bench run PRESET [--quick]`, `bench all [--presets ...] [--budget-minutes N]`. Each preset fixes a model, dataset, objective, step count and eval size, so a run needs no config: `imdb-distilgpt2` (classification), `gsm8k-qwen0.5b` and `gsm8k-qwen1.5b` (sft; numeric-answer accuracy), `e2e-gpt2-medium` (BLEU, ROUGE-L, chrF, slot-value rate; also sacreBLEU multi-reference BLEU when sacrebleu is installed) and `alpaca-qwen0.5b` (held-out loss and perplexity). A run does: load data → static fit check (recorded) → train through the normal executor (resumable) → generate with the tuned model, then with the same model with the adapter disabled (the base) on the identical held-out rows → paired comparison (bootstrap CI of the difference; exact McNemar test for right/wrong metrics) → `result.json` and `report.md` under `<root>/bench/<preset>`. Errors are recorded with the step that failed, never hidden. `--quick` runs ≤30 steps on ≤40 rows; the report is marked "QUICK smoke run: not a result".
+
+`notebooks/infinitune_bench_colab.ipynb` runs this on a Colab T4: GPU check, optional Drive mount (results survive disconnects), install, a quick smoke run, then `bench all` under a time budget (default 150 min), and a results zip. Pins `transformers==5.3.0` and `peft==0.18.1` (the versions tested here).
+
+Changes made for GPUs (code is **written but has never run on a GPU**): fp16 with `GradScaler` on CUDA when bf16 is not native (a T4 reports bf16 as available through emulation; `fit/doctor.py` and `precision: auto` now require compute capability ≥ 8), gradient checkpointing (`use_cache=False`, non-reentrant, `enable_input_require_grads`), peak-GPU-memory recording (`peak_gpu_gb`).
+
+Status: TESTED on CPU with invented or tiny data (`tests/test_bench.py`, 10 tests). MEASURED on CPU with real data and real models, `--quick` only: IMDb (distilgpt2) and E2E (gpt2-medium, 30 steps: tuned vs base BLEU single-reference 23.1 vs 2.7, chrF 52.5 vs 29.5, 40 rows, 8.1 min CPU). Those quick numbers are smoke checks, not results. **No full-size preset has been run.** Time on a T4 is an ESTIMATE (IMDb ~20–35 min, GSM8K-0.5B ~30–50, GSM8K-1.5B ~60–100, E2E ~20–40, Alpaca ~15–25), not measured. The older `notebooks/infinitune_colab_v2.ipynb` is the v1/Kafka-based notebook, was never run, and sets bf16 (it would fail on a T4); use the bench notebook instead.
 
 ## 5. How the pieces connect (a typical session)
 
@@ -356,7 +366,7 @@ Read this narrowly: one run per cell, one small model (distilgpt2, 50k vocabular
 
 | Evidence | Result |
 |---|---|
-| Full test suite (`pytest tests`) | 673 passed, 2 skipped (§8.1) |
+| Full test suite (`pytest tests`) | 683 passed, 2 skipped (§8.1) |
 | Fabrication lint (`tools/lint_fabrication.py`) | Clean after two reviewed allowlist entries (best-effort span locator; best-effort unwrap of a PEFT model) |
 | Golden chat templates on real tokenizers | 5 families pass; 2 real bugs fixed |
 | Catalog vs Hub `config.json` | 9 of 10 verified 2026-12-02; Llama-3.1-8B UNVERIFIED (gated) |
@@ -371,7 +381,7 @@ Read this narrowly: one run per cell, one small model (distilgpt2, 50k vocabular
 
 ### 8.1 Test totals
 
-Final full run on the committed branch (Python 3.13, CPU, 2026-12-03, `pytest tests -q -rs`, after the cycle, CLI lifecycle, UI, feedback, memory-model, remote-backend, BERTScore, gate-simulation and v1 evaluator truncation-fix and sacreBLEU/bert-score cross-check work): **673 passed, 2 skipped, 0 failed** in 799 s (MEASURED); fabrication lint clean. The 2 skips are the gated Llama-3.1-8B catalog check (`GatedRepoError`, so UNVERIFIED) and an optional comparison against the `river` package (not installed). Earlier in the work, failures (an old test pinned `kafka-python==2.0.2`; lint findings; a recursion bug in `make_run_splits`; two UI rendering bugs; wrong BLEU/chrF edge cases) were found and fixed, then re-run. A passing suite shows the code does what the tests check; most model-facing tests use distilgpt2 on CPU and small invented data. **CI (`.github/workflows/ci.yml`) was written but has never run.****
+Final full run on the committed branch (Python 3.13, CPU, 2026-12-03, `pytest tests -q -rs`, after the cycle, CLI lifecycle, UI, feedback, memory-model, remote-backend, BERTScore, gate-simulation and v1 evaluator truncation-fix and sacreBLEU/bert-score cross-check work): **683 passed, 2 skipped, 0 failed** in 799 s (MEASURED); fabrication lint clean. The 2 skips are the gated Llama-3.1-8B catalog check (`GatedRepoError`, so UNVERIFIED) and an optional comparison against the `river` package (not installed). Earlier in the work, failures (an old test pinned `kafka-python==2.0.2`; lint findings; a recursion bug in `make_run_splits`; two UI rendering bugs; wrong BLEU/chrF edge cases) were found and fixed, then re-run. A passing suite shows the code does what the tests check; most model-facing tests use distilgpt2 on CPU and small invented data. **CI (`.github/workflows/ci.yml`) was written but has never run.****
 
 ---
 
@@ -420,7 +430,7 @@ Final full run on the committed branch (Python 3.13, CPU, 2026-12-03, `pytest te
 ## 12. NOT RUN / NOT IMPLEMENTED (complete list)
 
 **Never run on real hardware or services**
-- Any GPU, Apple-silicon/MPS/MLX, or Colab run. No hardware-matrix results; bf16/fp16/nf4 memory and speed are formulas, not measurements.
+- Any GPU, Apple-silicon/MPS/MLX, or Colab run (the fp16/GradScaler, gradient-checkpointing and Colab notebook paths in §4.16 are code only). No hardware-matrix results; bf16/fp16/nf4 memory and speed are formulas, not measurements.
 - The CI workflow (`.github/workflows/ci.yml` was written, never executed).
 - Kafka paths (producer, trainer, inference) with the v2 packages; all SDE-1…6 suites.
 - Any training run beyond the CPU runs on invented data with distilgpt2 (§4.14, §6); response-only lm_head memory/speed on Qwen2.5-0.5B was only probed for memory (3 steps), not run as a full training comparison.
@@ -446,6 +456,7 @@ Final full run on the committed branch (Python 3.13, CPU, 2026-12-03, `pytest te
 
 ## 13. Suggested next steps (in order)
 
+0. **Do the first Colab T4 run of `notebooks/infinitune_bench_colab.ipynb`** (smoke test first); expect to fix a few GPU-only bugs, then run the full presets. Only numbers from those runs belong on a resume, stated as model, dataset, n, metric with CI, base vs tuned, hardware.
 1. Run the suite and CI on a clean Python 3.11/3.12 and on a GPU machine; fix whatever breaks.
 2. **Measure** peak memory and tokens/s on a larger model, one NVIDIA GPU (bf16 and nf4) and one Mac, with a held-out set of configs not used to tune the estimator; update the advisor's claims with those numbers.
 3. Re-run the v1 evaluator end to end on run10 with the truncation fix (`utils/eval_metrics_train.py`, `utils/eval_qualitative.py`) to confirm the fixed online evaluator reproduces the re-score, and re-check any other v1 metric that used right truncation.
