@@ -559,9 +559,13 @@ def configure_bertscore(encoder) -> None:
     _BERT_ENCODER = encoder
 
 
-def hf_token_encoder(model_name: str, *, layer: int = -1, max_length: int = 256, device: str = "cpu"):
+def hf_token_encoder(model_name: str, *, layer: int = -1, max_length: int = 256, device: str = "cpu", match_special: bool = True):
     """A token encoder over a Hugging Face encoder model. Loading it downloads the model if it is not cached, so the
-    caller opts in by calling this. Special tokens are dropped from the returned matrices."""
+    caller opts in by calling this.
+
+    ``match_special=True`` (default) follows the reference ``bert-score`` package: [CLS]/[SEP] stay available as match candidates in
+    the greedy ``max`` but carry no weight in the averages; the encoder then returns ``(embeddings, keep_mask)``. With ``False`` the
+    special tokens are removed entirely and plain arrays are returned. A custom encoder may return either form."""
     import torch
     from transformers import AutoModel, AutoTokenizer
     tok = AutoTokenizer.from_pretrained(model_name)
@@ -573,19 +577,29 @@ def hf_token_encoder(model_name: str, *, layer: int = -1, max_length: int = 256,
             for s in texts:
                 enc = tok(str(s), return_tensors="pt", truncation=True, max_length=max_length, return_special_tokens_mask=True).to(device)
                 mask = enc.pop("special_tokens_mask")[0].bool()
-                h = net(**enc, output_hidden_states=True).hidden_states[layer][0]
-                out.append(h[~mask].float().cpu().numpy())
+                h = net(**enc, output_hidden_states=True).hidden_states[layer][0].float().cpu().numpy()
+                keep = (~mask).cpu().numpy()
+                out.append((h, keep) if match_special else h[keep])
         return out
     return encode
 
 
-def _greedy_prf(ref: np.ndarray, hyp: np.ndarray) -> Tuple[float, float, float]:
-    if len(ref) == 0 or len(hyp) == 0:
+def _split(x):
+    """(embeddings, keep_mask) from an encoder result that is either a plain array or a ``(array, keep)`` pair."""
+    if isinstance(x, tuple):
+        return np.asarray(x[0]), np.asarray(x[1], dtype=bool)
+    arr = np.asarray(x)
+    return arr, np.ones(len(arr), dtype=bool)
+
+
+def _greedy_prf(ref, hyp) -> Tuple[float, float, float]:
+    (ref, rk), (hyp, hk) = _split(ref), _split(hyp)
+    if rk.sum() == 0 or hk.sum() == 0:
         return 0.0, 0.0, 0.0
     a = ref / np.maximum(np.linalg.norm(ref, axis=1, keepdims=True), 1e-12)
     b = hyp / np.maximum(np.linalg.norm(hyp, axis=1, keepdims=True), 1e-12)
-    sim = a @ b.T
-    rec, prec = float(sim.max(axis=1).mean()), float(sim.max(axis=0).mean())
+    sim = a @ b.T                                                   # [ref tokens, hyp tokens]; masked tokens can be matched, not averaged
+    rec, prec = float(sim.max(axis=1)[rk].mean()), float(sim.max(axis=0)[hk].mean())
     f = 0.0 if prec + rec <= 0 else 2 * prec * rec / (prec + rec)
     return prec, rec, f
 
@@ -598,7 +612,7 @@ def _bertscore(rows, classes, prov, draws, seed):
     hyps = _BERT_ENCODER([str(r["prediction"]) for r in rows])
     f1 = [_greedy_prf(a, b)[2] for a, b in zip(refs, hyps)]
     return m._ok(float(np.mean(f1)), prov, variant="BERTScore F1: greedy cosine matching of token embeddings, no idf, no baseline rescaling",
-                 ci_method="normal", ci=_mean_ci_list(f1), note="not comparable with published BERTScore numbers unless the same encoder and layer are used")
+                 ci_method="normal", ci=_mean_ci_list(f1), note="comparable with the bert-score package only for the same encoder and layer (cross-checked, reports/measured/text_metric_crosscheck.json)")
 
 
 EXTRA_DISPATCH = {

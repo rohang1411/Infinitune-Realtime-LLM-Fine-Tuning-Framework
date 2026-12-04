@@ -1,0 +1,61 @@
+{
+ "status": "ok",
+ "suite": "text_metric_crosscheck",
+ "n_per_level": 400,
+ "sacrebleu": "2.6.0",
+ "bertscore_encoder": "distilbert-base-uncased layer 5",
+ "levels": {
+  "0.0": {
+   "bleu_mine": 100.00000000000004,
+   "bleu_sacrebleu": 100.00000000000004,
+   "chrf_mine": 100.0,
+   "chrf_sacrebleu": 100.0,
+   "bleu_max_abs_diff_single_pair": 0.0,
+   "chrf_max_abs_diff_single_pair": 0.0
+  },
+  "0.1": {
+   "bleu_mine": 79.34899245276759,
+   "bleu_sacrebleu": 79.34899245276759,
+   "chrf_mine": 88.06861201658108,
+   "chrf_sacrebleu": 88.06861201658108,
+   "bleu_max_abs_diff_single_pair": 0.0,
+   "chrf_max_abs_diff_single_pair": 2.842170943040401e-14
+  },
+  "0.3": {
+   "bleu_mine": 44.17081038628303,
+   "bleu_sacrebleu": 44.17081038628303,
+   "chrf_mine": 65.87967726829234,
+   "chrf_sacrebleu": 65.87967726829234,
+   "bleu_max_abs_diff_single_pair": 0.0,
+   "chrf_max_abs_diff_single_pair": 2.842170943040401e-14
+  },
+  "0.6": {
+   "bleu_mine": 17.699819393922454,
+   "bleu_sacrebleu": 17.699819393922454,
+   "chrf_mine": 46.35684206754387,
+   "chrf_sacrebleu": 46.356842067543866,
+   "bleu_max_abs_diff_single_pair": 0.0,
+   "chrf_max_abs_diff_single_pair": 1.4210854715202004e-14
+  },
+  "0.9": {
+   "bleu_mine": 6.636849012621201,
+   "bleu_sacrebleu": 6.636849012621201,
+   "chrf_mine": 32.81895380092923,
+   "chrf_sacrebleu": 32.81895380092923,
+   "bleu_max_abs_diff_single_pair": 0.0,
+   "chrf_max_abs_diff_single_pair": 1.4210854715202004e-14
+  }
+ },
+ "bertscore": {
+  "0.1": {
+   "mine": 0.9655327333968542,
+   "bert_score_package": 0.9655327200889587,
+   "abs_diff": 1.3307895452285834e-08
+  },
+  "0.5": {
+   "mine": 0.846137656045492,
+   "bert_score_package": 0.8461377024650574,
+   "abs_diff": 4.64195654137356e-08
+  }
+ }
+}

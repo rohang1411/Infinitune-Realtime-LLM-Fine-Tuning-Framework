@@ -222,3 +222,16 @@ def test_bertscore_with_a_real_small_encoder_prefers_the_closer_paraphrase():
         assert close > far
     finally:
         configure_bertscore(None)
+
+
+def test_bleu_and_chrf_match_sacrebleu_when_it_is_installed():
+    sacrebleu = pytest.importorskip("sacrebleu")
+    from infinitune.eval._metrics_extra import corpus_chrf
+    refs = ["The film was a wonderful, moving experience.", "I hated every minute of this boring movie!", "It's fine, nothing special, 10/10 would not repeat.",
+            "A quiet story about two friends.", "Terrible acting and a plot full of holes."]
+    hyps = ["The movie was a wonderful experience.", "I hated every minute of this movie!", "It is fine, nothing special.",
+            "A story about friends.", "Awful acting; the plot is full of holes."]
+    assert corpus_bleu(hyps, refs)["bleu"] == pytest.approx(sacrebleu.corpus_bleu(hyps, [refs]).score, abs=1e-6)
+    assert corpus_chrf(hyps, refs) == pytest.approx(sacrebleu.corpus_chrf(hyps, [refs]).score, abs=1e-6)
+    for h, r in zip(hyps, refs):
+        assert corpus_bleu([h], [r])["bleu"] == pytest.approx(sacrebleu.corpus_bleu([h], [[r]]).score, abs=1e-6)
