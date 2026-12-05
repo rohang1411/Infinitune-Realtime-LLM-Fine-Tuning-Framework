@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import dataclasses
+import hashlib
 import json
 import shutil
 import sys
@@ -11,10 +13,10 @@ from typing import Any, Callable, Dict, List, Optional
 
 from infinitune.bench import tasks as T
 from infinitune.bench.generate import generate_texts
-from infinitune.bench.presets import Preset, build_config, get_preset, quick_variant
+from infinitune.bench.presets import Preset, apply_overrides, build_config, get_preset, quick_variant
 from infinitune.provenance import Provenance, STATUS_ERROR, STATUS_OK
 
-RESULT_VERSION = 1
+RESULT_VERSION = 2          # 2: adds config, environment, data fingerprints and the few-shot base baseline; a version-1 result is not reused
 
 
 def _say(msg: str) -> None:
@@ -51,60 +53,98 @@ def _row_losses(net, tok, cfg, rows, device) -> List[float]:
     return out
 
 
-def _evaluate(net, tok, p: Preset, cfg, rows, device, label: str, gen_batch: int) -> Dict[str, Any]:
-    """Score ``net`` (adapter on or off, decided by the caller) on the held-out rows."""
+def _context_limit(net) -> Optional[int]:
+    """The model's maximum context length, if it declares one (distilgpt2 and gpt2-medium: 1024)."""
+    base = getattr(net, "base_model", None)
+    for obj in (net, base, getattr(base, "model", None)):
+        c = getattr(obj, "config", None)
+        for k in ("max_position_embeddings", "n_positions"):
+            v = getattr(c, k, None)
+            if isinstance(v, int):
+                return v
+    return None
+
+
+def _evaluate(net, tok, p: Preset, cfg, rows, device, label: str, gen_batch: int, prefix: str = "") -> Dict[str, Any]:
+    """Score ``net`` (adapter on or off, decided by the caller) on the held-out rows. ``prefix`` is the few-shot text put in front of every prompt (base baseline only)."""
     t0 = time.perf_counter()
+    gen_info: Dict[str, Any] = {}
     if p.task == "alpaca":
         losses = _row_losses(net, tok, cfg, rows, device)
         primary, per_row, metrics = T.score_alpaca(losses)
-        outputs = None
+        outputs = raw_outputs = None
     else:
-        prompts = [r["prompt"] if "prompt" in r else (f"Review: {r['input']}\nSentiment:") for r in rows]
+        bodies = [r["prompt"] if "prompt" in r else (f"Review: {r['input']}\nSentiment:") for r in rows]
+        budget = max(16, p.max_seq_length - p.max_new_tokens)
+        if prefix:
+            pre_ids = tok.encode(prefix, add_special_tokens=False)
+            ctx = _context_limit(net)
+            if ctx:
+                budget = min(budget, max(16, ctx - len(pre_ids) - p.max_new_tokens - 8))     # the examples plus the question must fit the model's context
+            prompts = [prefix + tok.decode(tok.encode(b, add_special_tokens=False)[-budget:]) for b in bodies]   # keep the END of the question, as for the other systems
+            max_prompt = len(pre_ids) + budget + 8
+        else:
+            prompts, max_prompt = bodies, budget
+        gen_info = {"max_prompt_tokens": max_prompt, "question_token_budget": budget, "max_new_tokens": p.max_new_tokens, "decoding": "greedy", "batch_size": gen_batch,
+                    "few_shot_prefix_tokens": len(pre_ids) if prefix else 0}
         _say(f"generating {len(prompts)} outputs with the {label} model")
-        outputs = generate_texts(net, tok, prompts, max_prompt_tokens=max(16, p.max_seq_length - p.max_new_tokens), max_new_tokens=p.max_new_tokens,
-                                 batch_size=gen_batch, device=device)
+        raw_outputs = generate_texts(net, tok, prompts, max_prompt_tokens=max_prompt, max_new_tokens=p.max_new_tokens, batch_size=gen_batch, device=device)
+        outputs = [T.clean_output(p.task, o) for o in raw_outputs]
         primary, per_row, metrics = T.SCORERS[p.task](rows, outputs)
-    return {"primary_metric": primary, "metrics": metrics, "per_row": per_row, "outputs": outputs, "seconds": time.perf_counter() - t0}
+    return {"primary_metric": primary, "metrics": metrics, "per_row": per_row, "outputs": outputs, "raw_outputs": raw_outputs, "seconds": time.perf_counter() - t0, "generation": gen_info}
 
 
-def _samples(rows, ev_tuned, ev_base, k: int = 5) -> List[Dict[str, Any]]:
+def _samples(rows, ev_tuned, ev_base, ev_fs=None, k: int = 5) -> List[Dict[str, Any]]:
     out = []
     for i in range(min(k, len(rows))):
         row = {kk: vv for kk, vv in rows[i].items() if kk in ("prompt", "input", "label", "gold", "mr", "refs", "completion")}
         row["prompt"] = str(row.get("prompt") or row.get("input"))[:600]
         row.pop("input", None)
         if ev_tuned["outputs"] is not None:
-            row["tuned_output"], row["base_output"] = ev_tuned["outputs"][i][:600], ev_base["outputs"][i][:600]
+            row["tuned_output"], row["base_output"] = ev_tuned["raw_outputs"][i][:600], ev_base["raw_outputs"][i][:600]      # raw text, before cutting
+            if ev_fs is not None:
+                row["base_fewshot_output"] = ev_fs["raw_outputs"][i][:600]
         out.append(row)
     return out
 
 
 def run_preset(preset_id: str, *, root: Path, quick: bool = False, device: Optional[str] = None, precision: Optional[str] = None, seed: int = T.SEED,
-               force: bool = False, gen_batch: Optional[int] = None, loaders: Optional[Dict[str, Callable]] = None, model_override=None, tokenizer_override=None) -> Dict[str, Any]:
-    """Returns the result dict that was written to ``<root>/bench/<preset>/result.json``. A finished result is reused unless ``force``;
-    an interrupted training run is resumed from its newest checkpoint."""
+               force: bool = False, gen_batch: Optional[int] = None, loaders: Optional[Dict[str, Callable]] = None, model_override=None, tokenizer_override=None,
+               overrides: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """Returns the result dict that was written to ``<root>/bench/<variant>/result.json``. A finished result (of the current result version) is reused unless
+    ``force``; an interrupted training run is resumed from its newest checkpoint. ``seed`` changes the training rows and training randomness only; the
+    evaluation rows are fixed. ``overrides`` (e.g. {"lora_r": 4}) is an ablation: it is recorded in the result and in the directory name."""
     import torch
     from infinitune.config import resolve
     from infinitune.store import RunStore
     from infinitune.train.executor import _device, execute_run
 
     base_p = get_preset(preset_id.split(":")[0])
-    p = quick_variant(base_p) if quick else base_p
-    out_dir = Path(root) / "bench" / p.id.replace(":", "_")
+    overrides = dict(overrides or {})
+    p = quick_variant(apply_overrides(base_p, overrides)) if quick else apply_overrides(base_p, overrides)
+    variant = p.id.replace(":", "_") + ("".join(f"__{k}={v}" for k, v in sorted(overrides.items()))) + (f"__seed{seed}" if seed != T.SEED else "")
+    out_dir = Path(root) / "bench" / variant
     out_dir.mkdir(parents=True, exist_ok=True)
     res_path, state_path = out_dir / "result.json", out_dir / "state.json"
     if res_path.is_file() and not force:
         prev = json.loads(res_path.read_text(encoding="utf-8"))
-        if prev.get("status") == STATUS_OK:
-            _say(f"{p.id}: finished result already at {res_path} (use --force to redo)")
+        if prev.get("status") == STATUS_OK and prev.get("result_version") == RESULT_VERSION:
+            _say(f"{variant}: finished result already at {res_path} (use --force to redo)")
             return prev
+        if prev.get("status") == STATUS_OK:
+            _say(f"{variant}: an older result (version {prev.get('result_version')}) exists; running again with the current protocol")
     t_all = time.time()
     dev = _device(device)
-    raw = build_config(p, device=dev if device else None, precision=precision)
+    raw = build_config(p, device=dev if device else None, precision=precision, seed=seed)
     cfg = resolve(raw=raw).data
+    from infinitune.bench.env import capture_environment
+    environment = capture_environment()
+    config_hash = hashlib.sha256(json.dumps({"preset": dataclasses.asdict(p), "config": cfg, "seed": seed, "scorer": T.SCORER_VERSION}, sort_keys=True, default=str).encode()).hexdigest()
     result: Dict[str, Any] = {"status": STATUS_ERROR, "result_version": RESULT_VERSION, "preset": p.id, "title": p.title, "task": p.task, "quick": quick,
-                              "model": p.model, "seed": seed, "device": dev, "est_minutes_t4": p.est_minutes_t4, "notes": p.notes,
-                              "provenance": Provenance.capture(seed=seed).to_dict(), "steps": {}}
+                              "model": p.model, "seed": seed, "device": dev, "est_minutes_t4": p.est_minutes_t4, "notes": p.notes, "variant": variant, "overrides": overrides,
+                              "provenance": Provenance.capture(seed=seed, config_hash=config_hash).to_dict(), "environment": environment,
+                              "config": {"preset": dataclasses.asdict(p), "resolved": cfg, "seed": seed, "eval_seed": T.SEED, "scorer_version": T.SCORER_VERSION,
+                                         "config_hash": config_hash, "overrides": overrides}, "steps": {}}
 
     def fail(step: str, exc: BaseException) -> Dict[str, Any]:
         import traceback
@@ -119,7 +159,11 @@ def run_preset(preset_id: str, *, root: Path, quick: bool = False, device: Optio
     try:
         _say(f"{p.id}: loading data ({p.rows_needed} train rows, {p.eval_rows} eval rows)")
         train_records, eval_rows = T.load_task(p, seed, loaders)
-        result["steps"]["data"] = {"train_rows": len(train_records), "eval_rows": len(eval_rows)}
+        prefix, fs_meta = T.fewshot_prefix(p, train_records)
+        result["steps"]["data"] = {"train_rows": len(train_records), "eval_rows": len(eval_rows), "train_rows_sha": T.rows_fingerprint(train_records),
+                                   "eval_rows_sha": T.rows_fingerprint(eval_rows)}
+        result["config"]["few_shot"] = fs_meta
+        result["provenance"].update({"dataset_sha": result["steps"]["data"]["train_rows_sha"], "eval_set_sha": result["steps"]["data"]["eval_rows_sha"], "n": len(eval_rows)})
     except Exception as exc:                                        # noqa: BLE001
         return fail("data", exc)
 
@@ -199,15 +243,20 @@ def run_preset(preset_id: str, *, root: Path, quick: bool = False, device: Optio
         net = PeftModel.from_pretrained(base, str(store.path(rid) / "checkpoints" / "final"), is_trainable=False)
         gb = gen_batch or (16 if dev == "cuda" else 8)
         ev_tuned = _evaluate(net, tok, p, cfg, eval_rows, dev, "tuned", gb)
+        ev_fs = None
         with net.disable_adapter():
             ev_base = _evaluate(net, tok, p, cfg, eval_rows, dev, "base", gb)
+            if prefix and p.task != "alpaca":                       # the fair baseline: the same untuned model, shown k worked examples
+                ev_fs = _evaluate(net, tok, p, cfg, eval_rows, dev, f"base with {fs_meta['k']} examples", gb, prefix=prefix)
         higher = ev_tuned["primary_metric"] != "heldout_loss"
+        result["config"]["generation"] = {"tuned": ev_tuned["generation"], "base": ev_base["generation"], "base_fewshot": (ev_fs or {}).get("generation")}
         result["evaluation"] = {
             "n_eval_rows": len(eval_rows), "primary_metric": ev_tuned["primary_metric"],
-            "tuned": ev_tuned["metrics"], "base": ev_base["metrics"],
+            "tuned": ev_tuned["metrics"], "base": ev_base["metrics"], "base_fewshot": (ev_fs or {}).get("metrics"),
             "paired_comparison": _paired(ev_base["per_row"], ev_tuned["per_row"], higher),
-            "eval_seconds": {"tuned": ev_tuned["seconds"], "base": ev_base["seconds"]},
-            "samples": _samples(eval_rows, ev_tuned, ev_base),
+            "paired_comparison_vs_fewshot": _paired(ev_fs["per_row"], ev_tuned["per_row"], higher) if ev_fs else None,
+            "eval_seconds": {"tuned": ev_tuned["seconds"], "base": ev_base["seconds"], "base_fewshot": (ev_fs or {}).get("seconds")},
+            "samples": _samples(eval_rows, ev_tuned, ev_base, ev_fs),
         }
         result["status"] = STATUS_OK
     except Exception as exc:                                        # noqa: BLE001
@@ -215,9 +264,15 @@ def run_preset(preset_id: str, *, root: Path, quick: bool = False, device: Optio
         return fail("evaluation", exc)
     store.close()
     result["wall_seconds"] = time.time() - t_all
+    try:
+        (out_dir / "telemetry").mkdir(exist_ok=True)
+        (out_dir / "telemetry" / "environment.json").write_text(json.dumps(result["environment"], indent=2, default=str), encoding="utf-8")   # full pip freeze lives here
+    except OSError as exc:
+        _say(f"could not write environment.json: {exc}")
+    result["environment"] = {k: v for k, v in result["environment"].items() if k != "pip_freeze"}                                       # result.json keeps its hash
     res_path.write_text(json.dumps(result, indent=2, default=str), encoding="utf-8")
     (out_dir / "report.md").write_text(render_report(result), encoding="utf-8")
-    _say(f"{p.id}: done in {result['wall_seconds'] / 60:.1f} min -> {res_path}")
+    _say(f"{variant}: done in {result['wall_seconds'] / 60:.1f} min -> {res_path}")
     return result
 
 
@@ -231,19 +286,29 @@ def _fmt(m: Dict[str, Any]) -> str:
 
 def render_report(r: Dict[str, Any]) -> str:
     ev, tr = r["evaluation"], r["steps"]["train"]
+    cfgp = (r.get("config") or {}).get("preset") or {}
+    env = r.get("environment") or {}
+    g, pk = env.get("gpu") or {}, env.get("packages") or {}
     hw = (r.get("provenance") or {}).get("hardware", {})
+    fs = ev.get("base_fewshot")
+    k = ((r.get("config") or {}).get("few_shot") or {}).get("k", 0)
+    head = "| metric | tuned | base (no adapter, no examples) |" + (f" base with {k} examples |" if fs else "")
     lines = [f"# {r['title']}", "",
-             f"Preset `{r['preset']}`{' (QUICK smoke run: not a result)' if r.get('quick') else ''} - model `{r['model']}` - {ev['n_eval_rows']} held-out rows - seed {r['seed']}", "",
-             "| metric | tuned | base (no adapter) |", "|---|---|---|"]
-    for k in ev["tuned"]:
-        lines.append(f"| {k} | {_fmt(ev['tuned'][k])} | {_fmt(ev['base'].get(k))} |")
-    pc = ev.get("paired_comparison")
-    if pc:
-        lines += ["", f"Paired difference on `{ev['primary_metric']}` (tuned - base): {pc['delta_tuned_minus_base']:+.4f}, 95% CI [{pc['ci95'][0]:+.4f}, {pc['ci95'][1]:+.4f}], n={pc['n']}"
-                  + (f", exact McNemar p={pc['mcnemar_exact_p_two_sided']:.3g}" if "mcnemar_exact_p_two_sided" in pc else "")]
+             f"Variant `{r.get('variant', r['preset'])}`{' (QUICK smoke run: not a result)' if r.get('quick') else ''} - model `{r['model']}` - {ev['n_eval_rows']} held-out rows - seed {r['seed']}"
+             + (f" - overrides {r['overrides']}" if r.get("overrides") else ""), "", head, "|---|---|---|" + ("---|" if fs else "")]
+    for key in ev["tuned"]:
+        lines.append(f"| {key} | {_fmt(ev['tuned'][key])} | {_fmt(ev['base'].get(key))} |" + (f" {_fmt(fs.get(key))} |" if fs else ""))
+    for label, pc in (("base", ev.get("paired_comparison")), (f"base with {k} examples", ev.get("paired_comparison_vs_fewshot"))):
+        if pc:
+            lines += ["", f"Paired difference on `{ev['primary_metric']}` (tuned - {label}): {pc['delta_tuned_minus_base']:+.4f}, 95% CI [{pc['ci95'][0]:+.4f}, {pc['ci95'][1]:+.4f}], n={pc['n']}"
+                      + (f", exact McNemar p={pc['mcnemar_exact_p_two_sided']:.3g}" if "mcnemar_exact_p_two_sided" in pc else "")]
     lines += ["", f"Training: {tr['steps']} steps, loss {tr['first_loss']:.3f} -> {tr['last_loss']:.3f}, {tr['tokens_per_second']:.0f} tokens/s, {tr['train_seconds'] / 60:.1f} min, "
               f"precision {tr['precision']}, peak GPU {tr.get('peak_gpu_gb')} GB, peak RSS {tr.get('peak_rss_gb')} GB.",
-              f"Hardware: {json.dumps(hw)}. Code {(r.get('provenance') or {}).get('code_sha')}.", "",
-              "Caveats: one seed, one run; confidence intervals cover evaluation-sample noise only, not training variance. "
+              f"Config: LoRA r={cfgp.get('lora_r')} alpha={cfgp.get('lora_alpha')} dropout={cfgp.get('lora_dropout')}, lr {cfgp.get('learning_rate')}, batch {cfgp.get('batch_size')} x accumulation {cfgp.get('grad_accum')}, "
+              f"max length {cfgp.get('max_seq_length')}, loss on response only: {cfgp.get('label_masking')}, config hash `{str((r.get('config') or {}).get('config_hash'))[:12]}`, scorer v{(r.get('config') or {}).get('scorer_version')}.",
+              f"Data: train rows `{(r['steps'].get('data') or {}).get('train_rows_sha')}`, eval rows `{(r['steps'].get('data') or {}).get('eval_rows_sha')}` (hashes of the exact rows).",
+              f"Hardware: {g.get('name') or hw.get('gpu') or 'CPU'} (compute capability {g.get('compute_capability')}, driver {g.get('smi_driver')}, CUDA {g.get('torch_cuda')}), torch {pk.get('torch')}, "
+              f"transformers {pk.get('transformers')}, peft {pk.get('peft')}, datasets {pk.get('datasets')}, Python {env.get('python')}, Colab: {env.get('colab')}. Code {(r.get('provenance') or {}).get('code_sha')}.", "",
+              "Caveats: one seed, one run; confidence intervals cover evaluation-sample noise only, not training variance (see the seed summary in RESULTS.md when several seeds were run). "
               "Interval values are 95%; numbers are produced by this run only."]
     return "\n".join(lines) + "\n"

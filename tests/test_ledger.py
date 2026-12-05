@@ -33,4 +33,4 @@ def test_ingest_is_idempotent_keeps_the_original_file_and_shows_the_change_betwe
     assert [e["label"] for e in entries] == ["baseline", "higher lr", "broken"]
     assert (led / "artifacts" / entries[0]["entry_id"] / "result.json").is_file()
     md = ledger.render_results_md(entries)
-    assert "+0.0300" in md and "higher lr" in md and "broken" in md and "`fff9999`" in md
+    assert "+0.0300" in md and "higher lr" in md and "broken" in md and "`fff9999`" in md and "abc1234 -> fff9999" in md

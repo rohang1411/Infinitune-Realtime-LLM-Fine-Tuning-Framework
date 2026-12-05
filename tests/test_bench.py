@@ -137,6 +137,22 @@ def test_a_full_tiny_classification_run_scores_tuned_against_base_and_resumes_fr
     assert (out / "result.json").is_file() and "QUICK smoke run: not a result" in (out / "report.md").read_text(encoding="utf-8")
     again = runner.run_preset("imdb-distilgpt2", root=tmp_path, quick=True, loaders={"imdb": _imdb_like}, tokenizer_override=tok)
     assert again["run_id"] == res["run_id"] and again["wall_seconds"] == res["wall_seconds"]      # reused, not retrained
+    # everything needed to say "this exact config gave this result" is in the result
+    cfg = res["config"]
+    assert cfg["resolved"]["lora"]["r"] == 16 and cfg["preset"]["learning_rate"] == 3e-4 and cfg["seed"] == 42 and cfg["eval_seed"] == 42 and len(cfg["config_hash"]) == 64
+    assert cfg["few_shot"]["k"] == 2 and cfg["generation"]["base_fewshot"]["few_shot_prefix_tokens"] > 0 and cfg["generation"]["tuned"]["decoding"] == "greedy"
+    assert res["environment"]["packages"]["torch"] and "pip_freeze" not in res["environment"] and res["environment"]["pip_freeze_sha256"]
+    assert (out / "telemetry" / "environment.json").is_file() and (out / "telemetry" / "train_metrics.jsonl").is_file()
+    d = res["steps"]["data"]
+    assert len(d["train_rows_sha"]) == 16 and res["provenance"]["config_hash"] == cfg["config_hash"] and res["provenance"]["eval_set_sha"] == d["eval_rows_sha"]
+    assert res["result_version"] == runner.RESULT_VERSION and res["evaluation"]["base_fewshot"]["accuracy"]["status"] == "ok"
+    assert res["evaluation"]["paired_comparison_vs_fewshot"]["n"] == 40 and "base_fewshot_output" in res["evaluation"]["samples"][0]
+    report = (out / "report.md").read_text(encoding="utf-8")
+    assert "base with 2 examples" in report and "config hash" in report and "LoRA r=16" in report
+    # a different seed trains on different rows but is scored on exactly the same held-out rows, and gets its own folder
+    seeded = runner.run_preset("imdb-distilgpt2", root=tmp_path, quick=True, loaders={"imdb": _imdb_like}, tokenizer_override=tok, seed=7, device="cpu", precision="fp32")
+    assert seeded["status"] == "ok" and seeded["variant"].endswith("__seed7") and (tmp_path / "bench" / seeded["variant"] / "result.json").is_file()
+    assert seeded["config"]["resolved"]["splits"]["seed"] == 7 and seeded["run_id"] != res["run_id"]
 
 
 def test_a_generation_task_runs_through_the_sft_path_and_a_data_failure_is_a_recorded_error(tmp_path, tok, monkeypatch):

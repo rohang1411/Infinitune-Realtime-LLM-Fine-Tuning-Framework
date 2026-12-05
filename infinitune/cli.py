@@ -590,21 +590,25 @@ def bench_list(json_out: bool = typer.Option(False, "--json")):
 def bench_run(preset: str, quick: bool = typer.Option(False, "--quick", help="A few minutes: same code path, far fewer steps and rows. A smoke check, not a result."),
               root: Path = typer.Option(DEFAULT_ROOT, help="Where runs and results live"), device: Optional[str] = typer.Option(None, help="cuda | cpu | mps (default: best available)"),
               precision: Optional[str] = typer.Option(None, help="fp32 | fp16 | bf16 (default: auto; a T4 gets fp16)"),
-              seed: int = typer.Option(42), force: bool = typer.Option(False, help="Redo even if a finished result exists"), json_out: bool = typer.Option(False, "--json")):
-    """Train a preset and score tuned vs base on held-out rows. Writes result.json and report.md under ROOT/bench/<preset>/."""
+              seed: int = typer.Option(42, help="Training seed (training rows and randomness). The evaluation rows never change with it."),
+              set_: Optional[List[str]] = typer.Option(None, "--set", help="Ablation: change one setting, e.g. --set lora_r=4 (repeatable)"),
+              force: bool = typer.Option(False, help="Redo even if a finished result exists"), json_out: bool = typer.Option(False, "--json")):
+    """Train a preset and score tuned vs base (and base with worked examples) on held-out rows. Writes result.json and report.md under ROOT/bench/<variant>/."""
     from infinitune.bench import get_preset, run_preset
+    from infinitune.bench.presets import apply_overrides, parse_overrides
     try:
-        get_preset(preset.split(":")[0])
-    except KeyError as exc:
+        overrides = parse_overrides(set_)
+        apply_overrides(get_preset(preset.split(":")[0]), overrides)       # validate names and values before any download
+    except (KeyError, ValueError) as exc:
         typer.echo(str(exc.args[0]), err=True)
         raise typer.Exit(1)
-    res = run_preset(preset, root=Path(root), quick=quick, device=device, precision=precision, seed=seed, force=force)
+    res = run_preset(preset, root=Path(root), quick=quick, device=device, precision=precision, seed=seed, force=force, overrides=overrides)
     if json_out:
         _emit_json(res)
     elif res.get("status") == "ok":
         pc = res["evaluation"].get("paired_comparison") or {}
         _say(f"{res['preset']}: {res['evaluation']['primary_metric']} tuned vs base, paired delta {pc.get('delta_tuned_minus_base', float('nan')):+.4f} "
-             f"(95% CI {pc.get('ci95')}); report: {Path(root) / 'bench' / res['preset'].replace(':', '_') / 'report.md'}")
+             f"(95% CI {pc.get('ci95')}); report: {Path(root) / 'bench' / res.get('variant', res['preset']) / 'report.md'}")
     else:
         _say(f"{res['preset']} FAILED: {res.get('reason')}")
     raise typer.Exit(0 if res.get("status") == "ok" else 2)
@@ -634,6 +638,38 @@ def bench_ledger(ledger_dir: Path = typer.Option(Path("reports/ledger")), result
     """Regenerate reports/RESULTS.md from the ledger."""
     from infinitune.bench import ledger
     _say(f"{ledger.regenerate(ledger_dir, results_md)} entries -> {results_md}")
+
+
+@bench_app.command("campaign")
+def bench_campaign(names: str = typer.Argument("core", help="Comma-separated campaign names: core, seeds, ablations"), root: Path = typer.Option(DEFAULT_ROOT),
+                   quick: bool = typer.Option(False, "--quick"), device: Optional[str] = typer.Option(None), precision: Optional[str] = typer.Option(None),
+                   budget_minutes: Optional[float] = typer.Option(None, help="Stop starting new runs after this many minutes (a running one is not interrupted)"),
+                   list_only: bool = typer.Option(False, "--list", help="Print the runs and the estimated time, then stop"), force: bool = typer.Option(False)):
+    """Run a named batch of benchmark runs in priority order. Finished runs are skipped, so after a disconnect just start it again."""
+    import time as _time
+    from infinitune.bench import run_preset
+    from infinitune.bench.campaigns import get_campaign, total_minutes
+    try:
+        items = [it for n in names.split(",") for it in get_campaign(n.strip())]
+    except KeyError as exc:
+        typer.echo(str(exc.args[0]), err=True)
+        raise typer.Exit(1)
+    _say(f"{len(items)} runs, about {total_minutes(items)} min on a T4 (planning estimate from the first measured runs)")
+    if list_only:
+        for i, it in enumerate(items, 1):
+            _say(f"{i:>2}. {it.label()}  (~{it.est_minutes} min)")
+        raise typer.Exit(0)
+    t0, results = _time.time(), []
+    for i, it in enumerate(items, 1):
+        if budget_minutes is not None and (_time.time() - t0) / 60 > budget_minutes:
+            _say(f"budget of {budget_minutes} min used; not starting {it.label()}")
+            results.append({"preset": it.label(), "status": "not_run", "reason": "time budget used"})
+            continue
+        _say(f"[{i}/{len(items)}] {it.label()}  (elapsed {(_time.time() - t0) / 60:.0f} min)")
+        results.append(run_preset(it.preset, root=Path(root), quick=quick, device=device, precision=precision, seed=it.seed, force=force, overrides=it.overrides))
+    for r in results:
+        _say(f"{r.get('variant', r['preset']):<48} {r['status']:<8} {r.get('reason') or ''}"[:200])
+    raise typer.Exit(0 if all(r["status"] in ("ok", "not_run") for r in results) else 2)
 
 
 @bench_app.command("all")

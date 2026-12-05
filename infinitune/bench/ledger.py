@@ -29,6 +29,26 @@ def _flat(metrics: Dict[str, Any]) -> Dict[str, Any]:
     return out
 
 
+def _config_summary(res: Dict[str, Any]) -> Dict[str, Any]:
+    c = res.get("config") or {}
+    pr = c.get("preset") or {}
+    return {k: v for k, v in {
+        "lora_r": pr.get("lora_r"), "lora_alpha": pr.get("lora_alpha"), "lora_dropout": pr.get("lora_dropout"), "learning_rate": pr.get("learning_rate"),
+        "batch_size": pr.get("batch_size"), "grad_accum": pr.get("grad_accum"), "max_steps": pr.get("max_steps"), "max_seq_length": pr.get("max_seq_length"),
+        "label_masking": pr.get("label_masking"), "few_shot_k": pr.get("few_shot_k"), "gradient_checkpointing": pr.get("gradient_checkpointing"),
+        "eval_rows": pr.get("eval_rows"), "max_new_tokens": pr.get("max_new_tokens"), "seed": c.get("seed"), "scorer_version": c.get("scorer_version"),
+        "config_hash": (c.get("config_hash") or "")[:16] or None, "train_rows_sha": (res.get("steps", {}).get("data") or {}).get("train_rows_sha"),
+        "eval_rows_sha": (res.get("steps", {}).get("data") or {}).get("eval_rows_sha"), "precision": (res.get("steps", {}).get("train") or {}).get("precision")}.items() if v is not None}
+
+
+def _env_summary(res: Dict[str, Any]) -> Dict[str, Any]:
+    env = res.get("environment") or {}
+    if not env:
+        return {}
+    from infinitune.bench.env import short_environment
+    return short_environment(env)
+
+
 def entry_from_result(res: Dict[str, Any], raw: bytes, source: str, label: str = "", tags: Optional[List[str]] = None) -> Dict[str, Any]:
     st, ev = res.get("steps", {}), res.get("evaluation") or {}
     prov, hw = res.get("provenance") or {}, (res.get("provenance") or {}).get("hardware") or {}
@@ -48,6 +68,10 @@ def entry_from_result(res: Dict[str, Any], raw: bytes, source: str, label: str =
         "n_eval_rows": ev.get("n_eval_rows"), "primary_metric": prim,
         "metrics_tuned": _flat(ev.get("tuned")), "metrics_base": _flat(ev.get("base")),
         "paired_comparison": {k: pc.get(k) for k in ("delta_tuned_minus_base", "ci95", "n", "higher_is_better", "mcnemar_exact_p_two_sided")} if pc else None,
+        "metrics_base_fewshot": _flat(ev.get("base_fewshot")) if ev.get("base_fewshot") else None,
+        "paired_vs_fewshot": ({k: pcf.get(k) for k in ("delta_tuned_minus_base", "ci95", "n", "mcnemar_exact_p_two_sided")} if (pcf := ev.get("paired_comparison_vs_fewshot")) else None),
+        "variant": res.get("variant") or res.get("preset"), "overrides": res.get("overrides") or {},
+        "config": _config_summary(res), "environment": _env_summary(res),
         "eval_seconds": ev.get("eval_seconds"), "artifact": f"reports/ledger/artifacts/{hashlib.sha256(raw).hexdigest()[:16]}/result.json",
     }
 
@@ -131,39 +155,133 @@ def _ci(m: Dict[str, Any], name: Optional[str]) -> str:
     return f" [{ci[0]:.4f}, {ci[1]:.4f}]" if ci else ""
 
 
+_DIFF_KEYS = ("lora_r", "lora_alpha", "lora_dropout", "learning_rate", "batch_size", "grad_accum", "max_steps", "max_seq_length", "label_masking", "few_shot_k",
+              "gradient_checkpointing", "precision", "seed", "scorer_version")
+
+
+def config_diff(prev: Optional[Dict[str, Any]], cur: Dict[str, Any]) -> str:
+    """What differed from the previous run of the same preset: settings, scorer version, code, GPU, library versions."""
+    if prev is None:
+        return "first run"
+    out = []
+    pc, cc = prev.get("config") or {}, cur.get("config") or {}
+    for k in _DIFF_KEYS:
+        if pc.get(k) != cc.get(k) and (k in pc or k in cc):
+            out.append(f"{k}: {pc.get(k)} -> {cc.get(k)}")
+    if pc.get("train_rows_sha") and cc.get("train_rows_sha") and pc["train_rows_sha"] != cc["train_rows_sha"]:
+        out.append("training rows differ")
+    if pc.get("eval_rows_sha") and cc.get("eval_rows_sha") and pc["eval_rows_sha"] != cc["eval_rows_sha"]:
+        out.append("EVALUATION rows differ")
+    if prev.get("code_sha") != cur.get("code_sha"):
+        out.append(f"code {(prev.get('code_sha') or '?')[:7]} -> {(cur.get('code_sha') or '?')[:7]}")
+    pe, ce = prev.get("environment") or {}, cur.get("environment") or {}
+    for k in ("gpu", "torch", "transformers", "peft", "datasets"):
+        if pe.get(k) != ce.get(k) and (k in pe or k in ce):
+            out.append(f"{k}: {pe.get(k)} -> {ce.get(k)}")
+    return "; ".join(out) if out else "identical settings"
+
+
+def _cfg_cell(e: Dict[str, Any]) -> str:
+    c = e.get("config") or {}
+    if not c:
+        return "-"
+    return (f"r={c.get('lora_r')} lr={c.get('learning_rate')} bs={c.get('batch_size')}x{c.get('grad_accum')} steps={c.get('max_steps')} "
+            f"len={c.get('max_seq_length')} {c.get('precision') or ''}{'' if c.get('label_masking', True) else ' loss-on-prompt'}").strip()
+
+
+def _hw(e: Dict[str, Any]) -> str:
+    return (e.get("environment") or {}).get("gpu") or e["hardware"].get("gpu") or e["hardware"].get("device") or "?"
+
+
+def _stats(vals: List[float]) -> Tuple[float, float, float, float]:
+    n = len(vals)
+    m = sum(vals) / n
+    sd = (sum((v - m) ** 2 for v in vals) / (n - 1)) ** 0.5 if n > 1 else float("nan")
+    return m, sd, min(vals), max(vals)
+
+
 def render_results_md(entries: List[Dict[str, Any]]) -> str:
     L = ["# Benchmark results", "",
-         "Generated from `reports/ledger/runs.jsonl` by `infinitune bench ledger`; do not edit by hand. Every row links to the original result file kept in the ledger.",
+         "Generated from `reports/ledger/runs.jsonl` by `infinitune bench ledger`; do not edit by hand. Every history row links to the original result file kept in the ledger.",
          "Numbers come from the result files as recorded. One run per row; intervals are 95% over evaluation-sample noise only (not training variance) unless a row says otherwise.",
          "For loss metrics (Alpaca) the paired difference is on the negated loss, so a positive value means the tuned model is better. QUICK rows are 30-step smoke runs, not results.", ""]
     full = [e for e in entries if not e["quick"]]
     presets = list(dict.fromkeys(e["preset"] for e in entries))
-    L += ["## Latest full-size result per preset", "", "| preset | hardware | n | primary metric | tuned | base | paired diff [95% CI] | wall min | peak GPU GB | code | label |", "|---|---|---|---|---|---|---|---|---|---|---|"]
+    L += ["## Latest full-size result per preset (default settings, seed 42)", "",
+          "| preset | hardware | n | primary metric | tuned | base (zero-shot) | base (k examples) | tuned - base [95% CI] | tuned - base+examples [95% CI] | wall min | peak GPU GB | label |",
+          "|---|---|---|---|---|---|---|---|---|---|---|---|"]
     for pid in presets:
-        ok = [e for e in full if e["preset"] == pid and e["status"] == "ok"]
+        ok = [e for e in full if e["preset"] == pid and e["status"] == "ok" and not e.get("overrides") and (e.get("config") or {}).get("seed", e.get("seed")) in (42, None)]
         if not ok:
             continue
-        e = ok[-1]; pm = primary_name(e); pc = e["paired_comparison"] or {}
-        hw = e["hardware"].get("gpu") or e["hardware"].get("device")
+        e = ok[-1]; pm = primary_name(e); pc = e["paired_comparison"] or {}; pf = e.get("paired_vs_fewshot") or {}
+        fs = e.get("metrics_base_fewshot")
         d = f"{pc['delta_tuned_minus_base']:+.4f} [{pc['ci95'][0]:+.4f}, {pc['ci95'][1]:+.4f}]" if pc.get("ci95") else "-"
-        L.append(f"| {pid} | {hw} | {e['n_eval_rows']} | {pm} | {_fmt(_v(e['metrics_tuned'], pm))}{_ci(e['metrics_tuned'], pm)} | {_fmt(_v(e['metrics_base'], pm))} | {d} | "
-                 f"{(e['wall_seconds'] or 0) / 60:.1f} | {e['train'].get('peak_gpu_gb') if e['train'].get('peak_gpu_gb') is not None else '-'} | `{(e['code_sha'] or '')[:7]}` | {e['label']} |")
-    L += ["", "## History (oldest first; 'change' is the tuned primary metric versus the previous run of the same preset on the same hardware)", ""]
+        df = f"{pf['delta_tuned_minus_base']:+.4f} [{pf['ci95'][0]:+.4f}, {pf['ci95'][1]:+.4f}]" if pf.get("ci95") else "-"
+        L.append(f"| {pid} | {_hw(e)} | {e['n_eval_rows']} | {pm} | {_fmt(_v(e['metrics_tuned'], pm))}{_ci(e['metrics_tuned'], pm)} | {_fmt(_v(e['metrics_base'], pm))} | "
+                 f"{_fmt(_v(fs, pm)) if fs else '-'}{_ci(fs, pm) if fs else ''} | {d} | {df} | {(e['wall_seconds'] or 0) / 60:.1f} | "
+                 f"{e['train'].get('peak_gpu_gb') if e['train'].get('peak_gpu_gb') is not None else '-'} | {e['label']} |")
+
+    # seed summary: several full, ok runs of the same preset, hardware and settings that differ only in the seed
+    groups: Dict[Tuple, List[Dict[str, Any]]] = {}
+    for e in full:
+        if e["status"] == "ok" and not e.get("overrides") and e.get("config"):
+            c = dict(e["config"]); c.pop("seed", None); c.pop("config_hash", None); c.pop("train_rows_sha", None)
+            groups.setdefault((e["preset"], _hw(e), json.dumps(c, sort_keys=True)), []).append(e)
+    seed_rows = []
+    for (pid, hw, _), es in groups.items():
+        by_seed = {(e["config"] or {}).get("seed"): e for e in es}          # the latest run per seed
+        if len(by_seed) < 2:
+            continue
+        pm = primary_name(es[-1])
+        vals = [_v(e["metrics_tuned"], pm) for e in by_seed.values() if _v(e["metrics_tuned"], pm) is not None]
+        if len(vals) >= 2:
+            m, sd, lo, hi = _stats(vals)
+            seed_rows.append(f"| {pid} | {hw} | {pm} | {len(vals)} | {sorted(by_seed)} | {m:.4f} | {sd:.4f} | {lo:.4f} | {hi:.4f} |")
+    L += ["", "## Seed summary (same settings, different training seed; the evaluation rows are identical in every run)", ""]
+    if seed_rows:
+        L += ["| preset | hardware | metric | seeds | which | mean | sd | min | max |", "|---|---|---|---|---|---|---|---|---|"] + seed_rows
+    else:
+        L += ["No preset has two or more full-size runs with different seeds yet."]
+
+    # ablations: runs with overrides, against the default-settings run of the same preset on the same hardware (seed 42)
+    abl = []
+    for pid in presets:
+        base = [e for e in full if e["preset"] == pid and e["status"] == "ok" and not e.get("overrides") and (e.get("config") or {}).get("seed", 42) == 42]
+        for e in [x for x in full if x["preset"] == pid and x["status"] == "ok" and x.get("overrides")]:
+            b = [x for x in base if _hw(x) == _hw(e)]
+            if not b:
+                continue
+            pm = primary_name(e); tv, bv = _v(e["metrics_tuned"], pm), _v(b[-1]["metrics_tuned"], pm)
+            if tv is not None and bv is not None:
+                abl.append(f"| {pid} | {_hw(e)} | {', '.join(f'{k}={v}' for k, v in sorted(e['overrides'].items()))} | seed {(e.get('config') or {}).get('seed')} | {pm} | {tv:.4f} | {bv:.4f} | {tv - bv:+.4f} | {(e['wall_seconds'] or 0) / 60:.1f} | {e['train'].get('tokens_per_second') and round(e['train']['tokens_per_second'])} |")
+    L += ["", "## Ablations (one setting changed from the default; compared with the default run on the same hardware)", ""]
+    if abl:
+        L += ["| preset | hardware | change | seed | metric | this run | default run | difference | wall min | tok/s |", "|---|---|---|---|---|---|---|---|---|---|"] + abl
+    else:
+        L += ["No ablation runs yet."]
+
+    L += ["", "## History (oldest first; 'what differed' compares with the previous run of the same preset and variant on the same hardware)", ""]
     for pid in presets:
         rows = [e for e in entries if e["preset"] == pid]
-        L += [f"### {pid}", "", "| entry | when ingested | kind | status | hardware | seed | tuned | base | change | tok/s | wall min | code | label / tags |", "|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
-        prev: Dict[Tuple[bool, str], float] = {}
+        L += [f"### {pid}", "", "| entry | ingested | kind | status | hardware | variant | settings | tuned | base | base+examples | change in tuned | tok/s | wall min | code | what differed | label |",
+              "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
+        prev: Dict[Tuple[bool, str, str], Dict[str, Any]] = {}
         for e in rows:
-            pm = primary_name(e); t = _v(e["metrics_tuned"], pm); hw = e["hardware"].get("gpu") or e["hardware"].get("device") or "?"
-            key = (e["quick"], hw); ch = "-"
+            pm = primary_name(e); t = _v(e["metrics_tuned"], pm); hw = _hw(e)
+            key = (e["quick"], hw, e.get("variant") or e["preset"]); ch, diff = "-", "first run"
+            if key in prev:
+                diff = config_diff(prev[key], e)
             if e["status"] == "ok" and t is not None:
-                if key in prev:
-                    ch = f"{t - prev[key]:+.4f}"
-                prev[key] = t
+                pt = _v(prev[key]["metrics_tuned"], pm) if key in prev else None
+                if pt is not None:
+                    ch = f"{t - pt:+.4f}"
+                prev[key] = e
             kind = "QUICK (smoke, not a result)" if e["quick"] else "full"
-            tps = e["train"].get("tokens_per_second")
-            L.append(f"| [{e['entry_id']}](ledger/artifacts/{e['entry_id']}/result.json) | {e['ingested_at'][:10]} | {kind} | {e['status']}{'' if e['status'] == 'ok' else ': ' + str(e.get('reason'))[:60]} | {hw} | {e['seed']} | "
-                     f"{_fmt(t)} | {_fmt(_v(e['metrics_base'], pm))} | {ch} | {f'{tps:.0f}' if tps else '-'} | {(e['wall_seconds'] or 0) / 60:.1f} | `{(e['code_sha'] or '')[:7]}` | {e['label']} {' '.join('#' + x for x in e['tags'])} |")
+            tps = e["train"].get("tokens_per_second"); fs = e.get("metrics_base_fewshot")
+            L.append(f"| [{e['entry_id']}](ledger/artifacts/{e['entry_id']}/result.json) | {e['ingested_at'][:10]} | {kind} | {e['status']}{'' if e['status'] == 'ok' else ': ' + str(e.get('reason'))[:60]} | {hw} | "
+                     f"{e.get('variant') or e['preset']} | {_cfg_cell(e)} | {_fmt(t)} | {_fmt(_v(e['metrics_base'], pm))} | {_fmt(_v(fs, pm)) if fs else '-'} | {ch} | {f'{tps:.0f}' if tps else '-'} | "
+                     f"{(e['wall_seconds'] or 0) / 60:.1f} | `{(e['code_sha'] or '')[:7]}` | {diff} | {e['label']} {' '.join('#' + x for x in e['tags'])} |")
         L.append("")
     return "\n".join(L) + "\n"
 

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import random
 import re
 from typing import Any, Dict, List, Optional, Sequence, Tuple
@@ -11,6 +13,7 @@ import numpy as np
 from infinitune.bench.presets import Preset
 from infinitune.eval.metrics import compute_metric
 
+SCORER_VERSION = 2          # 2: outputs are cut at a run-on next-example marker before scoring (see clean_output); 1: no cutting
 SEED = 42
 
 
@@ -85,9 +88,11 @@ def _take(rows: Sequence[Any], n: int, seed: int) -> List[Any]:
     return [rows[i] for i in idx[:n]]
 
 
-def load_task(p: Preset, seed: int = SEED, loaders: Optional[Dict[str, Any]] = None) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+def load_task(p: Preset, seed: int = SEED, loaders: Optional[Dict[str, Any]] = None, eval_seed: int = SEED) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
     """(train records, eval rows). Eval rows never appear in training: imdb/gsm8k/e2e use the upstream test/validation splits, alpaca holds out
-    by index. ``loaders`` lets tests inject small synthetic data instead of downloading."""
+    by index. ``seed`` chooses the training rows (and, with the same value, the training randomness); ``eval_seed`` chooses the evaluation rows and stays at the
+    default so that runs with different seeds are scored on the SAME held-out rows (their spread is then training variance, not a different test set).
+    ``loaders`` lets tests inject small synthetic data instead of downloading."""
     n_train, n_eval = p.rows_needed, p.eval_rows
     if loaders and p.task in loaders:
         return loaders[p.task](p, n_train, n_eval, seed)
@@ -98,27 +103,30 @@ def load_task(p: Preset, seed: int = SEED, loaders: Optional[Dict[str, Any]] = N
         pos = [r for r in te if r["label"] == 1]
         neg = [r for r in te if r["label"] == 0]
         half = n_eval // 2
-        ev = _take(pos, half, seed) + _take(neg, n_eval - half, seed)
-        random.Random(seed).shuffle(ev)
+        ev = _take(pos, half, eval_seed) + _take(neg, n_eval - half, eval_seed)
+        random.Random(eval_seed).shuffle(ev)
         return train, [{"input": r["text"], "label": names[r["label"]]} for r in ev]
     if p.task == "gsm8k":
         tr, te = list(_hf(GSM8K_IDS, "train", "main")), list(_hf(GSM8K_IDS, "test", "main"))
         train = [{"prompt": f"Question: {r['question']}\nAnswer:", "completion": " " + r["answer"]} for r in _take(tr, n_train, seed)]
-        ev = [{"prompt": f"Question: {r['question']}\nAnswer:", "gold": gsm8k_gold(r["answer"])} for r in _take(te, n_eval, seed)]
+        ev = [{"prompt": f"Question: {r['question']}\nAnswer:", "gold": gsm8k_gold(r["answer"])} for r in _take(te, n_eval, eval_seed)]
         return train, ev
     if p.task == "e2e":
         tr, va = _e2e("train"), _e2e("validation")
         train = [{"prompt": f"Meaning representation: {r['meaning_representation']}\nDescription:", "completion": " " + r["target"]} for r in _take(tr, n_train, seed)]
         ev = []
-        for r in _take(va, n_eval, seed):
+        for r in _take(va, n_eval, eval_seed):
             refs = [x for x in (r.get("references") or []) if x] or [r["target"]]
             ev.append({"prompt": f"Meaning representation: {r['meaning_representation']}\nDescription:", "mr": r["meaning_representation"], "refs": list(refs)})
         return train, ev
     if p.task == "alpaca":
         rows = list(_hf(ALPACA_IDS, "train"))
         idx = list(range(len(rows)))
-        random.Random(seed).shuffle(idx)
-        held, rest = [rows[i] for i in idx[:n_eval]], [rows[i] for i in idx[n_eval:n_eval + n_train]]
+        random.Random(eval_seed).shuffle(idx)
+        held_idx = idx[:n_eval]
+        rest_idx = idx[n_eval:]
+        random.Random(seed).shuffle(rest_idx)                        # the training rows depend on the seed; the held-out rows never do
+        held, rest = [rows[i] for i in held_idx], [rows[i] for i in rest_idx[:n_train]]
 
         def prompt(r):
             return f"Instruction: {r['instruction']}\n" + (f"Input: {r['input']}\n" if r["input"] else "") + "Response:"
@@ -194,3 +202,52 @@ def score_alpaca(losses: Sequence[float]):
 
 
 SCORERS = {"imdb": score_imdb, "gsm8k": score_gsm8k, "e2e": score_e2e}
+
+
+# ------------------------------------------------------------------ fair baselines, output cleaning, fingerprints
+
+_STOP_MARKERS = ("\nQuestion:", "\nMeaning representation:", "\nReview:", "\nInstruction:", "\n\n\n")
+
+
+def clean_output(task: str, text: str) -> str:
+    """Cut a model's output where it starts inventing the NEXT example. A tuned model stops at its end-of-sequence token; an untuned base model does not,
+    and without this its run-on text is scored as if it were the answer (this is what made the first GSM8K base figure meaningless). Applied identically
+    to every system that is scored, so it never favours one of them. E2E descriptions are one line, so they are cut at the first newline."""
+    cut = len(text)
+    for m in _STOP_MARKERS:
+        k = text.find(m)
+        if k != -1:
+            cut = min(cut, k)
+    text = text[:cut]
+    if task == "e2e":
+        text = text.split("\n")[0]
+    return text.strip() if task in ("e2e", "imdb") else text
+
+
+def fewshot_prefix(p: Preset, train_records: Sequence[Dict[str, Any]]) -> Tuple[str, Dict[str, Any]]:
+    """The k worked examples shown to the untuned base model: the first training rows (balanced between the two classes for IMDb). Never an evaluation row."""
+    k = p.few_shot_k
+    if k <= 0 or not train_records:
+        return "", {"k": 0}
+    if p.task == "imdb":
+        pos = [r for r in train_records if r["label"] == "positive"]
+        neg = [r for r in train_records if r["label"] == "negative"]
+        chosen = []
+        for i in range(k):
+            pool = pos if i % 2 == 0 else neg
+            if pool:
+                chosen.append(pool[i // 2] if i // 2 < len(pool) else pool[0])
+        parts = [f"Review: {r['input'][: p.few_shot_max_chars].strip()}\nSentiment: {r['label']}\n\n" for r in chosen]
+    else:
+        chosen = list(train_records[:k])
+        parts = [f"{r['prompt'][-p.few_shot_max_chars * 4:]}{r['completion']}\n\n" for r in chosen]
+    text = "".join(parts)
+    return text, {"k": len(chosen), "prefix_sha256": hashlib.sha256(text.encode("utf-8")).hexdigest()[:16], "prefix_chars": len(text)}
+
+
+def rows_fingerprint(rows: Sequence[Dict[str, Any]]) -> str:
+    """Order-sensitive hash of the exact rows used, so two runs can be shown to have used the same data (or not)."""
+    h = hashlib.sha256()
+    for r in rows:
+        h.update(json.dumps(r, sort_keys=True, ensure_ascii=False, default=str).encode("utf-8"))
+    return h.hexdigest()[:16]

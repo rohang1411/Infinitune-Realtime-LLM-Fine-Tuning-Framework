@@ -12,3 +12,4 @@ that could move a result, then ingest the next run with `infinitune bench ingest
 | 2026-12-03 | promotion gate simulated | false promotion at most about 5% on ties and regressions; power low at small n | `reports/measured/gate_operating_characteristics.json` |
 | 2026-12-05 | first full-size runs on a Colab T4 (fp16 + GradScaler), code `0952b5c` | first GPU numbers: see `RESULTS.md`; fit estimator over-predicted peak GPU memory by 1.5-2.9x | `reports/ledger/runs.jsonl`, `reports/measured/colab_t4_2026-12-05/` |
 | 2026-12-05 | GSM8K scorer cut at a run-on "Question:" | effect on the base score NOT yet measured (GSM8K not re-run) | `infinitune/bench/tasks.py` |
+| 2026-12-05 | protocol v2: few-shot base baseline, run-on output cutting, config and environment capture, seed and ablation support | NOT yet measured on a GPU; the first run to use it will show in RESULTS.md with 'what differed' | `infinitune/bench/` |
