@@ -200,3 +200,10 @@ def test_preflight_reports_each_failing_check_with_its_exception_and_keeps_going
     bad = [c for c in res["checks"] if not c["ok"]]
     assert not res["ok"] and [c["check"] for c in bad] == ["huggingface hub"] and "offline" in bad[0]["detail"] and "Traceback" in bad[0]["traceback"]
     assert any(c["check"] == "imdb-distilgpt2: data" and c["ok"] for c in res["checks"])      # later checks still ran
+
+
+def test_gsm8k_extract_ignores_a_made_up_next_question_after_the_answer():
+    from infinitune.bench.tasks import gsm8k_extract
+    run_on = "He pays 3 * 4 = 12 dollars so the answer is 12.\nQuestion: A shop sells 7 apples at 5 each.\nAnswer: 35"
+    assert gsm8k_extract(run_on) == "12"
+    assert gsm8k_extract("so 2 + 2 = 4\n#### 4") == "4" and gsm8k_extract("no digits here") == ""

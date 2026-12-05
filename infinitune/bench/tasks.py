@@ -26,7 +26,10 @@ def gsm8k_gold(answer: str) -> str:
 
 
 def gsm8k_extract(text: str) -> str:
-    """The model's final answer: the number after '####' if present, else the last number in the text; '' when there is none."""
+    """The model's final answer: the number after '####' if present, else the last number in the text; '' when there is none.
+    An untuned base model does not stop after answering: it goes on to invent the next 'Question: ...' and its answer, which would otherwise be
+    scored as this question's answer. So the text is cut at the first sign of a new question (this only ever affects models that run on)."""
+    text = text.split("\nQuestion:")[0].split("\n\n\n")[0]
     seg = text.split("####")[-1] if "####" in text else text
     nums = _NUM.findall(seg if "####" in text else text)
     if not nums:

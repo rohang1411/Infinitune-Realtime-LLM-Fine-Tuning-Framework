@@ -1,0 +1,191 @@
+{
+  "status": "ok",
+  "result_version": 1,
+  "preset": "imdb-distilgpt2:quick",
+  "title": "IMDb sentiment, DistilGPT-2 + LoRA (quick)",
+  "task": "imdb",
+  "quick": true,
+  "model": "distilgpt2",
+  "seed": 42,
+  "device": "cuda",
+  "est_minutes_t4": "1-3 (quick)",
+  "notes": "Binary label generated as a word; metrics: accuracy, macro-F1, MCC with Wilson CI; base vs tuned on the same 1,000 test reviews.",
+  "provenance": {
+    "run_id": null,
+    "code_sha": "0952b5ce8441f046b6e4ff05fae3028d3aca0ede",
+    "config_hash": null,
+    "dataset_sha": null,
+    "eval_set_sha": null,
+    "model_revision": null,
+    "adapter_sha": null,
+    "hardware": {
+      "os": "Linux",
+      "os_release": "6.6.159+",
+      "machine": "x86_64",
+      "python": "3.13.16",
+      "cpu_count": 2,
+      "ram_gb": 12.7,
+      "torch": "2.14.1+cu130",
+      "cuda": true,
+      "gpu": "Tesla T4",
+      "mps": false
+    },
+    "n": null,
+    "seed": 42,
+    "metric_version": null
+  },
+  "steps": {
+    "data": {
+      "train_rows": 120,
+      "eval_rows": 40
+    },
+    "fit_check": {
+      "verdict": "RUNS",
+      "predicted_peak_gb": 3.339,
+      "usable_gb": 15.527,
+      "source": "static_estimate",
+      "headline": "This should run on this machine: it needs about 3.3 GB of the 15.5 GB available.",
+      "machine": "Linux 6.6.159+ \u00b7 x86_64 \u00b7 14 GB RAM (15.5 GB usable for training) \u00b7 Tesla T4 16 GB"
+    },
+    "train": {
+      "steps": 30,
+      "train_rows": 112,
+      "first_loss": 6.666034698486328,
+      "last_loss": 0.393535852432251,
+      "mean_last10_loss": 0.3953190580010414,
+      "dev_loss": 0.27777567505836487,
+      "train_seconds": 3.41849970699991,
+      "tokens_per_second": 9523.476024683145,
+      "peak_rss_gb": 2.099,
+      "peak_gpu_gb": 1.083,
+      "precision": "fp16",
+      "device": "cuda",
+      "gradient_checkpointing": false,
+      "trainable_params": 1179648
+    }
+  },
+  "run_id": "20261205-024047-imdb-distilgpt2-quick-926c",
+  "evaluation": {
+    "n_eval_rows": 40,
+    "primary_metric": "accuracy",
+    "tuned": {
+      "accuracy": {
+        "status": "ok",
+        "value": 0.55,
+        "ci95": [
+          0.39829091798932054,
+          0.6929469218909508
+        ],
+        "reason": null
+      },
+      "macro_f1": {
+        "status": "ok",
+        "value": 0.4357366771159875,
+        "ci95": [
+          0.3162393162393162,
+          0.5769943502824858
+        ],
+        "reason": null
+      },
+      "mcc": {
+        "status": "ok",
+        "value": 0.22941573387056174,
+        "ci95": [
+          0.0,
+          0.39204661070770375
+        ],
+        "reason": null
+      },
+      "off_format_rate": {
+        "status": "ok",
+        "value": 0.0,
+        "ci95": null,
+        "reason": null
+      }
+    },
+    "base": {
+      "accuracy": {
+        "status": "ok",
+        "value": 0.0,
+        "ci95": [
+          0.0,
+          0.08762160119728665
+        ],
+        "reason": null
+      },
+      "macro_f1": {
+        "status": "ok",
+        "value": 0.0,
+        "ci95": [
+          0.0,
+          0.0
+        ],
+        "reason": null
+      },
+      "mcc": {
+        "status": "ok",
+        "value": 0.0,
+        "ci95": [
+          0.0,
+          0.0
+        ],
+        "reason": null
+      },
+      "off_format_rate": {
+        "status": "ok",
+        "value": 1.0,
+        "ci95": null,
+        "reason": null
+      }
+    },
+    "paired_comparison": {
+      "delta_tuned_minus_base": 0.55,
+      "ci95": [
+        0.4,
+        0.7
+      ],
+      "n": 40,
+      "higher_is_better": true,
+      "tuned_only_correct": 22,
+      "base_only_correct": 0,
+      "mcnemar_exact_p_two_sided": 4.76837158203125e-07
+    },
+    "eval_seconds": {
+      "tuned": 0.4591249960001278,
+      "base": 0.380962775999933
+    },
+    "samples": [
+      {
+        "label": "positive",
+        "prompt": "This may not be the most exiting or incredible episode they've made, but in my opinion it remains as one of Star Trek and the Sci-Fi genre's most original episodes. Most ideas from retro Sci-Fi series especially including Star Trek has been reused several times, this one the other hand remains mostly as a one time triumph. This among the episodes that impressed me the most towards the end.<br /><br />Another thing I like with this episode is how it has accomplished to create such and exiting and captivating story with such few special affects. Now without criticizing the episode I must admit t",
+        "tuned_output": "positive",
+        "base_output": "This episode is a great episode"
+      },
+      {
+        "label": "positive",
+        "prompt": "While driving in a dangerous zigzag manner on a lonely road in the night, the teenager Cliff (Jay R. Ferguson) has a car accident with his friends Lauren (Christine Taylor), Alex (Kim Murphy) and Eric (Christopher Masterson). While spending the cold night stranded in the woods around a campfire, they kill time telling ghost stories. In \"The Honeymoon\", the couple Rick (Ron Livingston) and Valerie (Jennifer MacDonald) travels in their RV to Las Vegas in their honeymoon. Rick takes a shortcut to visit the Clayton Caverns in the night, but the stranger Cole (Hawthorne James) advises them to leave",
+        "tuned_output": "positive",
+        "base_output": "\"I'm a little bit"
+      },
+      {
+        "label": "positive",
+        "prompt": "This is one of my favorite horror films of all time and I used to think it never really got its due. That is until I read the glowing reviews here. It seems many feel the same as I did when I first saw it.<br /><br />It's a damn creepy film, and I've spent most of my life watching creepy films. I've always found dolls, mannequins and such damn creepy! Check out the dolls in \"Beyond the Door\" and of course the great \"Trilogy of Terror\". And what about the magnificent Twilight Zone episode \"Living Doll\". Hell, dolls are creepy! And Tourist Trap has some moments that will make your hair stand on ",
+        "tuned_output": "positive",
+        "base_output": "This is one of my favorite"
+      },
+      {
+        "label": "negative",
+        "prompt": "The first time I watched this movie I was ten years old. I thought it was bad then, and at that age I had no cinematic taste whatsoever. I watched this movie on Cinemax about 3 days ago and was reminded why I hated the movie in the first place. Madonna's character, Nikki, is annoying and obnoxious. There's no way that the main character would ever fall in love with her. The jokes were corny and the dialogue was worse than a t.v. soap opera!! I'm glad that I didn't see this movie at the theatre, or rent it. I feel bad for my parents who had to endure watching it with me! Madonna is not necessar",
+        "tuned_output": "positive",
+        "base_output": "I'm glad that I didn"
+      },
+      {
+        "label": "negative",
+        "prompt": "this is the worst movie i have ever seen in my entire life .period.this movie goes beyond ridiculous,it is like the director wants to get his ass sued by the actors for wrongfully misrepresenting their roles as the fantastic four,i believe the movie should have been released in comic book stores in order for the only how u should say it,desperate geeks who cant get enough cheesiness and want to see more and more crap movies.in conclusion to my paradox statements and thesis,i do believe this movie has had great disadvantages to the futures of the cast's contributors,with the exception of jay un",
+        "tuned_output": "positive",
+        "base_output": "I am not sure if"
+      }
+    ]
+  },
+  "wall_seconds": 24.99388813972473
+}
