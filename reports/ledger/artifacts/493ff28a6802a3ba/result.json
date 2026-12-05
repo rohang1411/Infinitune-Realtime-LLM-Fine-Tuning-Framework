@@ -1,0 +1,142 @@
+{
+  "status": "ok",
+  "result_version": 1,
+  "preset": "alpaca-qwen0.5b",
+  "title": "Alpaca instruction following, Qwen2.5-0.5B + LoRA",
+  "task": "alpaca",
+  "quick": false,
+  "model": "Qwen/Qwen2.5-0.5B",
+  "seed": 42,
+  "device": "cuda",
+  "est_minutes_t4": "ESTIMATE 15-25 (not measured)",
+  "notes": "Held-out loss / perplexity on 300 unseen examples, base vs tuned (no generation scoring).",
+  "provenance": {
+    "run_id": null,
+    "code_sha": "0952b5ce8441f046b6e4ff05fae3028d3aca0ede",
+    "config_hash": null,
+    "dataset_sha": null,
+    "eval_set_sha": null,
+    "model_revision": null,
+    "adapter_sha": null,
+    "hardware": {
+      "os": "Linux",
+      "os_release": "6.6.159+",
+      "machine": "x86_64",
+      "python": "3.13.16",
+      "cpu_count": 2,
+      "ram_gb": 12.7,
+      "torch": "2.14.1+cu130",
+      "cuda": true,
+      "gpu": "Tesla T4",
+      "mps": false
+    },
+    "n": null,
+    "seed": 42,
+    "metric_version": null
+  },
+  "steps": {
+    "data": {
+      "train_rows": 4800,
+      "eval_rows": 300
+    },
+    "fit_check": {
+      "verdict": "TIGHT",
+      "predicted_peak_gb": 14.482,
+      "usable_gb": 15.527,
+      "source": "static_estimate",
+      "headline": "This will probably run, but with little room to spare (14.5 GB of 15.5 GB). Close other programs or apply the fixes below.",
+      "machine": "Linux 6.6.159+ \u00b7 x86_64 \u00b7 14 GB RAM (15.5 GB usable for training) \u00b7 Tesla T4 16 GB"
+    },
+    "train": {
+      "steps": 300,
+      "train_rows": 4704,
+      "first_loss": 1.8510640561580658,
+      "last_loss": 1.3108864575624466,
+      "mean_last10_loss": 1.333387377113104,
+      "dev_loss": 1.4439474816123645,
+      "train_seconds": 301.6132942920003,
+      "tokens_per_second": 1272.430649653161,
+      "peak_rss_gb": 2.881,
+      "peak_gpu_gb": 9.662,
+      "precision": "fp16",
+      "device": "cuda",
+      "gradient_checkpointing": false,
+      "trainable_params": 8798208
+    }
+  },
+  "run_id": "20261205-031435-alpaca-qwen0-5b-e163",
+  "evaluation": {
+    "n_eval_rows": 300,
+    "primary_metric": "neg_loss",
+    "tuned": {
+      "heldout_loss": {
+        "status": "ok",
+        "value": 1.3795048182457685,
+        "ci95": [
+          1.3052728097635684,
+          1.4537368267279687
+        ],
+        "reason": null
+      },
+      "perplexity": {
+        "status": "ok",
+        "value": 3.9729338159863348,
+        "ci95": null,
+        "reason": null
+      }
+    },
+    "base": {
+      "heldout_loss": {
+        "status": "ok",
+        "value": 1.5512451179325581,
+        "ci95": [
+          1.4733052127830837,
+          1.6291850230820326
+        ],
+        "reason": null
+      },
+      "perplexity": {
+        "status": "ok",
+        "value": 4.717340172260136,
+        "ci95": null,
+        "reason": null
+      }
+    },
+    "paired_comparison": {
+      "delta_tuned_minus_base": 0.1717402996867895,
+      "ci95": [
+        0.1462177296473334,
+        0.20262643219965196
+      ],
+      "n": 300,
+      "higher_is_better": true
+    },
+    "eval_seconds": {
+      "tuned": 22.447109210000235,
+      "base": 11.148115367999708
+    },
+    "samples": [
+      {
+        "prompt": "Instruction: Describe an example of a time you used influence in a positive way\nResponse:",
+        "completion": " I recently had a team project at work where I had to influence my team members to complete the task in the most efficient way possible. I identified areas where our team could improve, and I constantly communicated and encouraged my teammates to stay focused and on track. I also sought feedback on how we could improve the process. Through my efforts, I managed to motivate my team to complete the project ahead of schedule while also maintaining high quality work. This helped to boost morale and foster collaboration between our team members. Everyone was very satisfied with the resulting outcome."
+      },
+      {
+        "prompt": "Instruction: Classify the following phrase \"I am so cold\":\nInput: I am so cold\nResponse:",
+        "completion": " This phrase is an expression of discomfort."
+      },
+      {
+        "prompt": "Instruction: Examine the differences between an LLC and a C-corporation.\nResponse:",
+        "completion": " An LLC and a C-corporation are two different legal structures used for businesses. \n\nLLCs are a type of pass-through entity, meaning that the owners of the business are taxed on the profits of the business without the business itself being taxed. LLCs also offer pass-through liability protection: the owners of the LLC are not personally liable for the debts and other risks of the business. \n\nC-corporations, on the other hand, are separate legal entities that are taxed on their own profits. Their shareholders are generally taxed separately on any profits they receive from the C-corporation. C-corporations offer greater flexibility when it comes to issuing stock and issuing dividends to shareholders. They also may be eligible for better tax rates. However, they come with double taxation: the corporation and the shareholders are both taxed on their profits."
+      },
+      {
+        "prompt": "Instruction: Make a list of 3 things to do to preserve the environment.\nResponse:",
+        "completion": " - Reduce water and energy usage\n- Recycle waste\n- Plant trees and other plants to build green spaces"
+      },
+      {
+        "prompt": "Instruction: Transform the sentence so that it uses direct quotations.\nInput: The speaker said that education was important.\nResponse:",
+        "completion": " The speaker said, \u201cEducation is important.\u201d"
+      }
+    ]
+  },
+  "wall_seconds": 359.28486156463623
+}

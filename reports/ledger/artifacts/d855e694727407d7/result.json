@@ -1,0 +1,191 @@
+{
+  "status": "ok",
+  "result_version": 1,
+  "preset": "imdb-distilgpt2",
+  "title": "IMDb sentiment, DistilGPT-2 + LoRA",
+  "task": "imdb",
+  "quick": false,
+  "model": "distilgpt2",
+  "seed": 42,
+  "device": "cuda",
+  "est_minutes_t4": "ESTIMATE 20-35 (not measured)",
+  "notes": "Binary label generated as a word; metrics: accuracy, macro-F1, MCC with Wilson CI; base vs tuned on the same 1,000 test reviews.",
+  "provenance": {
+    "run_id": null,
+    "code_sha": "0952b5ce8441f046b6e4ff05fae3028d3aca0ede",
+    "config_hash": null,
+    "dataset_sha": null,
+    "eval_set_sha": null,
+    "model_revision": null,
+    "adapter_sha": null,
+    "hardware": {
+      "os": "Linux",
+      "os_release": "6.6.159+",
+      "machine": "x86_64",
+      "python": "3.13.16",
+      "cpu_count": 2,
+      "ram_gb": 12.7,
+      "torch": "2.14.1+cu130",
+      "cuda": true,
+      "gpu": "Tesla T4",
+      "mps": false
+    },
+    "n": null,
+    "seed": 42,
+    "metric_version": null
+  },
+  "steps": {
+    "data": {
+      "train_rows": 16000,
+      "eval_rows": 1000
+    },
+    "fit_check": {
+      "verdict": "RUNS",
+      "predicted_peak_gb": 5.695,
+      "usable_gb": 15.527,
+      "source": "static_estimate",
+      "headline": "This should run on this machine: it needs about 5.7 GB of the 15.5 GB available.",
+      "machine": "Linux 6.6.159+ \u00b7 x86_64 \u00b7 14 GB RAM (15.5 GB usable for training) \u00b7 Tesla T4 16 GB"
+    },
+    "train": {
+      "steps": 1000,
+      "train_rows": 15679,
+      "first_loss": 6.596015930175781,
+      "last_loss": 0.14983361586928368,
+      "mean_last10_loss": 0.09842727943323552,
+      "dev_loss": 0.12347790740453565,
+      "train_seconds": 335.77380472100003,
+      "tokens_per_second": 12977.551967226082,
+      "peak_rss_gb": 2.356,
+      "peak_gpu_gb": 1.959,
+      "precision": "fp16",
+      "device": "cuda",
+      "gradient_checkpointing": false,
+      "trainable_params": 1179648
+    }
+  },
+  "run_id": "20261205-024116-imdb-distilgpt2-920c",
+  "evaluation": {
+    "n_eval_rows": 1000,
+    "primary_metric": "accuracy",
+    "tuned": {
+      "accuracy": {
+        "status": "ok",
+        "value": 0.919,
+        "ci95": [
+          0.9004427979303052,
+          0.9343503784587998
+        ],
+        "reason": null
+      },
+      "macro_f1": {
+        "status": "ok",
+        "value": 0.918970748440187,
+        "ci95": [
+          0.9015801166382514,
+          0.9349299739243659
+        ],
+        "reason": null
+      },
+      "mcc": {
+        "status": "ok",
+        "value": 0.8386056920434745,
+        "ci95": [
+          0.8037435560807715,
+          0.8703662220294041
+        ],
+        "reason": null
+      },
+      "off_format_rate": {
+        "status": "ok",
+        "value": 0.0,
+        "ci95": null,
+        "reason": null
+      }
+    },
+    "base": {
+      "accuracy": {
+        "status": "ok",
+        "value": 0.0,
+        "ci95": [
+          2.168404344971009e-19,
+          0.0038267584855551234
+        ],
+        "reason": null
+      },
+      "macro_f1": {
+        "status": "ok",
+        "value": 0.0,
+        "ci95": [
+          0.0,
+          0.0
+        ],
+        "reason": null
+      },
+      "mcc": {
+        "status": "ok",
+        "value": 0.0,
+        "ci95": [
+          0.0,
+          0.0
+        ],
+        "reason": null
+      },
+      "off_format_rate": {
+        "status": "ok",
+        "value": 1.0,
+        "ci95": null,
+        "reason": null
+      }
+    },
+    "paired_comparison": {
+      "delta_tuned_minus_base": 0.919,
+      "ci95": [
+        0.902,
+        0.936
+      ],
+      "n": 1000,
+      "higher_is_better": true,
+      "tuned_only_correct": 919,
+      "base_only_correct": 0,
+      "mcnemar_exact_p_two_sided": 4.512985939662074e-277
+    },
+    "eval_seconds": {
+      "tuned": 6.730981479999855,
+      "base": 6.583675086000085
+    },
+    "samples": [
+      {
+        "label": "negative",
+        "prompt": "I really wanted to like this film for all sorts of reasons -- the subject matter is inherently interesting and is probably the major issue facing the world today and has thrown up fascinating works (e.g. Linda Grant's When I lived in modern times)usually from the Israeli side of the fence. Also, a bloke I like told me he thought it was the best film he'd seen all year, so with such a recommendation...<br /><br />HOWEVER I actually found myself nodding off at points! Admittedly i was tired and the cinema seats comfy but I found it too much hard work trying to identify with the characters. Once ",
+        "tuned_output": "negative",
+        "base_output": "I'm not sure if this"
+      },
+      {
+        "label": "negative",
+        "prompt": "Any evening with Jonathan Ross now means to me his wit in first hassling and upsetting with carefully chosen words a 78 year old man by phone and then suggesting he and Russell Brand should house-break and masturbate him while he slept as a way to say sorry for making obscene phone calls to him. Kinky! And illegal. For a really big laugh maybe next time he should try it on someone he knows well, like his Boss? Or a follower of Abu Hamza? Would he be amused if someone did it to one of his daughters?<br /><br />Over all the years I've perhaps seen less than 30 minutes of BBC Star Man Ross's chat",
+        "tuned_output": "negative",
+        "base_output": "I'm sorry for the inconvenience"
+      },
+      {
+        "label": "negative",
+        "prompt": "I understand the purpose of the director to tell stories that aren't stories, but the way he tried to show time passing by (the couple of joggers, who first appear jogging together, than jogging with a stroller (sic!), than the man alone...) and to link the \"adventures\" of the characters (the final scene, with the maid climbing a mountain seeing the big black guy on another cliff, and then seeing the boat with her former employer and saying \"Oh, a boat!\") were awful. At the same time, I liked the way he portrayed the middle-high class, even in an excessive way. I think it is a lousy movie. If ",
+        "tuned_output": "negative",
+        "base_output": "I'm not sure if I"
+      },
+      {
+        "label": "negative",
+        "prompt": "The acting was flat (at least none of the actors sounded like they'd just got the script that morning) and the film and sound quality made me think of the 70s movie of the week bombs. The only thing that told me that it was indeed not a 70s movie of the week was the reference to DNA testing. But for me, being Eastern Orthodox, the most egregious thing about this....film.....was the total Romishness of the religion. Romania is 88% Orthodox but you'd never know that from this movie: Father Soren is Irish. And I'd have known this even if I hadn't seen the actor play the Irish pub keep, Michael Su",
+        "tuned_output": "negative",
+        "base_output": "I'm not sure if the"
+      },
+      {
+        "label": "positive",
+        "prompt": "I used to watch this show when I was growing up. When I think about it, I remember it very well. If you ask me, it was a good show. Two things I remember very well are the opening sequence and theme song. In addition to that, everyone was ideally cast. The writing was also very strong. The performances were top-grade, too. I hope some network brings it back so I can see every episode. Before I wrap this up, I'd like to say that I'll always remember this show in my memory forever, even though I haven't seen every episode. Now, in conclusion, if some network ever brings it back, I hope that you ",
+        "tuned_output": "positive",
+        "base_output": "I'm glad to see you"
+      }
+    ]
+  },
+  "wall_seconds": 403.8263404369354
+}

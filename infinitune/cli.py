@@ -618,6 +618,24 @@ def bench_check(presets: Optional[str] = typer.Option(None, help="Comma-separate
     raise typer.Exit(0 if res["ok"] else 2)
 
 
+@bench_app.command("ingest")
+def bench_ingest(path: Path = typer.Argument(..., help="A results zip from Colab, a folder, or one result.json"), label: str = typer.Option("", help="What changed in this run, in a sentence"),
+                 tags: str = typer.Option("", help="Comma-separated tags, e.g. 'baseline,seed2'"), ledger_dir: Path = typer.Option(Path("reports/ledger")),
+                 results_md: Path = typer.Option(Path("reports/RESULTS.md"))):
+    """Add results to the append-only ledger (reports/ledger/runs.jsonl) and regenerate reports/RESULTS.md. Re-adding the same file does nothing."""
+    from infinitune.bench import ledger
+    res = ledger.ingest(path, ledger_dir, label, [t.strip() for t in tags.split(",") if t.strip()])
+    n = ledger.regenerate(ledger_dir, results_md)
+    _say(f"ledger: added {len(res['added'])}, already present {len(res['skipped_duplicates'])}; {n} entries in total -> {results_md}")
+
+
+@bench_app.command("ledger")
+def bench_ledger(ledger_dir: Path = typer.Option(Path("reports/ledger")), results_md: Path = typer.Option(Path("reports/RESULTS.md"))):
+    """Regenerate reports/RESULTS.md from the ledger."""
+    from infinitune.bench import ledger
+    _say(f"{ledger.regenerate(ledger_dir, results_md)} entries -> {results_md}")
+
+
 @bench_app.command("all")
 def bench_all(presets: Optional[str] = typer.Option(None, help="Comma-separated preset ids (default: every preset in order)"), quick: bool = typer.Option(False, "--quick"),
               root: Path = typer.Option(DEFAULT_ROOT), device: Optional[str] = typer.Option(None), precision: Optional[str] = typer.Option(None),

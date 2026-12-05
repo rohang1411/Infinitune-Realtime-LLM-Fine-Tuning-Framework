@@ -1,0 +1,226 @@
+{
+  "status": "ok",
+  "result_version": 1,
+  "preset": "e2e-gpt2-medium",
+  "title": "E2E NLG restaurant descriptions, GPT-2 medium + LoRA",
+  "task": "e2e",
+  "quick": false,
+  "model": "gpt2-medium",
+  "seed": 42,
+  "device": "cuda",
+  "est_minutes_t4": "ESTIMATE 20-40 (not measured)",
+  "notes": "Meaning representation to text; single-reference BLEU/ROUGE-L/chrF plus a simple slot-value check on 400 validation inputs.",
+  "provenance": {
+    "run_id": null,
+    "code_sha": "0952b5ce8441f046b6e4ff05fae3028d3aca0ede",
+    "config_hash": null,
+    "dataset_sha": null,
+    "eval_set_sha": null,
+    "model_revision": null,
+    "adapter_sha": null,
+    "hardware": {
+      "os": "Linux",
+      "os_release": "6.6.159+",
+      "machine": "x86_64",
+      "python": "3.13.16",
+      "cpu_count": 2,
+      "ram_gb": 12.7,
+      "torch": "2.14.1+cu130",
+      "cuda": true,
+      "gpu": "Tesla T4",
+      "mps": false
+    },
+    "n": null,
+    "seed": 42,
+    "metric_version": null
+  },
+  "steps": {
+    "data": {
+      "train_rows": 9600,
+      "eval_rows": 400
+    },
+    "fit_check": {
+      "verdict": "RUNS",
+      "predicted_peak_gb": 10.629,
+      "usable_gb": 15.527,
+      "source": "static_estimate",
+      "headline": "This should run on this machine: it needs about 10.6 GB of the 15.5 GB available.",
+      "machine": "Linux 6.6.159+ \u00b7 x86_64 \u00b7 14 GB RAM (15.5 GB usable for training) \u00b7 Tesla T4 16 GB"
+    },
+    "train": {
+      "steps": 600,
+      "train_rows": 9408,
+      "first_loss": 3.1476314067840576,
+      "last_loss": 1.086841106414795,
+      "mean_last10_loss": 1.1787610173225402,
+      "dev_loss": 1.2196531494458516,
+      "train_seconds": 227.75243425400004,
+      "tokens_per_second": 2667.1723706914945,
+      "peak_rss_gb": 2.535,
+      "peak_gpu_gb": 5.731,
+      "precision": "fp16",
+      "device": "cuda",
+      "gradient_checkpointing": false,
+      "trainable_params": 6291456
+    }
+  },
+  "run_id": "20261205-024800-e2e-gpt2-medium-f8e3",
+  "evaluation": {
+    "n_eval_rows": 400,
+    "primary_metric": "rouge_l",
+    "tuned": {
+      "bleu_single_ref": {
+        "status": "ok",
+        "value": 32.13889434691615,
+        "ci95": [
+          30.239730214246926,
+          33.94249203698644
+        ],
+        "reason": null
+      },
+      "rouge_l": {
+        "status": "ok",
+        "value": 0.5137893712159209,
+        "ci95": [
+          0.4988879598260889,
+          0.528690782605753
+        ],
+        "reason": null
+      },
+      "chrf": {
+        "status": "ok",
+        "value": 61.02672122787297,
+        "ci95": [
+          59.609425201550664,
+          62.15218626031858
+        ],
+        "reason": null
+      },
+      "slot_value_present_rate": {
+        "status": "ok",
+        "value": 0.9140328697850821,
+        "ci95": null,
+        "reason": null,
+        "note": "simple case-insensitive substring match; misses paraphrases, cannot detect contradictions"
+      },
+      "bleu_multi_ref_sacrebleu": {
+        "status": "ok",
+        "value": 44.17117970334128,
+        "ci95": null,
+        "reason": null
+      }
+    },
+    "base": {
+      "bleu_single_ref": {
+        "status": "ok",
+        "value": 3.4355696898748627,
+        "ci95": [
+          3.0894945399523315,
+          3.810344864297335
+        ],
+        "reason": null
+      },
+      "rouge_l": {
+        "status": "ok",
+        "value": 0.18732168173863767,
+        "ci95": [
+          0.17997928730048673,
+          0.1946640761767886
+        ],
+        "reason": null
+      },
+      "chrf": {
+        "status": "ok",
+        "value": 28.340799160043094,
+        "ci95": [
+          27.581020686695357,
+          29.13693736499465
+        ],
+        "reason": null
+      },
+      "slot_value_present_rate": {
+        "status": "ok",
+        "value": 0.3396544458491361,
+        "ci95": null,
+        "reason": null,
+        "note": "simple case-insensitive substring match; misses paraphrases, cannot detect contradictions"
+      },
+      "bleu_multi_ref_sacrebleu": {
+        "status": "ok",
+        "value": 4.488973261383881,
+        "ci95": null,
+        "reason": null
+      }
+    },
+    "paired_comparison": {
+      "delta_tuned_minus_base": 0.32646768947728333,
+      "ci95": [
+        0.3115655611307504,
+        0.340937985846409
+      ],
+      "n": 400,
+      "higher_is_better": true
+    },
+    "eval_seconds": {
+      "tuned": 89.10605588700014,
+      "base": 123.80855359599991
+    },
+    "samples": [
+      {
+        "prompt": "Meaning representation: name[Fitzbillies], eatType[coffee shop], food[English], priceRange[cheap], customer rating[5 out of 5], area[riverside], familyFriendly[yes]\nDescription:",
+        "mr": "name[Fitzbillies], eatType[coffee shop], food[English], priceRange[cheap], customer rating[5 out of 5], area[riverside], familyFriendly[yes]",
+        "refs": [
+          "Fitzbillies is a five star family friendly coffee shop serving cheap English food in the riverside area.",
+          "A five star coffee shop in the Riverside area, Fitzbillies serves family friendly English food at a cheap price.",
+          "Fitzbillies is a cheap coffee shop with 5 out of 5 ratings,  family friendly, serves English food, and is located in the riverside area.",
+          "A cheap coffee shop with 5 out of 5 ratings is Fitzbillies. Fitzbillies is family friendly, serves English food, and is located in the riverside area.",
+          "A cheap coffee shop in riverside with a 5 out of 5 customer rating is Fitzbillies. Fitzbillies is family friendly and serves English food."
+        ],
+        "tuned_output": "Fitzbillies is a coffee shop that serves English food in the cheap price range. It is located in the riverside area. It is family friendly. Its customer rating is 5 out of 5.",
+        "base_output": "The name of the restaurant is \"Fitzbillies\" and the food is \"coffee\".\nThe food is \"coffee\" and the price range is \"5 out of 5\".\nThe customer rating is 5 out of 5.\nThe area is \"riverside\" and the family friendly is yes.\nThe name of the restaurant is \"Fitzbillies\" and"
+      },
+      {
+        "prompt": "Meaning representation: name[Cotto], eatType[coffee shop], food[English], priceRange[high], customer rating[average], area[city centre], near[The Portland Arms]\nDescription:",
+        "mr": "name[Cotto], eatType[coffee shop], food[English], priceRange[high], customer rating[average], area[city centre], near[The Portland Arms]",
+        "refs": [
+          "The Cotto is near The Portland Arms in the city centre that is a coffee shop serving English food that an average customer rating and is in the high price range.",
+          "Cotto is a high priced coffee shop located near The Portland Arms in city centre. This coffee shop serves English food with an average customer rating.",
+          "In the city centre, by the The Portland Arms, is a coffee shop called Cotto.  It is a high priced location that serves English style food.  Cotto has an average customer review rating.",
+          "The Cotto is a coffee shop serving English food near The Portland Arms in the city centre with an average customer rating and in the high price range."
+        ],
+        "tuned_output": "Cotto is a coffee shop serving English food in the high price range. It is located in the city centre near The Portland Arms. Its customer rating is average.",
+        "base_output": "The name of the restaurant is \"The Portland Arms\" and the food is \"English\". The price range is \"high\" and the area is \"near\".\nThe customer rating is \"average\" and the area is \"near\".\nThe name of the restaurant is \"The Portland Arms\" and the food is \"English\". The price range is \"high\" and the area is \"near"
+      },
+      {
+        "prompt": "Meaning representation: name[The Punter], eatType[coffee shop], priceRange[cheap], familyFriendly[yes], near[Caf\u00e9 Sicilia]\nDescription:",
+        "mr": "name[The Punter], eatType[coffee shop], priceRange[cheap], familyFriendly[yes], near[Caf\u00e9 Sicilia]",
+        "refs": [
+          "The Punter is a coffee shop and is family friendly.  It's cheap and located near Caf\u00e9 Sicilia.",
+          "The Punter is a cheap and family friendly coffee shop located next to Caf\u00e9 Sicilia.",
+          "The Punter is a cheap coffee shop located next to Caf\u00e9 Sicilia. It is family friendly."
+        ],
+        "tuned_output": "The Punter is a cheap coffee shop near Caf\u00e9 Sicilia. It is family friendly and has a rating of 5 out of 5.",
+        "base_output": "The Punter is a character that is a member of the family of the Punters. He is a member of the Punters family, and is a member of the Punters family. He is a member of the Punters family, and is a member of the Punters family. He is a member of the Punters family, and is a member of the Punters family. He"
+      },
+      {
+        "prompt": "Meaning representation: name[The Cambridge Blue], eatType[coffee shop], area[city centre], familyFriendly[yes], near[Burger King]\nDescription:",
+        "mr": "name[The Cambridge Blue], eatType[coffee shop], area[city centre], familyFriendly[yes], near[Burger King]",
+        "refs": [
+          "In city centre is The Cambridge Blue- a coffee shop- with family-friendly services located near Burger King."
+        ],
+        "tuned_output": "The Cambridge Blue is a coffee shop located in the city centre near Burger King. It is family friendly and serves food.",
+        "base_output": "The Cambridge Blue is a blue-collar worker who is a member of the Cambridge Blue Club. He is a member of the Cambridge Blue Club, and is a member of the Cambridge Blue Club. He is a member of the Cambridge Blue Club, and is a member of the Cambridge Blue Club. He is a member of the Cambridge Blue Club, and is a member of the Cambridge Blue Club."
+      },
+      {
+        "prompt": "Meaning representation: name[The Eagle], eatType[coffee shop], food[Chinese], customer rating[1 out of 5], area[city centre], familyFriendly[yes], near[Burger King]\nDescription:",
+        "mr": "name[The Eagle], eatType[coffee shop], food[Chinese], customer rating[1 out of 5], area[city centre], familyFriendly[yes], near[Burger King]",
+        "refs": [
+          "In the city centre near to Burger King is The Eagle Chinese  coffee shop, it has bad customer ratings but it is child friendly."
+        ],
+        "tuned_output": "The Eagle is a coffee shop serving Chinese food in the city centre near Burger King. It is family friendly and has a customer rating of 1 out of 5.",
+        "base_output": "The name of the restaurant is \"The Eagle\" and the food is \"Chinese\". The restaurant is located in the city centre of Beijing.\nThe food is served in a coffee shop.\nThe restaurant is named after the Eagle, the bird that symbolises the Chinese people.\nThe restaurant is named after the Eagle, the bird that symbolises the Chinese people. The restaurant is named after"
+      }
+    ]
+  },
+  "wall_seconds": 469.88696813583374
+}

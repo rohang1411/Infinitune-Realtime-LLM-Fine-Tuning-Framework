@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import shutil
 import sys
 import time
 from pathlib import Path
@@ -166,6 +167,16 @@ def run_preset(preset_id: str, *, root: Path, quick: bool = False, device: Optio
         result["steps"]["train"] = {k: summary.get(k) for k in ("steps", "train_rows", "first_loss", "last_loss", "mean_last10_loss", "dev_loss", "train_seconds", "tokens_per_second",
                                                                   "peak_rss_gb", "peak_gpu_gb", "precision", "device", "gradient_checkpointing", "trainable_params")}
         result["run_id"] = rid
+        try:                                                        # per-step telemetry (loss, lr, step time, memory) travels with the result, so it is in the zip
+            mj = store.path(rid) / "metrics.jsonl"
+            if mj.is_file():
+                (out_dir / "telemetry").mkdir(exist_ok=True)
+                shutil.copy2(mj, out_dir / "telemetry" / "train_metrics.jsonl")
+            sm = store.path(rid) / "summary.json"
+            if sm.is_file():
+                shutil.copy2(sm, out_dir / "telemetry" / "train_summary.json")
+        except OSError as exc:                                      # telemetry is a copy; never fail a finished training run over it
+            _say(f"could not copy telemetry: {exc}")
     except Exception as exc:                                        # noqa: BLE001
         store.close()
         return fail("train", exc)
