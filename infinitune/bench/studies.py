@@ -12,7 +12,7 @@ import zipfile
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
-KINDS = {"gate_cycles": "gate_result.json", "throughput": "throughput_result.json"}
+KINDS = {"gate_cycles": "gate_result.json", "throughput": "throughput_result.json", "serving": "serving_result.json"}
 _NAMES = set(KINDS.values())
 _EXTRAS = ("report.md", "cycles.jsonl")
 
@@ -39,6 +39,10 @@ def _compact(res: Dict[str, Any]) -> Dict[str, Any]:
     """What goes into the index line (the full file is kept beside it)."""
     if res["kind"] == "gate_cycles":
         return {"config": res.get("config"), "summary": res.get("summary"), "v1": {k: (res.get("v1") or {}).get(k) for k in ("promoted", "candidate_score", "incumbent_score")}}
+    if res["kind"] == "serving":
+        return {"config": res.get("config"), "adapters": {"base_model": (res.get("adapters") or {}).get("base_model")},
+                "engines": [{k: e.get(k) for k in ("engine", "status", "reason", "device", "precision", "version", "first_adapter_load_seconds", "swap", "agreement_with_peft", "note")} |
+                            {"throughput": [{k: t.get(k) for k in ("concurrency", "tokens_per_second", "requests_per_second", "errors")} for t in e.get("throughput", [])]} for e in res.get("engines", [])]}
     return {"config": res.get("config"), "cases": [{"preset": c["preset"], "model": c.get("model"), "batch_size": c.get("batch_size"), "grad_accum": c.get("grad_accum"),
                                                     "precision": c.get("precision"), "summary": c.get("summary"), "error": c.get("error")} for c in res.get("cases", [])]}
 
@@ -108,6 +112,21 @@ def _throughput_section(e: Dict[str, Any]) -> List[str]:
     return L
 
 
+def _serving_section(e: Dict[str, Any]) -> List[str]:
+    cs = (e.get("config") or {}).get("concurrency") or []
+    L = [f"{(e.get('adapters') or {}).get('base_model')} with two LoRA adapters, greedy decoding, {(e.get('config') or {}).get('n_requests')} requests per concurrency level. "
+         "llama.cpp is built for CPU, so its numbers are not comparable with the GPU engines.", "",
+         "| engine | status | device | adapter load s | second adapter s | first request after swap s | " + " | ".join(f"tok/s @{c}" for c in cs) + " | greedy equals PEFT |", "|" + "---|" * (7 + len(cs))]
+    for g in e.get("engines") or []:
+        if g.get("status") != "ok":
+            L.append(f"| {g['engine']} | {g['status']}: {str(g.get('reason'))[:80]} | | | | | " + "| " * len(cs) + "| |")
+            continue
+        sw, tp, ag = g.get("swap") or {}, {t["concurrency"]: t for t in g.get("throughput") or []}, g.get("agreement_with_peft")
+        L.append(f"| {g['engine']} | ok | {g.get('device')} | {_f(g.get('first_adapter_load_seconds'))} | {_f(sw.get('second_adapter_load_seconds'))} | {_f(sw.get('first_request_after_swap_seconds'), 3)} | "
+                 + " | ".join(_f(tp.get(c, {}).get("tokens_per_second"), 0) for c in cs) + f" | {_f(ag['exact_match']) if ag else '(reference)' if g['engine'] == 'peft' else '-'} |")
+    return L
+
+
 def render_studies_md(studies_dir: Path) -> str:
     entries = load(studies_dir)
     L = ["# Studies: promotion gate on real fine-tunes, training speed and memory", "",
@@ -115,10 +134,10 @@ def render_studies_md(studies_dir: Path) -> str:
          "(per-cycle decisions, per-round measurements, the full config and environment).", ""]
     if not entries:
         return "\n".join(L + ["No study results yet."])
-    titles = {"gate_cycles": "Promotion-gate cycles", "throughput": "Training speed and memory vs plain HF Trainer"}
+    titles = {"gate_cycles": "Promotion-gate cycles", "throughput": "Training speed and memory vs plain HF Trainer", "serving": "Serving: PEFT, vLLM, llama.cpp"}
     for e in entries:
         L += [f"## {titles[e['kind']]}: {e['ingested_at'][:10]} {'QUICK (smoke, not a result) ' if e.get('quick') else ''}{e.get('label') or ''} [{e['entry_id']}]({e['file']})", "",
               f"Hardware {e.get('hardware')}; code `{e.get('code')}`; status {e.get('status')}; wall {_f(e.get('wall_seconds'), 0)} s.", ""]
-        L += _gate_section(e) if e["kind"] == "gate_cycles" else _throughput_section(e)
+        L += {"gate_cycles": _gate_section, "throughput": _throughput_section, "serving": _serving_section}[e["kind"]](e)
         L.append("")
     return "\n".join(L)

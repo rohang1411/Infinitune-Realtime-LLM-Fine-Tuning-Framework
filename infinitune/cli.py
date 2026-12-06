@@ -711,6 +711,22 @@ def bench_throughput(root: Path = typer.Option(DEFAULT_ROOT), presets: str = typ
     raise typer.Exit(0 if res["status"] == "ok" else 2)
 
 
+@bench_app.command("serving")
+def bench_serving(root: Path = typer.Option(DEFAULT_ROOT), engines: str = typer.Option("peft,vllm,llamacpp", help="Comma-separated: peft, vllm, llamacpp"), steps: int = typer.Option(60, help="Training steps for each of the two adapters"),
+                  vllm_python: Optional[str] = typer.Option(None, help="Python of an environment that has vLLM installed (default: this one)"),
+                  llama_cpp_dir: Optional[str] = typer.Option(None, help="Where to clone and build llama.cpp; without it the llama.cpp engine is recorded as not run"),
+                  quick: bool = typer.Option(False, "--quick", help="A smoke check (few steps and requests). Not a result."), seed: int = typer.Option(42), device: Optional[str] = typer.Option(None),
+                  precision: Optional[str] = typer.Option(None)):
+    """Serve the same two LoRA adapters with the PEFT backend, a real vLLM server and a real llama.cpp server; time adapter loading, swapping and throughput, and compare greedy outputs."""
+    from infinitune.bench.serving_study import run_serving_study
+    res = run_serving_study(Path(root), engines=tuple(x.strip() for x in engines.split(",") if x.strip()), steps=steps, seed=seed, device=device, precision=precision, vllm_python=vllm_python,
+                            llama_cpp_dir=llama_cpp_dir, quick=quick)
+    for e in res["engines"]:
+        _say(f"{e['engine']:<9} {e['status']:<8} {e.get('reason') or ''}"[:200])
+    _say(f"status {res['status']}: {Path(root) / 'bench' / res['name'] / 'report.md'}")
+    raise typer.Exit(0 if res["status"] == "ok" else 2)
+
+
 @bench_app.command("all")
 def bench_all(presets: Optional[str] = typer.Option(None, help="Comma-separated preset ids (default: every preset in order)"), quick: bool = typer.Option(False, "--quick"),
               root: Path = typer.Option(DEFAULT_ROOT), device: Optional[str] = typer.Option(None), precision: Optional[str] = typer.Option(None),
