@@ -625,10 +625,14 @@ def bench_check(presets: Optional[str] = typer.Option(None, help="Comma-separate
 @bench_app.command("ingest")
 def bench_ingest(path: Path = typer.Argument(..., help="A results zip from Colab, a folder, or one result.json"), label: str = typer.Option("", help="What changed in this run, in a sentence"),
                  tags: str = typer.Option("", help="Comma-separated tags, e.g. 'baseline,seed2'"), ledger_dir: Path = typer.Option(Path("reports/ledger")),
-                 results_md: Path = typer.Option(Path("reports/RESULTS.md"))):
+                 results_md: Path = typer.Option(Path("reports/RESULTS.md")), raw_dir: Optional[Path] = typer.Option(Path("reports/raw"), help="Where the untouched original zip is kept")):
     """Add results to the append-only ledger (reports/ledger/runs.jsonl) and regenerate reports/RESULTS.md. Re-adding the same file does nothing."""
     from infinitune.bench import ledger
-    res = ledger.ingest(path, ledger_dir, label, [t.strip() for t in tags.split(",") if t.strip()])
+    tag_list = [t.strip() for t in tags.split(",") if t.strip()]
+    res = ledger.ingest(path, ledger_dir, label, tag_list)
+    kept = ledger.archive_raw(Path(path), raw_dir, label, tag_list, res) if raw_dir else None
+    if kept:
+        _say(f"original zip kept as {kept}")
     n = ledger.regenerate(ledger_dir, results_md)
     _say(f"ledger: added {len(res['added'])}, already present {len(res['skipped_duplicates'])}; {n} entries in total -> {results_md}")
 

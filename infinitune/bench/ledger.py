@@ -290,3 +290,25 @@ def regenerate(ledger_dir: Path, results_md: Path) -> int:
     entries = load(ledger_dir)
     results_md.write_text(render_results_md(entries), encoding="utf-8")
     return len(entries)
+
+
+def archive_raw(source: Path, raw_dir: Path, label: str, tags: List[str], ingest_result: Dict[str, Any]) -> Optional[Path]:
+    """Keep the file exactly as it arrived (a results zip), under a name that says when and what, and list it in raw/MANIFEST.jsonl with its SHA-256.
+    The ledger holds the parsed numbers; this is the untouched original, so nothing derived from it is ever the only copy."""
+    source = Path(source)
+    if not (source.is_file() and source.suffix == ".zip"):
+        return None
+    raw_dir = Path(raw_dir)
+    raw_dir.mkdir(parents=True, exist_ok=True)
+    data = source.read_bytes()
+    sha = hashlib.sha256(data).hexdigest()
+    manifest = raw_dir / "MANIFEST.jsonl"
+    if manifest.is_file() and any(json.loads(l).get("sha256") == sha for l in manifest.read_text(encoding="utf-8").splitlines() if l.strip()):
+        return None                                                 # this exact file is already archived
+    slug = "".join(c if c.isalnum() else "-" for c in (label or "results").lower()).strip("-")[:50] or "results"
+    dest = raw_dir / f"{time.strftime('%Y-%m-%d', time.gmtime())}_{slug}_{sha[:8]}.zip"
+    dest.write_bytes(data)
+    with open(manifest, "a", encoding="utf-8") as fh:
+        fh.write(json.dumps({"file": dest.name, "sha256": sha, "bytes": len(data), "label": label, "tags": tags, "original_name": source.name,
+                             "archived_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "entries_added": ingest_result.get("added", [])}, sort_keys=True) + "\n")
+    return dest

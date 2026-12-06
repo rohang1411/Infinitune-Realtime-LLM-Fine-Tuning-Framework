@@ -34,3 +34,16 @@ def test_ingest_is_idempotent_keeps_the_original_file_and_shows_the_change_betwe
     assert (led / "artifacts" / entries[0]["entry_id"] / "result.json").is_file()
     md = ledger.render_results_md(entries)
     assert "+0.0300" in md and "higher lr" in md and "broken" in md and "`fff9999`" in md and "abc1234 -> fff9999" in md
+
+
+def test_the_original_zip_is_archived_untouched_once_with_a_labelled_manifest(tmp_path):
+    z = tmp_path / "download.zip"
+    with zipfile.ZipFile(z, "w") as zz:
+        zz.writestr("bench/imdb-distilgpt2/result.json", json.dumps(_res()))
+    res = ledger.ingest(z, tmp_path / "led", label="core session")
+    raw = tmp_path / "raw"
+    kept = ledger.archive_raw(z, raw, "Core session", ["colab"], res)
+    assert kept is not None and kept.read_bytes() == z.read_bytes() and "core-session" in kept.name
+    line = json.loads((raw / "MANIFEST.jsonl").read_text(encoding="utf-8").splitlines()[0])
+    assert line["entries_added"] == res["added"] and line["label"] == "Core session" and len(line["sha256"]) == 64
+    assert ledger.archive_raw(z, raw, "again", [], res) is None and len((raw / "MANIFEST.jsonl").read_text(encoding="utf-8").splitlines()) == 1     # same file twice: nothing new

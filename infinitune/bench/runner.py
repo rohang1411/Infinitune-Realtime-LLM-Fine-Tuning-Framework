@@ -258,6 +258,18 @@ def run_preset(preset_id: str, *, root: Path, quick: bool = False, device: Optio
             "eval_seconds": {"tuned": ev_tuned["seconds"], "base": ev_base["seconds"], "base_fewshot": (ev_fs or {}).get("seconds")},
             "samples": _samples(eval_rows, ev_tuned, ev_base, ev_fs),
         }
+        try:                                                        # every row, every system: raw and cut outputs and the per-row score, so any metric can be recomputed later
+            (out_dir / "telemetry").mkdir(exist_ok=True)
+            with open(out_dir / "telemetry" / "predictions.jsonl", "w", encoding="utf-8", newline="\n") as fh:
+                for i, row in enumerate(eval_rows):
+                    rec: Dict[str, Any] = {"row": i, "reference": {k: v for k, v in row.items()}}
+                    for name, ev_x in (("tuned", ev_tuned), ("base", ev_base), ("base_fewshot", ev_fs)):
+                        if ev_x is None:
+                            continue
+                        rec[name] = {"score": ev_x["per_row"][i], **({"output_raw": ev_x["raw_outputs"][i], "output_cut": ev_x["outputs"][i]} if ev_x["outputs"] is not None else {})}
+                    fh.write(json.dumps(rec, ensure_ascii=False, default=str) + "\n")
+        except OSError as exc:                                      # a copy for later analysis; never fail a finished evaluation over it
+            _say(f"could not write predictions.jsonl: {exc}")
         result["status"] = STATUS_OK
     except Exception as exc:                                        # noqa: BLE001
         store.close()

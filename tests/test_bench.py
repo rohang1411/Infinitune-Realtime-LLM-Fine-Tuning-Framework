@@ -142,6 +142,8 @@ def test_a_full_tiny_classification_run_scores_tuned_against_base_and_resumes_fr
     assert cfg["resolved"]["lora"]["r"] == 16 and cfg["preset"]["learning_rate"] == 3e-4 and cfg["seed"] == 42 and cfg["eval_seed"] == 42 and len(cfg["config_hash"]) == 64
     assert cfg["few_shot"]["k"] == 2 and cfg["generation"]["base_fewshot"]["few_shot_prefix_tokens"] > 0 and cfg["generation"]["tuned"]["decoding"] == "greedy"
     assert res["environment"]["packages"]["torch"] and "pip_freeze" not in res["environment"] and res["environment"]["pip_freeze_sha256"]
+    pred = [json.loads(l) for l in (out / "telemetry" / "predictions.jsonl").read_text(encoding="utf-8").splitlines()]
+    assert len(pred) == 40 and {"tuned", "base", "base_fewshot"} <= set(pred[0]) and "output_raw" in pred[0]["tuned"] and "label" in pred[0]["reference"]   # every row, every system
     assert (out / "telemetry" / "environment.json").is_file() and (out / "telemetry" / "train_metrics.jsonl").is_file()
     d = res["steps"]["data"]
     assert len(d["train_rows_sha"]) == 16 and res["provenance"]["config_hash"] == cfg["config_hash"] and res["provenance"]["eval_set_sha"] == d["eval_rows_sha"]
