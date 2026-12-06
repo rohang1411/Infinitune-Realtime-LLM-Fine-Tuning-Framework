@@ -630,6 +630,13 @@ def bench_ingest(path: Path = typer.Argument(..., help="A results zip from Colab
     from infinitune.bench import ledger
     tag_list = [t.strip() for t in tags.split(",") if t.strip()]
     res = ledger.ingest(path, ledger_dir, label, tag_list)
+    from infinitune.bench import gate_cycles
+    gates_dir = Path(ledger_dir).parent / "gates"
+    gres = gate_cycles.ingest_gates(path, gates_dir, label, tag_list)
+    if gres["added"] or gres["skipped_duplicates"] or (gates_dir / "index.jsonl").is_file():
+        (Path(ledger_dir).parent / "GATES.md").write_text(gate_cycles.render_gates_md(gates_dir), encoding="utf-8")
+        _say(f"gate results: added {len(gres['added'])}, already present {len(gres['skipped_duplicates'])} -> {Path(ledger_dir).parent / 'GATES.md'}")
+    res["added"] = res["added"] + gres["added"]                     # so the raw-zip manifest also lists the gate entries
     kept = ledger.archive_raw(Path(path), raw_dir, label, tag_list, res) if raw_dir else None
     if kept:
         _say(f"original zip kept as {kept}")
@@ -674,6 +681,20 @@ def bench_campaign(names: str = typer.Argument("core", help="Comma-separated cam
     for r in results:
         _say(f"{r.get('variant', r['preset']):<48} {r['status']:<8} {r.get('reason') or ''}"[:200])
     raise typer.Exit(0 if all(r["status"] in ("ok", "not_run") for r in results) else 2)
+
+
+@bench_app.command("gate")
+def bench_gate(root: Path = typer.Option(DEFAULT_ROOT), reps: int = typer.Option(3, help="Cycles per damage level"), seed: int = typer.Option(42),
+               quick: bool = typer.Option(False, "--quick", help="A smoke check: a dozen steps, 40 trusted rows, one cycle per level. Not a result."),
+               device: Optional[str] = typer.Option(None), precision: Optional[str] = typer.Option(None),
+               budget_minutes: Optional[float] = typer.Option(None, help="Stop starting new cycles after this many minutes")):
+    """Gate cycles on real fine-tunes: train clean and damaged candidates (flipped labels, too few steps) against a promoted incumbent and count what the gate does. Resumable."""
+    from infinitune.bench.gate_cycles import run_gate_cycles
+    res = run_gate_cycles(Path(root), device=device, precision=precision, seed=seed, reps=reps, quick=quick, budget_minutes=budget_minutes)
+    for s in res.get("summary", []):
+        _say(f"{s['damage']:<28} cycles={s['cycles']} promoted={s['promoted']} refused={s['refused']} mean_delta={s['mean_delta']}")
+    _say(f"status {res['status']}: {Path(root) / 'bench' / res['name'] / 'report.md'}")
+    raise typer.Exit(0 if res["status"] in ("ok", "incomplete") else 2)
 
 
 @bench_app.command("all")
