@@ -238,8 +238,10 @@ def run_preset(preset_id: str, *, root: Path, quick: bool = False, device: Optio
             import copy
             base = copy.deepcopy(model_override)
         else:
-            base = AutoModelForCausalLM.from_pretrained(mdl["name"], revision=mdl.get("revision"), torch_dtype=dtype)
-        base = base.to(dev)
+            from infinitune.train.loading import load_base
+            base = load_base(mdl["name"], mdl.get("revision"), dtype, prec, dev)
+        if prec != "nf4":
+            base = base.to(dev)
         net = PeftModel.from_pretrained(base, str(store.path(rid) / "checkpoints" / "final"), is_trainable=False)
         gb = gen_batch or (16 if dev == "cuda" else 8)
         ev_tuned = _evaluate(net, tok, p, cfg, eval_rows, dev, "tuned", gb)

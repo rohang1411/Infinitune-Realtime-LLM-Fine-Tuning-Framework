@@ -131,7 +131,7 @@ def test_resume_without_a_checkpoint_is_refused(store, tok_model):
 
 def test_nf4_is_refused_and_wrong_data_shape_is_explained(store, tok_model):
     rid = _queued(store, _cfg(model={"precision": "nf4"}))
-    assert "QLoRA" in execute_run(store, rid, records=_records())["reason"]
+    assert "CUDA" in execute_run(store, rid, records=_records())["reason"]          # 4-bit training is implemented but needs a GPU; here it is refused up front
     rid2 = _queued(store, _cfg(objective={"type": "cpt"}))
     assert "needs language_modeling" in execute_run(store, rid2, records=_records())["reason"]
 

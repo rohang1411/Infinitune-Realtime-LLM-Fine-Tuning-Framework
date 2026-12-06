@@ -50,8 +50,11 @@ def _dtype(precision: str, device: str):
         # torch reports bf16 as "supported" on a T4 because it can emulate it (slowly); native bf16 needs compute capability 8.0+ (Ampere and newer)
         native_bf16 = device == "cuda" and torch.cuda.get_device_capability(0)[0] >= 8
         precision = "bf16" if native_bf16 else ("fp16" if device in ("cuda", "mps") else "fp32")
-    if precision in ("nf4", "int8"):
-        raise RunFailed(f"precision {precision!r} is not supported by this executor (QLoRA training is not implemented); use fp32, bf16 or fp16")
+    if precision == "int8":
+        raise RunFailed("precision 'int8' is not supported by this executor; use fp32, bf16, fp16 or nf4 (4-bit QLoRA, CUDA only)")
+    if precision == "nf4":                                          # the weights are 4-bit; this is the dtype everything else computes in
+        native_bf16 = device == "cuda" and torch.cuda.get_device_capability(0)[0] >= 8
+        return (torch.bfloat16 if native_bf16 else torch.float16), "nf4"
     return {"fp32": torch.float32, "bf16": torch.bfloat16, "fp16": torch.float16}[precision], precision
 
 
@@ -208,9 +211,19 @@ def _train(store, run_id, cfg, d: Path, tokenizer, model, records, max_dev_gen, 
     engine = TemplateEngine(tok, max_seq_length=mdl["max_seq_length"], label_masking=obj_cfg["label_masking"], truncation_side=obj_cfg["truncation_side"])
     if obj_cfg["type"] == "classification":
         obj.prompt_template, obj.response_template = cfg["preprocessing"]["prompt_template"], cfg["preprocessing"]["response_template"]
-    base = model or AutoModelForCausalLM.from_pretrained(mdl["name"], revision=mdl.get("revision"), torch_dtype=dtype)
-    base = base.to(device)
-    if tr.get("gradient_checkpointing"):
+    if precision == "nf4":
+        from infinitune.train.loading import require_nf4
+        require_nf4(device)                                         # fail with a clear reason before touching any weights, also when a model object was passed in
+    if model is not None:
+        base = model.to(device)
+    else:
+        from infinitune.train.loading import load_base
+        base = load_base(mdl["name"], mdl.get("revision"), dtype, precision, device)         # nf4: quantised while loading, already on the GPU
+    if precision == "nf4":
+        from peft import prepare_model_for_kbit_training
+        base = prepare_model_for_kbit_training(base, use_gradient_checkpointing=bool(tr.get("gradient_checkpointing")),
+                                               gradient_checkpointing_kwargs={"use_reentrant": False})   # fp32 norms, input grads, checkpointing: the QLoRA recipe
+    elif tr.get("gradient_checkpointing"):
         base.config.use_cache = False                               # incompatible with checkpointing, and useless in training
         base.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})
         base.enable_input_require_grads()                           # the frozen embedding output must carry grad for LoRA layers to train
@@ -266,7 +279,7 @@ def _train(store, run_id, cfg, d: Path, tokenizer, model, records, max_dev_gen, 
         store.emit(run_id, "checkpoint", {"name": name, "step": step})
 
     # fp16 needs loss scaling or small gradients underflow to zero (bf16 and fp32 do not). Adapter weights are fp32, so unscale_ is legal.
-    scaler = torch.amp.GradScaler("cuda") if (device == "cuda" and precision == "fp16") else None
+    scaler = torch.amp.GradScaler("cuda") if (device == "cuda" and (precision == "fp16" or (precision == "nf4" and dtype == torch.float16))) else None
     if device == "cuda":
         torch.cuda.reset_peak_memory_stats()
 

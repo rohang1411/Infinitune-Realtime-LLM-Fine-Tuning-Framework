@@ -24,6 +24,7 @@ class Preset:
     lora_alpha: int = 32
     gradient_checkpointing: bool = False
     train_rows: Optional[int] = None    # default: exactly the rows the steps will consume (no wasted loading/tokenising)
+    precision: Optional[str] = None     # None = auto (fp16 on a T4); "nf4" = 4-bit QLoRA (CUDA + bitsandbytes)
     label_masking: bool = True          # loss on the response only (False = loss on the prompt too; an ablation)
     lora_dropout: float = 0.05
     few_shot_k: int = 0                 # examples shown to the UNTUNED base model as a fair baseline (taken from the training rows, never the evaluation rows)
@@ -46,6 +47,13 @@ PRESETS: Dict[str, Preset] = {p.id: p for p in [
            notes="Same protocol as the 0.5B preset with a larger model; gradient checkpointing keeps it inside 15 GB."),
     Preset("e2e-gpt2-medium", "E2E NLG restaurant descriptions, GPT-2 medium + LoRA", "e2e", "gpt2-medium", "sft", 160, 600, 16, 1, 3e-4, 400, 80,
            few_shot_k=3, est_minutes_t4="MEASURED 7.8 min on a T4 (first run, before the few-shot baseline was added)", notes="Meaning representation to text; single-reference BLEU/ROUGE-L/chrF plus a simple slot-value check on 400 validation inputs."),
+    Preset("gsm8k-qwen3b-qlora", "GSM8K math word problems, Qwen2.5-3B + QLoRA (4-bit)", "gsm8k", "Qwen/Qwen2.5-3B", "sft", 512, 200, 2, 8, 2e-4, 200, 256,
+           precision="nf4", gradient_checkpointing=True, few_shot_k=4, est_minutes_t4="NOT MEASURED (planning guess 40-70 min)",
+           notes="4-bit NormalFloat base weights with fp16 LoRA adapters (QLoRA). The point is the memory and speed at a model size that does not fit in fp16 LoRA on a T4, "
+                 "not an accuracy gain over few-shot prompting."),
+    Preset("gsm8k-qwen7b-qlora", "GSM8K math word problems, Qwen2.5-7B + QLoRA (4-bit)", "gsm8k", "Qwen/Qwen2.5-7B", "sft", 512, 150, 1, 16, 2e-4, 150, 256,
+           precision="nf4", gradient_checkpointing=True, few_shot_k=4, est_minutes_t4="NOT MEASURED (planning guess 90-150 min; may not fit a free session)",
+           notes="A 7B model fine-tuned on a free 15 GB T4 through 4-bit weights. 150 test problems to keep generation affordable (wider confidence interval)."),
     Preset("alpaca-qwen0.5b", "Alpaca instruction following, Qwen2.5-0.5B + LoRA", "alpaca", "Qwen/Qwen2.5-0.5B", "sft", 512, 300, 4, 4, 2e-4, 300, 0,
            est_minutes_t4="MEASURED 6.0 min on a T4 (first run)", notes="Held-out loss / perplexity on 300 unseen examples, base vs tuned (no generation scoring)."),
 ]}
@@ -66,7 +74,7 @@ def quick_variant(p: Preset) -> Preset:
 
 def build_config(p: Preset, *, device: Optional[str] = None, precision: Optional[str] = None, save_every: Optional[int] = None, seed: Optional[int] = None) -> Dict[str, Any]:
     """The raw config the executor runs. fp16 on CUDA unless told otherwise: a free T4 has no bf16."""
-    prec = precision or "auto"
+    prec = precision or p.precision or "auto"
     raw: Dict[str, Any] = {
         "model": {"name": p.model, "precision": prec, "max_seq_length": p.max_seq_length, **({"device": device} if device else {})},
         "dataset": {"name": "inline"},

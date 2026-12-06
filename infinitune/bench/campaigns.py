@@ -12,7 +12,8 @@ from dataclasses import dataclass, field
 from typing import Any, Dict, List
 
 DEFAULT_PRESETS = ("imdb-distilgpt2", "e2e-gpt2-medium", "alpaca-qwen0.5b", "gsm8k-qwen0.5b")        # cheapest first
-EST_MIN = {"imdb-distilgpt2": 9, "e2e-gpt2-medium": 10, "alpaca-qwen0.5b": 7, "gsm8k-qwen0.5b": 24}
+EST_MIN = {"imdb-distilgpt2": 9, "e2e-gpt2-medium": 10, "alpaca-qwen0.5b": 7, "gsm8k-qwen0.5b": 24,
+           "gsm8k-qwen3b-qlora": 55, "gsm8k-qwen7b-qlora": 120}       # the last two are GUESSES: those presets have not been run
 
 
 @dataclass(frozen=True)
@@ -50,7 +51,12 @@ def _ablations() -> List[Item]:
     return out
 
 
-CAMPAIGNS = {"core": _core, "seeds": _seeds, "ablations": _ablations}
+def _qlora() -> List[Item]:
+    """4-bit QLoRA on models too big for fp16 LoRA on a 15 GB T4. Run after core; each needs its own session. UNTESTED on a GPU."""
+    return [Item("gsm8k-qwen3b-qlora"), Item("gsm8k-qwen7b-qlora")]
+
+
+CAMPAIGNS = {"core": _core, "seeds": _seeds, "ablations": _ablations, "qlora": _qlora}
 
 
 def get_campaign(name: str) -> List[Item]:

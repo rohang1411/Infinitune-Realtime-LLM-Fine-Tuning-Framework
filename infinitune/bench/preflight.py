@@ -57,6 +57,18 @@ def _gpu_selftest() -> str:
     return f"fp16 autocast + GradScaler step ok; {free / 1e9:.1f}/{total / 1e9:.1f} GB GPU memory free"
 
 
+def _nf4_selftest() -> str:
+    """A 4-bit layer forward and backward on the GPU: finds a missing or incompatible bitsandbytes in seconds, before a 7B download."""
+    import torch
+    from infinitune.train.loading import require_nf4
+    require_nf4("cuda" if torch.cuda.is_available() else "cpu")
+    import bitsandbytes as bnb
+    lin = bnb.nn.Linear4bit(64, 64, bias=False, compute_dtype=torch.float16, quant_type="nf4").cuda()
+    x = torch.randn(4, 64, device="cuda", dtype=torch.float16, requires_grad=True)
+    lin(x).float().sum().backward()
+    return f"bitsandbytes {bnb.__version__}: 4-bit forward and backward ok"
+
+
 def _hub() -> str:
     from huggingface_hub import HfApi
     info = HfApi().model_info("distilgpt2")
@@ -83,6 +95,8 @@ def run_checks(preset_ids: Optional[List[str]] = None, root: Path = Path("bench_
     _run("environment", lambda: _env(Path(root)), out)
     _run("gpu self-test", _gpu_selftest, out)
     _run("huggingface hub", _hub, out)
+    if any(get_preset(pid).precision == "nf4" for pid in ids):
+        _run("4-bit (nf4) self-test", _nf4_selftest, out)
     for pid in ids:
         _run(f"{pid}: data", lambda pid=pid: _data(pid), out)
         _run(f"{pid}: model files", lambda pid=pid: _model_files(pid), out)
