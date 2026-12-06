@@ -165,6 +165,9 @@ def config_diff(prev: Optional[Dict[str, Any]], cur: Dict[str, Any]) -> str:
         return "first run"
     out = []
     pc, cc = prev.get("config") or {}, cur.get("config") or {}
+    if not pc and cc:
+        out.append("the earlier entry did not record its settings, so only the code can be compared")
+        pc = cc                                                      # nothing to compare, so no per-setting differences are claimed
     for k in _DIFF_KEYS:
         if pc.get(k) != cc.get(k) and (k in pc or k in cc):
             out.append(f"{k}: {pc.get(k)} -> {cc.get(k)}")
