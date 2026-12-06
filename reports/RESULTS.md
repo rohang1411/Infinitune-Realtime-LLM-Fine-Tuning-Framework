@@ -15,7 +15,12 @@ For loss metrics (Alpaca) the paired difference is on the negated loss, so a pos
 
 ## Seed summary (same settings, different training seed; the evaluation rows are identical in every run)
 
-No preset has two or more full-size runs with different seeds yet.
+| preset | hardware | metric | seeds | which | mean | sd | min | max |
+|---|---|---|---|---|---|---|---|---|
+| alpaca-qwen0.5b | Tesla T4 | heldout_loss | 3 | [42, 43, 44] | 1.3759 | 0.0057 | 1.3702 | 1.3815 |
+| e2e-gpt2-medium | Tesla T4 | rouge_l | 3 | [42, 43, 44] | 0.5156 | 0.0016 | 0.5138 | 0.5167 |
+| gsm8k-qwen0.5b | Tesla T4 | numeric_answer_accuracy | 3 | [42, 43, 44] | 0.3644 | 0.0184 | 0.3433 | 0.3767 |
+| imdb-distilgpt2 | Tesla T4 | accuracy | 3 | [42, 43, 44] | 0.9177 | 0.0015 | 0.9160 | 0.9190 |
 
 ## Ablations (one setting changed from the default; compared with the default run on the same hardware)
 
@@ -29,6 +34,8 @@ No ablation runs yet.
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | [493ff28a6802a3ba](ledger/artifacts/493ff28a6802a3ba/result.json) | 2026-12-05 | full | ok | Tesla T4 | alpaca-qwen0.5b | - | 1.3795 | 1.5512 | - | - | 1272 | 6.0 | `0952b5c` | first run | First Colab T4 run #colab-t4 #first-run |
 | [d79021157c2c2b51](ledger/artifacts/d79021157c2c2b51/result.json) | 2026-12-06 | full | ok | Tesla T4 | alpaca-qwen0.5b | r=16 lr=0.0002 bs=4x4 steps=300 len=512 fp16 | 1.3702 | 1.5512 | - | -0.0093 | 1254 | 6.2 | `56b16db` | the earlier entry did not record its settings, so only the code can be compared; code 0952b5c -> 56b16db; gpu: None -> Tesla T4; torch: None -> 2.14.1+cu130; transformers: None -> 5.3.0; peft: None -> 0.18.1; datasets: None -> 4.8.2 | Colab T4 session A: core campaign (protocol v2: few-shot baseline, cut outputs, full config) #colab-t4 #core #protocol-v2 |
+| [50444770894211e1](ledger/artifacts/50444770894211e1/result.json) | 2026-12-06 | full | ok | Tesla T4 | alpaca-qwen0.5b__seed43 | r=16 lr=0.0002 bs=4x4 steps=300 len=512 fp16 | 1.3815 | 1.5512 | - | - | 1261 | 6.2 | `522e1dc` | first run | Colab T4 session B: seeds campaign, seeds 43 and 44 (protocol v2) #colab-t4 #seeds #protocol-v2 |
+| [e1edc204d8db5c99](ledger/artifacts/e1edc204d8db5c99/result.json) | 2026-12-06 | full | ok | Tesla T4 | alpaca-qwen0.5b__seed44 | r=16 lr=0.0002 bs=4x4 steps=300 len=512 fp16 | 1.3759 | 1.5512 | - | - | 1282 | 5.8 | `522e1dc` | first run | Colab T4 session B: seeds campaign, seeds 43 and 44 (protocol v2) #colab-t4 #seeds #protocol-v2 |
 
 ### e2e-gpt2-medium
 
@@ -36,6 +43,8 @@ No ablation runs yet.
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | [26a5a13b0f335b95](ledger/artifacts/26a5a13b0f335b95/result.json) | 2026-12-05 | full | ok | Tesla T4 | e2e-gpt2-medium | - | 0.5138 | 0.1873 | - | - | 2667 | 7.8 | `0952b5c` | first run | First Colab T4 run #colab-t4 #first-run |
 | [0a0cdf366e3494bd](ledger/artifacts/0a0cdf366e3494bd/result.json) | 2026-12-06 | full | ok | Tesla T4 | e2e-gpt2-medium | r=16 lr=0.0003 bs=16x1 steps=600 len=160 fp16 | 0.5138 | 0.2334 | 0.3153 | +0.0000 | 2626 | 9.3 | `56b16db` | the earlier entry did not record its settings, so only the code can be compared; code 0952b5c -> 56b16db; gpu: None -> Tesla T4; torch: None -> 2.14.1+cu130; transformers: None -> 5.3.0; peft: None -> 0.18.1; datasets: None -> 4.8.2 | Colab T4 session A: core campaign (protocol v2: few-shot baseline, cut outputs, full config) #colab-t4 #core #protocol-v2 |
+| [cacebb207fbcfc67](ledger/artifacts/cacebb207fbcfc67/result.json) | 2026-12-06 | full | ok | Tesla T4 | e2e-gpt2-medium__seed43 | r=16 lr=0.0003 bs=16x1 steps=600 len=160 fp16 | 0.5167 | 0.2334 | 0.3905 | - | 2641 | 9.0 | `522e1dc` | first run | Colab T4 session B: seeds campaign, seeds 43 and 44 (protocol v2) #colab-t4 #seeds #protocol-v2 |
+| [cdcfe0a59e556857](ledger/artifacts/cdcfe0a59e556857/result.json) | 2026-12-06 | full | ok | Tesla T4 | e2e-gpt2-medium__seed44 | r=16 lr=0.0003 bs=16x1 steps=600 len=160 fp16 | 0.5164 | 0.2334 | 0.3606 | - | 2639 | 9.0 | `522e1dc` | first run | Colab T4 session B: seeds campaign, seeds 43 and 44 (protocol v2) #colab-t4 #seeds #protocol-v2 |
 
 ### gsm8k-qwen0.5b
 
@@ -43,6 +52,8 @@ No ablation runs yet.
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | [71b013d718771c85](ledger/artifacts/71b013d718771c85/result.json) | 2026-12-05 | full | ok | Tesla T4 | gsm8k-qwen0.5b | - | 0.3500 | 0.0133 | - | - | 2012 | 18.6 | `0952b5c` | first run | First Colab T4 run #colab-t4 #first-run |
 | [6bf0eab93099ed74](ledger/artifacts/6bf0eab93099ed74/result.json) | 2026-12-06 | full | ok | Tesla T4 | gsm8k-qwen0.5b | r=16 lr=0.0002 bs=4x4 steps=400 len=512 fp16 | 0.3433 | 0.0533 | 0.3400 | -0.0067 | 2012 | 21.4 | `56b16db` | the earlier entry did not record its settings, so only the code can be compared; code 0952b5c -> 56b16db; gpu: None -> Tesla T4; torch: None -> 2.14.1+cu130; transformers: None -> 5.3.0; peft: None -> 0.18.1; datasets: None -> 4.8.2 | Colab T4 session A: core campaign (protocol v2: few-shot baseline, cut outputs, full config) #colab-t4 #core #protocol-v2 |
+| [0ec24718cbfcaf3f](ledger/artifacts/0ec24718cbfcaf3f/result.json) | 2026-12-06 | full | ok | Tesla T4 | gsm8k-qwen0.5b__seed43 | r=16 lr=0.0002 bs=4x4 steps=400 len=512 fp16 | 0.3767 | 0.0533 | 0.3567 | - | 2011 | 21.4 | `522e1dc` | first run | Colab T4 session B: seeds campaign, seeds 43 and 44 (protocol v2) #colab-t4 #seeds #protocol-v2 |
+| [021f915f291d3f41](ledger/artifacts/021f915f291d3f41/result.json) | 2026-12-06 | full | ok | Tesla T4 | gsm8k-qwen0.5b__seed44 | r=16 lr=0.0002 bs=4x4 steps=400 len=512 fp16 | 0.3733 | 0.0533 | 0.3333 | - | 2016 | 21.0 | `522e1dc` | first run | Colab T4 session B: seeds campaign, seeds 43 and 44 (protocol v2) #colab-t4 #seeds #protocol-v2 |
 
 ### imdb-distilgpt2
 
@@ -50,6 +61,8 @@ No ablation runs yet.
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | [d855e694727407d7](ledger/artifacts/d855e694727407d7/result.json) | 2026-12-05 | full | ok | Tesla T4 | imdb-distilgpt2 | - | 0.9190 | 0.0000 | - | - | 12978 | 6.7 | `0952b5c` | first run | First Colab T4 run #colab-t4 #first-run |
 | [1dae5b4360450c41](ledger/artifacts/1dae5b4360450c41/result.json) | 2026-12-06 | full | ok | Tesla T4 | imdb-distilgpt2 | r=16 lr=0.0003 bs=8x2 steps=1000 len=512 fp16 | 0.9190 | 0.0000 | 0.5650 | +0.0000 | 12985 | 6.9 | `56b16db` | the earlier entry did not record its settings, so only the code can be compared; code 0952b5c -> 56b16db; gpu: None -> Tesla T4; torch: None -> 2.14.1+cu130; transformers: None -> 5.3.0; peft: None -> 0.18.1; datasets: None -> 4.8.2 | Colab T4 session A: core campaign (protocol v2: few-shot baseline, cut outputs, full config) #colab-t4 #core #protocol-v2 |
+| [e6a11e4b3d6f3e94](ledger/artifacts/e6a11e4b3d6f3e94/result.json) | 2026-12-06 | full | ok | Tesla T4 | imdb-distilgpt2__seed43 | r=16 lr=0.0003 bs=8x2 steps=1000 len=512 fp16 | 0.9180 | 0.0000 | 0.5050 | - | 12851 | 7.0 | `522e1dc` | first run | Colab T4 session B: seeds campaign, seeds 43 and 44 (protocol v2) #colab-t4 #seeds #protocol-v2 |
+| [54d5b2e3faf61d20](ledger/artifacts/54d5b2e3faf61d20/result.json) | 2026-12-06 | full | ok | Tesla T4 | imdb-distilgpt2__seed44 | r=16 lr=0.0003 bs=8x2 steps=1000 len=512 fp16 | 0.9160 | 0.0000 | 0.5240 | - | 12737 | 7.0 | `522e1dc` | first run | Colab T4 session B: seeds campaign, seeds 43 and 44 (protocol v2) #colab-t4 #seeds #protocol-v2 |
 
 ### imdb-distilgpt2:quick
 
@@ -57,4 +70,5 @@ No ablation runs yet.
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | [86a5916cbd34b526](ledger/artifacts/86a5916cbd34b526/result.json) | 2026-12-05 | QUICK (smoke, not a result) | ok | Tesla T4 | imdb-distilgpt2:quick | - | 0.5500 | 0.0000 | - | - | 9523 | 0.4 | `0952b5c` | first run | First Colab T4 run #colab-t4 #first-run |
 | [0d766ff4d39cb178](ledger/artifacts/0d766ff4d39cb178/result.json) | 2026-12-06 | QUICK (smoke, not a result) | ok | Tesla T4 | imdb-distilgpt2_quick | r=16 lr=0.0003 bs=4x1 steps=30 len=512 fp16 | 0.5500 | 0.0000 | 0.6250 | - | 10323 | 0.5 | `56b16db` | first run | Colab T4 session A: core campaign (protocol v2: few-shot baseline, cut outputs, full config) #colab-t4 #core #protocol-v2 |
+| [950b97727e3bc7c7](ledger/artifacts/950b97727e3bc7c7/result.json) | 2026-12-06 | QUICK (smoke, not a result) | ok | Tesla T4 | imdb-distilgpt2_quick | r=16 lr=0.0003 bs=4x1 steps=30 len=512 fp16 | 0.5500 | 0.0000 | 0.6250 | +0.0000 | 10288 | 0.5 | `522e1dc` | code 56b16db -> 522e1dc | Colab T4 session B: seeds campaign, seeds 43 and 44 (protocol v2) #colab-t4 #seeds #protocol-v2 |
 
