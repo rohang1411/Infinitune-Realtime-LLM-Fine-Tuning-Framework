@@ -25,10 +25,9 @@ import random
 import shutil
 import sys
 import time
-import zipfile
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
-from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from infinitune.bench import tasks as T
 from infinitune.bench.presets import build_config, get_preset
@@ -227,79 +226,3 @@ def run_gate_cycles(root: Path, *, device: Optional[str] = None, precision: Opti
         return save("ok" if all(c.get("status") == "ok" for c in done.values()) else "error")
     finally:
         store.close()
-
-
-# ----- ledger side: keep every gate result next to the benchmark ledger ------------------------------------------------------------------------------------
-
-def _iter_gate_files(path: Path) -> Iterable[Tuple[str, bytes, Optional[bytes], Optional[bytes]]]:
-    """(source, gate_result.json bytes, report.md bytes or None, cycles.jsonl bytes or None) from a zip, a folder, or one gate_result.json."""
-    path = Path(path)
-    if path.is_file() and path.suffix == ".zip":
-        with zipfile.ZipFile(path) as z:
-            names = set(z.namelist())
-            for n in sorted(names):
-                if n.endswith("gate_result.json"):
-                    base = n[: -len("gate_result.json")]
-                    yield f"{path.name}:{n}", z.read(n), (z.read(base + "report.md") if base + "report.md" in names else None), (z.read(base + "cycles.jsonl") if base + "cycles.jsonl" in names else None)
-    elif path.is_dir():
-        for f in sorted(path.rglob("gate_result.json")):
-            rep, cyc = f.with_name("report.md"), f.with_name("cycles.jsonl")
-            yield str(f), f.read_bytes(), (rep.read_bytes() if rep.is_file() else None), (cyc.read_bytes() if cyc.is_file() else None)
-    elif path.is_file() and path.name == "gate_result.json":
-        rep, cyc = path.with_name("report.md"), path.with_name("cycles.jsonl")
-        yield str(path), path.read_bytes(), (rep.read_bytes() if rep.is_file() else None), (cyc.read_bytes() if cyc.is_file() else None)
-
-
-def ingest_gates(path: Path, gates_dir: Path, label: str = "", tags: Optional[List[str]] = None) -> Dict[str, Any]:
-    """Append gate results to ``gates_dir/index.jsonl`` (id = SHA-256[:16] of the file, so re-adding the same file does nothing) and keep the original files."""
-    gates_dir = Path(gates_dir)
-    idx = gates_dir / "index.jsonl"
-    known = {json.loads(l)["entry_id"] for l in idx.read_text(encoding="utf-8").splitlines() if l.strip()} if idx.is_file() else set()
-    added, skipped = [], []
-    for source, raw, rep, cyc in _iter_gate_files(Path(path)):
-        res = json.loads(raw.decode("utf-8"))
-        if res.get("kind") != "gate_cycles":
-            continue
-        eid = hashlib.sha256(raw).hexdigest()[:16]
-        if eid in known:
-            skipped.append(eid)
-            continue
-        d = gates_dir / eid
-        d.mkdir(parents=True, exist_ok=True)
-        (d / "gate_result.json").write_bytes(raw)
-        if rep is not None:
-            (d / "report.md").write_bytes(rep)
-        if cyc is not None:
-            (d / "cycles.jsonl").write_bytes(cyc)
-        env = res.get("environment") or {}
-        entry = {"entry_id": eid, "ingested_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "source": source, "label": label, "tags": list(tags or []), "status": res.get("status"),
-                 "quick": bool(res.get("quick")), "hardware": env.get("gpu_name") or "CPU", "code": (res.get("provenance") or {}).get("code_sha"), "config": res.get("config"),
-                 "summary": res.get("summary"), "v1": {k: (res.get("v1") or {}).get(k) for k in ("promoted", "candidate_score", "incumbent_score")}, "wall_seconds": res.get("wall_seconds")}
-        with open(idx, "a", encoding="utf-8") as fh:
-            fh.write(json.dumps(entry, sort_keys=True, default=str) + "\n")
-        known.add(eid)
-        added.append(eid)
-    return {"added": added, "skipped_duplicates": skipped}
-
-
-def render_gates_md(gates_dir: Path) -> str:
-    idx = Path(gates_dir) / "index.jsonl"
-    entries = [json.loads(l) for l in idx.read_text(encoding="utf-8").splitlines() if l.strip()] if idx.is_file() else []
-    L = ["# Promotion-gate results on real fine-tunes", "",
-         "Generated from `reports/gates/index.jsonl` by `infinitune bench ingest`; do not edit by hand. Each section links to the original `gate_result.json`, which has one row per cycle "
-         "(decision, paired difference with its interval, p-value, gate reasons, fingerprint of the exact training rows).", ""]
-    if not entries:
-        return "\n".join(L + ["No gate runs yet."])
-    f = lambda x, d=2: "-" if x is None else f"{x:.{d}f}"          # noqa: E731
-    for e in entries:
-        cfg = e.get("config") or {}
-        L += [f"## {e['ingested_at'][:10]} {'QUICK (smoke, not a result) ' if e.get('quick') else ''}{e.get('label') or ''} [{e['entry_id']}](gates/{e['entry_id']}/gate_result.json)", "",
-              f"{cfg.get('model')} + LoRA on IMDb; {cfg.get('rows_per_cycle')} fresh rows per cycle, {cfg.get('n_eval')} trusted test reviews; hardware {e.get('hardware')}; status {e.get('status')}; "
-              f"first model promoted over base: {(e.get('v1') or {}).get('promoted')}.", "",
-              "| damage | cycles | promoted | refused | promote rate [95% CI] | mean candidate acc | incumbent acc | mean delta |", "|---|---|---|---|---|---|---|---|"]
-        for s in e.get("summary") or []:
-            ci = s.get("promote_rate_ci95")
-            L.append(f"| {s['damage']} | {s['cycles']} | {s['promoted']} | {s['refused']} | {f(s['promote_rate'])} [{f(ci[0]) if ci else '-'}, {f(ci[1]) if ci else '-'}] | "
-                     f"{f(s['mean_candidate_accuracy'], 3)} | {f(s['mean_incumbent_accuracy'], 3)} | {f(s['mean_delta'], 3)} |")
-        L.append("")
-    return "\n".join(L)

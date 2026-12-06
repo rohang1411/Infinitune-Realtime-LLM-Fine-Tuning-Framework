@@ -1,7 +1,6 @@
 """Gate cycles on a (tiny, CPU) fine-tune: the plan is followed, every cycle is recorded with its decision, a restart reads finished cycles back, and the
-results are filed in the gates ledger once."""
+results are filed in the studies ledger once."""
 
-import json
 import random
 
 import pytest
@@ -66,8 +65,9 @@ def test_a_tiny_gate_run_records_every_cycle_resumes_and_is_filed_once(tmp_path,
     assert [c["run_id"] for c in again["cycles"]] == [c["run_id"] for c in res["cycles"]]
     assert len((out / "cycles.jsonl").read_text(encoding="utf-8").splitlines()) == 3
 
-    gates = tmp_path / "gates"
-    first = G.ingest_gates(out, gates, "tiny test", ["test"])
-    assert len(first["added"]) == 1 and G.ingest_gates(out, gates, "tiny test", ["test"]) == {"added": [], "skipped_duplicates": first["added"]}
-    md = G.render_gates_md(gates)
-    assert "50% of labels flipped" in md and first["added"][0] in md and json.loads((gates / "index.jsonl").read_text(encoding="utf-8").splitlines()[0])["label"] == "tiny test"
+    from infinitune.bench import studies
+    sd = tmp_path / "studies"
+    first = studies.ingest_studies(out, sd, "tiny test", ["test"])
+    assert len(first["added"]) == 1 and studies.ingest_studies(out, sd, "tiny test", ["test"]) == {"added": [], "skipped_duplicates": first["added"]}
+    md = studies.render_studies_md(sd)
+    assert "50% of labels flipped" in md and first["added"][0] in md and studies.load(sd)[0]["label"] == "tiny test"

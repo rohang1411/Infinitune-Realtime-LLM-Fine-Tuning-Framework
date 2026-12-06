@@ -630,12 +630,12 @@ def bench_ingest(path: Path = typer.Argument(..., help="A results zip from Colab
     from infinitune.bench import ledger
     tag_list = [t.strip() for t in tags.split(",") if t.strip()]
     res = ledger.ingest(path, ledger_dir, label, tag_list)
-    from infinitune.bench import gate_cycles
-    gates_dir = Path(ledger_dir).parent / "gates"
-    gres = gate_cycles.ingest_gates(path, gates_dir, label, tag_list)
-    if gres["added"] or gres["skipped_duplicates"] or (gates_dir / "index.jsonl").is_file():
-        (Path(ledger_dir).parent / "GATES.md").write_text(gate_cycles.render_gates_md(gates_dir), encoding="utf-8")
-        _say(f"gate results: added {len(gres['added'])}, already present {len(gres['skipped_duplicates'])} -> {Path(ledger_dir).parent / 'GATES.md'}")
+    from infinitune.bench import studies
+    studies_dir = Path(ledger_dir).parent / "studies"
+    gres = studies.ingest_studies(path, studies_dir, label, tag_list)
+    if gres["added"] or gres["skipped_duplicates"] or (studies_dir / "index.jsonl").is_file():
+        (Path(ledger_dir).parent / "STUDIES.md").write_text(studies.render_studies_md(studies_dir), encoding="utf-8")
+        _say(f"studies (gate cycles, training speed): added {len(gres['added'])}, already present {len(gres['skipped_duplicates'])} -> {Path(ledger_dir).parent / 'STUDIES.md'}")
     res["added"] = res["added"] + gres["added"]                     # so the raw-zip manifest also lists the gate entries
     kept = ledger.archive_raw(Path(path), raw_dir, label, tag_list, res) if raw_dir else None
     if kept:
@@ -695,6 +695,20 @@ def bench_gate(root: Path = typer.Option(DEFAULT_ROOT), reps: int = typer.Option
         _say(f"{s['damage']:<28} cycles={s['cycles']} promoted={s['promoted']} refused={s['refused']} mean_delta={s['mean_delta']}")
     _say(f"status {res['status']}: {Path(root) / 'bench' / res['name'] / 'report.md'}")
     raise typer.Exit(0 if res["status"] in ("ok", "incomplete") else 2)
+
+
+@bench_app.command("throughput")
+def bench_throughput(root: Path = typer.Option(DEFAULT_ROOT), presets: str = typer.Option("e2e-gpt2-medium,gsm8k-qwen0.5b", help="Comma-separated preset ids"),
+                     steps: int = typer.Option(60), rounds: int = typer.Option(2, help="Alternating rounds per system; the median is reported"), seed: int = typer.Option(42),
+                     quick: bool = typer.Option(False, "--quick", help="A smoke check (8 steps, one round). Not a result."), device: Optional[str] = typer.Option(None),
+                     precision: Optional[str] = typer.Option(None)):
+    """Training speed (tokens/s) and peak GPU memory of the InfiniTune executor vs a plain Hugging Face Trainer + PEFT on the same model, rows and adapter."""
+    from infinitune.bench.throughput import run_throughput
+    res = run_throughput(Path(root), presets=tuple(x.strip() for x in presets.split(",") if x.strip()), steps=steps, rounds=rounds, seed=seed, device=device, precision=precision, quick=quick)
+    for c in res["cases"]:
+        _say(f"{c['preset']}: {c.get('error') or c.get('summary')}")
+    _say(f"status {res['status']}: {Path(root) / 'bench' / res['name'] / 'report.md'}")
+    raise typer.Exit(0 if res["status"] == "ok" else 2)
 
 
 @bench_app.command("all")

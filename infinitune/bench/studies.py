@@ -1,0 +1,124 @@
+"""Keeping the results of the studies that are not single benchmark runs (gate cycles, training-speed comparisons) next to the benchmark ledger.
+
+``reports/studies/index.jsonl`` is append-only; an entry id is the SHA-256 (first 16 hex) of the result file, so adding the same file twice does nothing.
+Each entry's original files are copied to ``reports/studies/<id>/`` and ``reports/STUDIES.md`` is regenerated from the index.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import time
+import zipfile
+from pathlib import Path
+from typing import Any, Dict, Iterable, List, Optional, Tuple
+
+KINDS = {"gate_cycles": "gate_result.json", "throughput": "throughput_result.json"}
+_NAMES = set(KINDS.values())
+_EXTRAS = ("report.md", "cycles.jsonl")
+
+
+def _iter_files(path: Path) -> Iterable[Tuple[str, bytes, Dict[str, bytes]]]:
+    """(source, result bytes, {extra file name: bytes}) for every study result in a zip, a folder, or one result file."""
+    path = Path(path)
+    if path.is_file() and path.suffix == ".zip":
+        with zipfile.ZipFile(path) as z:
+            names = set(z.namelist())
+            for n in sorted(names):
+                leaf = n.rsplit("/", 1)[-1]
+                if leaf in _NAMES:
+                    base = n[: len(n) - len(leaf)]
+                    yield f"{path.name}:{n}", z.read(n), {x: z.read(base + x) for x in _EXTRAS if base + x in names}
+    elif path.is_dir():
+        for f in sorted(p for p in path.rglob("*") if p.is_file() and p.name in _NAMES):
+            yield str(f), f.read_bytes(), {x: f.with_name(x).read_bytes() for x in _EXTRAS if f.with_name(x).is_file()}
+    elif path.is_file() and path.name in _NAMES:
+        yield str(path), path.read_bytes(), {x: path.with_name(x).read_bytes() for x in _EXTRAS if path.with_name(x).is_file()}
+
+
+def _compact(res: Dict[str, Any]) -> Dict[str, Any]:
+    """What goes into the index line (the full file is kept beside it)."""
+    if res["kind"] == "gate_cycles":
+        return {"config": res.get("config"), "summary": res.get("summary"), "v1": {k: (res.get("v1") or {}).get(k) for k in ("promoted", "candidate_score", "incumbent_score")}}
+    return {"config": res.get("config"), "cases": [{"preset": c["preset"], "model": c.get("model"), "batch_size": c.get("batch_size"), "grad_accum": c.get("grad_accum"),
+                                                    "precision": c.get("precision"), "summary": c.get("summary"), "error": c.get("error")} for c in res.get("cases", [])]}
+
+
+def ingest_studies(path: Path, studies_dir: Path, label: str = "", tags: Optional[List[str]] = None) -> Dict[str, Any]:
+    studies_dir = Path(studies_dir)
+    idx = studies_dir / "index.jsonl"
+    known = {json.loads(l)["entry_id"] for l in idx.read_text(encoding="utf-8").splitlines() if l.strip()} if idx.is_file() else set()
+    added, skipped = [], []
+    for source, raw, extras in _iter_files(Path(path)):
+        res = json.loads(raw.decode("utf-8"))
+        kind = res.get("kind")
+        if kind not in KINDS:
+            continue
+        eid = hashlib.sha256(raw).hexdigest()[:16]
+        if eid in known:
+            skipped.append(eid)
+            continue
+        d = studies_dir / eid
+        d.mkdir(parents=True, exist_ok=True)
+        (d / KINDS[kind]).write_bytes(raw)
+        for name, data in extras.items():
+            (d / name).write_bytes(data)
+        env = res.get("environment") or {}
+        entry = {"entry_id": eid, "kind": kind, "ingested_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "source": source, "label": label, "tags": list(tags or []),
+                 "status": res.get("status"), "quick": bool(res.get("quick")), "hardware": env.get("gpu_name") or "CPU", "code": (res.get("provenance") or {}).get("code_sha"),
+                 "wall_seconds": res.get("wall_seconds"), "file": f"studies/{eid}/{KINDS[kind]}", **_compact(res)}
+        with open(idx, "a", encoding="utf-8") as fh:
+            fh.write(json.dumps(entry, sort_keys=True, default=str) + "\n")
+        known.add(eid)
+        added.append(eid)
+    return {"added": added, "skipped_duplicates": skipped}
+
+
+def load(studies_dir: Path) -> List[Dict[str, Any]]:
+    idx = Path(studies_dir) / "index.jsonl"
+    return [json.loads(l) for l in idx.read_text(encoding="utf-8").splitlines() if l.strip()] if idx.is_file() else []
+
+
+def _f(x: Optional[float], d: int = 2) -> str:
+    return "-" if x is None else f"{x:.{d}f}"
+
+
+def _gate_section(e: Dict[str, Any]) -> List[str]:
+    cfg = e.get("config") or {}
+    L = [f"{cfg.get('model')} + LoRA on IMDb; {cfg.get('rows_per_cycle')} fresh rows per cycle, {cfg.get('n_eval')} trusted test reviews; first model promoted over base: "
+         f"{(e.get('v1') or {}).get('promoted')}.", "",
+         "| damage | cycles | promoted | refused | promote rate [95% CI] | mean candidate acc | incumbent acc | mean delta |", "|---|---|---|---|---|---|---|---|"]
+    for s in e.get("summary") or []:
+        ci = s.get("promote_rate_ci95")
+        L.append(f"| {s['damage']} | {s['cycles']} | {s['promoted']} | {s['refused']} | {_f(s['promote_rate'])} [{_f(ci[0]) if ci else '-'}, {_f(ci[1]) if ci else '-'}] | "
+                 f"{_f(s['mean_candidate_accuracy'], 3)} | {_f(s['mean_incumbent_accuracy'], 3)} | {_f(s['mean_delta'], 3)} |")
+    return L
+
+
+def _throughput_section(e: Dict[str, Any]) -> List[str]:
+    L = [f"{(e.get('config') or {}).get('steps')} optimiser steps, {(e.get('config') or {}).get('rounds')} alternating round(s); same weights, rows and adapter, only the training loop differs.", "",
+         "| preset | model | batch x accum | system | tokens/s (median) | peak GPU GB | speed ratio | memory ratio |", "|---|---|---|---|---|---|---|---|"]
+    for c in e.get("cases") or []:
+        if c.get("error"):
+            L.append(f"| {c['preset']} | {c.get('model')} | | FAILED | {str(c['error'])[:70]} | | | |")
+            continue
+        sm = c.get("summary") or {}
+        for name, s in (sm.get("systems") or {}).items():
+            L.append(f"| {c['preset']} | {c.get('model')} | {c.get('batch_size')} x {c.get('grad_accum')} | {name} | {_f(s['tokens_per_second'], 0)} | {_f(s['peak_gpu_gb'])} | "
+                     f"{_f(sm.get('speed_ratio_infinitune_over_hf')) if name == 'infinitune' else ''} | {_f(sm.get('peak_gpu_ratio_infinitune_over_hf')) if name == 'infinitune' else ''} |")
+    return L
+
+
+def render_studies_md(studies_dir: Path) -> str:
+    entries = load(studies_dir)
+    L = ["# Studies: promotion gate on real fine-tunes, training speed and memory", "",
+         "Generated from `reports/studies/index.jsonl` by `infinitune bench ingest`; do not edit by hand. Each section links to the original result file "
+         "(per-cycle decisions, per-round measurements, the full config and environment).", ""]
+    if not entries:
+        return "\n".join(L + ["No study results yet."])
+    titles = {"gate_cycles": "Promotion-gate cycles", "throughput": "Training speed and memory vs plain HF Trainer"}
+    for e in entries:
+        L += [f"## {titles[e['kind']]}: {e['ingested_at'][:10]} {'QUICK (smoke, not a result) ' if e.get('quick') else ''}{e.get('label') or ''} [{e['entry_id']}]({e['file']})", "",
+              f"Hardware {e.get('hardware')}; code `{e.get('code')}`; status {e.get('status')}; wall {_f(e.get('wall_seconds'), 0)} s.", ""]
+        L += _gate_section(e) if e["kind"] == "gate_cycles" else _throughput_section(e)
+        L.append("")
+    return "\n".join(L)
