@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
 from infinitune.bench import tasks as T
+from infinitune.bench.env import gpu_name
 from infinitune.bench.presets import build_config, get_preset
 from infinitune.provenance import Provenance
 
@@ -207,7 +208,7 @@ def run_throughput(root: Path, *, presets=DEFAULT_PRESETS, steps: int = STEPS, r
 def render_report(res: Dict[str, Any]) -> str:
     env = res.get("environment") or {}
     L = [f"# Training speed and memory: InfiniTune executor vs plain HF Trainer + PEFT ({res['status']})", "",
-         f"{res['config']['steps']} optimiser steps, {res['config']['rounds']} alternating round(s), median reported. Hardware: {env.get('gpu_name') or 'CPU'}. "
+         f"{res['config']['steps']} optimiser steps, {res['config']['rounds']} alternating round(s), median reported. Hardware: {gpu_name(env) or 'CPU'}. "
          "Same weights, same tokenised rows, same LoRA adapter, same batch size, accumulation, learning rate and precision; only the training loop differs.", "",
          "| preset | model | batch x accum | system | tokens/s (median, range) | peak GPU GB | loss first -> last |", "|---|---|---|---|---|---|---|"]
     f = lambda x, d=1: "-" if x is None else f"{x:.{d}f}"          # noqa: E731

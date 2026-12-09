@@ -5,12 +5,12 @@ import zipfile
 
 from infinitune.bench import studies
 
-GATE = {"kind": "gate_cycles", "status": "ok", "quick": False, "environment": {"gpu_name": "Tesla T4"}, "provenance": {"code_sha": "abc1234"}, "wall_seconds": 1.0,
+GATE = {"kind": "gate_cycles", "status": "ok", "quick": False, "environment": {"gpu": {"name": "Tesla T4"}}, "provenance": {"code_sha": "abc1234"}, "wall_seconds": 1.0,
         "config": {"model": "distilgpt2", "rows_per_cycle": 1440, "n_eval": 500},
         "v1": {"promoted": True, "candidate_score": 0.8, "incumbent_score": 0.0},
         "summary": [{"level": "flip50", "damage": "50% of labels flipped", "cycles": 3, "promoted": 0, "refused": 3, "promote_rate": 0.0, "promote_rate_ci95": [0.0, 0.56],
                      "mean_candidate_accuracy": 0.4, "mean_incumbent_accuracy": 0.8, "mean_delta": -0.4, "min_delta": -0.5, "max_delta": -0.3, "failed_cycles": 0}]}
-THR = {"kind": "throughput", "status": "ok", "environment": {"gpu_name": "Tesla T4"}, "provenance": {"code_sha": "abc1234"}, "config": {"steps": 60, "rounds": 2},
+THR = {"kind": "throughput", "status": "ok", "environment": {"gpu": {"name": "Tesla T4"}}, "provenance": {"code_sha": "abc1234"}, "config": {"steps": 60, "rounds": 2},
        "cases": [{"preset": "e2e-gpt2-medium", "model": "gpt2-medium", "batch_size": 16, "grad_accum": 1, "precision": "fp16",
                   "summary": {"systems": {"infinitune": {"tokens_per_second": 2600.0, "peak_gpu_gb": 5.1}, "hf_trainer": {"tokens_per_second": 2400.0, "peak_gpu_gb": 6.0}},
                               "speed_ratio_infinitune_over_hf": 1.083, "peak_gpu_ratio_infinitune_over_hf": 0.85}},

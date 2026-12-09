@@ -12,6 +12,8 @@ import zipfile
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
+from infinitune.bench.env import gpu_name
+
 KINDS = {"gate_cycles": "gate_result.json", "throughput": "throughput_result.json", "serving": "serving_result.json"}
 _NAMES = set(KINDS.values())
 _EXTRAS = ("report.md", "cycles.jsonl")
@@ -38,7 +40,7 @@ def _iter_files(path: Path) -> Iterable[Tuple[str, bytes, Dict[str, bytes]]]:
 def _compact(res: Dict[str, Any]) -> Dict[str, Any]:
     """What goes into the index line (the full file is kept beside it)."""
     if res["kind"] == "gate_cycles":
-        return {"config": res.get("config"), "summary": res.get("summary"), "v1": {k: (res.get("v1") or {}).get(k) for k in ("promoted", "candidate_score", "incumbent_score")}}
+        return {"config": res.get("config"), "summary": res.get("summary"), "margin_sweep": res.get("margin_sweep"), "v1": {k: (res.get("v1") or {}).get(k) for k in ("promoted", "candidate_score", "incumbent_score")}}
     if res["kind"] == "serving":
         return {"config": res.get("config"), "adapters": {"base_model": (res.get("adapters") or {}).get("base_model")},
                 "engines": [{k: e.get(k) for k in ("engine", "status", "reason", "device", "precision", "version", "first_adapter_load_seconds", "swap", "agreement_with_peft", "note")} |
@@ -68,7 +70,7 @@ def ingest_studies(path: Path, studies_dir: Path, label: str = "", tags: Optiona
             (d / name).write_bytes(data)
         env = res.get("environment") or {}
         entry = {"entry_id": eid, "kind": kind, "ingested_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "source": source, "label": label, "tags": list(tags or []),
-                 "status": res.get("status"), "quick": bool(res.get("quick")), "hardware": env.get("gpu_name") or "CPU", "code": (res.get("provenance") or {}).get("code_sha"),
+                 "status": res.get("status"), "quick": bool(res.get("quick")), "hardware": gpu_name(env) or "CPU", "code": (res.get("provenance") or {}).get("code_sha"),
                  "wall_seconds": res.get("wall_seconds"), "file": f"studies/{eid}/{KINDS[kind]}", **_compact(res)}
         with open(idx, "a", encoding="utf-8") as fh:
             fh.write(json.dumps(entry, sort_keys=True, default=str) + "\n")
@@ -95,6 +97,12 @@ def _gate_section(e: Dict[str, Any]) -> List[str]:
         ci = s.get("promote_rate_ci95")
         L.append(f"| {s['damage']} | {s['cycles']} | {s['promoted']} | {s['refused']} | {_f(s['promote_rate'])} [{_f(ci[0]) if ci else '-'}, {_f(ci[1]) if ci else '-'}] | "
                  f"{_f(s['mean_candidate_accuracy'], 3)} | {_f(s['mean_incumbent_accuracy'], 3)} | {_f(s['mean_delta'], 3)} |")
+    sw = e.get("margin_sweep")
+    if sw:
+        L += ["", f"Same trained candidates, other non-inferiority margins (offline re-decisions on the recorded per-example scores; the run used {(e.get('config') or {}).get('gate', {}).get('noninferiority_margin')}):", "",
+              "| damage | cycles | " + " | ".join(f"margin {m}" for m in sw["margins"]) + " |", "|---|---|" + "---|" * len(sw["margins"])]
+        for r in sw["levels"]:
+            L.append(f"| {r['damage']} | {r['cycles']} | " + " | ".join(f"{r['promoted_by_margin'][str(m)]} promoted" for m in sw["margins"]) + " |")
     return L
 
 

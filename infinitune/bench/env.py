@@ -7,7 +7,7 @@ import os
 import platform
 import subprocess
 import sys
-from typing import Any, Dict
+from typing import Optional, Any, Dict
 
 _PACKAGES = ("torch", "transformers", "peft", "datasets", "accelerate", "huggingface_hub", "tokenizers", "safetensors", "numpy", "sacrebleu", "bitsandbytes",
              "vllm", "pydantic", "typer", "scipy", "pandas")
@@ -59,6 +59,11 @@ def capture_environment(include_freeze: bool = True) -> Dict[str, Any]:
         except Exception:                                           # noqa: BLE001
             pass
     return env
+
+
+def gpu_name(env: Optional[Dict[str, Any]]) -> Optional[str]:
+    """The GPU's name from a captured environment, or None on a CPU-only machine."""
+    return ((env or {}).get("gpu") or {}).get("name")
 
 
 def short_environment(env: Dict[str, Any]) -> Dict[str, Any]:

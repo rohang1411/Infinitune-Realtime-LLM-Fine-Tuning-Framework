@@ -701,12 +701,13 @@ def bench_campaign(names: str = typer.Argument("core", help="Comma-separated cam
 
 @bench_app.command("gate")
 def bench_gate(root: Path = typer.Option(DEFAULT_ROOT), reps: int = typer.Option(3, help="Cycles per damage level"), seed: int = typer.Option(42),
+               margin: float = typer.Option(0.0, help="Non-inferiority margin: accuracy points a new model may lose and still be promoted. A sweep over other margins is computed offline either way."),
                quick: bool = typer.Option(False, "--quick", help="A smoke check: a dozen steps, 40 trusted rows, one cycle per level. Not a result."),
                device: Optional[str] = typer.Option(None), precision: Optional[str] = typer.Option(None),
                budget_minutes: Optional[float] = typer.Option(None, help="Stop starting new cycles after this many minutes")):
     """Gate cycles on real fine-tunes: train clean and damaged candidates (flipped labels, too few steps) against a promoted incumbent and count what the gate does. Resumable."""
     from infinitune.bench.gate_cycles import run_gate_cycles
-    res = run_gate_cycles(Path(root), device=device, precision=precision, seed=seed, reps=reps, quick=quick, budget_minutes=budget_minutes)
+    res = run_gate_cycles(Path(root), device=device, precision=precision, seed=seed, reps=reps, margin=margin, quick=quick, budget_minutes=budget_minutes)
     for s in res.get("summary", []):
         _say(f"{s['damage']:<28} cycles={s['cycles']} promoted={s['promoted']} refused={s['refused']} mean_delta={s['mean_delta']}")
     _say(f"status {res['status']}: {Path(root) / 'bench' / res['name'] / 'report.md'}")

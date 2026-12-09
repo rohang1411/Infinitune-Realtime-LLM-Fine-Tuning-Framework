@@ -56,6 +56,9 @@ class CycleResult:
     incumbent_score: Optional[float] = None
     decision: Optional[GateDecision] = None
     summary: Dict[str, Any] = field(default_factory=dict)
+    candidate_scores: Optional[List[float]] = None     # per-example scores on the trusted rows, kept so a decision can be re-made offline under another gate setting
+    incumbent_scores: Optional[List[float]] = None
+    eval_sha: Optional[str] = None
 
     def to_dict(self) -> Dict[str, Any]:
         return {"run_id": self.run_id, "version": self.version, "ok": self.ok, "promoted": self.promoted, "reason": self.reason, "incumbent": self.incumbent,
@@ -190,4 +193,5 @@ def run_cycle(store: RunStore, registry: ModelRegistry, cfg: Dict[str, Any], *, 
     if registry_path:
         registry.save(registry_path)
     return CycleResult(rid, version, True, promoted, reason, inc_name, candidate_score=sum(cand.scores) / len(cand.scores),
-                       incumbent_score=sum(inc.scores) / len(inc.scores), decision=decision, summary=summary)
+                       incumbent_score=sum(inc.scores) / len(inc.scores), decision=decision, summary=summary,
+                       candidate_scores=list(cand.scores), incumbent_scores=list(inc.scores), eval_sha=cand.eval_sha)

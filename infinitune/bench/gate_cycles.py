@@ -30,15 +30,17 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from infinitune.bench import tasks as T
+from infinitune.bench.env import gpu_name
 from infinitune.bench.presets import build_config, get_preset
 from infinitune.eval.stats import wilson_interval
 from infinitune.provenance import Provenance
 
-GATE_RESULT_VERSION = 1
+GATE_RESULT_VERSION = 2                # 2: per-example scores are kept, the gate margin is a setting, and the result carries an offline margin sweep
 PRESET = "imdb-distilgpt2"
 CYCLE_STEPS = 180                       # 180 steps x batch 8 = 1,440 rows per cycle; 16 disjoint chunks fit in IMDb's 25,000 training reviews
 CYCLE_BATCH = 8
 N_EVAL = 500                            # trusted, balanced, from the test split
+SWEEP_MARGINS = (0.0, 0.01, 0.02, 0.03, 0.05)
 
 
 @dataclass(frozen=True)
@@ -90,12 +92,41 @@ def summarise(cycles: List[Dict[str, Any]], levels: Sequence[Level]) -> List[Dic
     return out
 
 
+def _bits(scores: Sequence[float]) -> str:
+    """0/1 per-example correctness as a string of digits (compact); anything else is kept as a list."""
+    return "".join("1" if x == 1.0 else "0" for x in scores) if all(x in (0.0, 1.0) for x in scores) else ""
+
+
+def _unbits(row_scores: Dict[str, Any], key: str) -> List[float]:
+    v = row_scores[key]
+    return [float(c) for c in v] if isinstance(v, str) else [float(x) for x in v]
+
+
+def regate_sweep(cycles: List[Dict[str, Any]], levels: Sequence[Level], gate: Dict[str, Any], margins: Sequence[float] = SWEEP_MARGINS) -> Dict[str, Any]:
+    """Re-make every cycle's decision offline under other non-inferiority margins, from the recorded per-example scores (same alpha, bootstrap and rows).
+    This is a re-analysis of the same trained candidates, not new training; the margin that was actually used is the one in ``cycles``."""
+    from infinitune.eval.gate import GateConfig, evaluate_gate
+    out = []
+    for lv in levels:
+        cs = [c for c in cycles if c["level"] == lv.id and c.get("status") == "ok" and c.get("scores")]
+        row: Dict[str, Any] = {"level": lv.id, "damage": lv.describe(), "cycles": len(cs), "promoted_by_margin": {}}
+        for m in margins:
+            k = 0
+            for c in cs:
+                cfg = GateConfig(**{**gate, "noninferiority_margin": float(m)})
+                d = evaluate_gate(_unbits(c["scores"], "candidate"), _unbits(c["scores"], "incumbent"), cfg, candidate_eval_sha=c["scores"]["eval_sha"], incumbent_eval_sha=c["scores"]["eval_sha"])
+                k += bool(d.promote)
+            row["promoted_by_margin"][str(m)] = k
+        out.append(row)
+    return {"margins": [float(m) for m in margins], "levels": out, "note": "offline re-decisions on the recorded per-example scores; the same trained candidates, other margins"}
+
+
 def render_report(res: Dict[str, Any]) -> str:
     cfg = res["config"]
     L = [f"# Gate cycles on real fine-tunes ({res['status']})", "",
          f"{cfg['model']} + LoRA, {cfg['dataset']}; each cycle trains on {cfg['rows_per_cycle']} fresh rows, scored on {cfg['n_eval']} trusted test reviews that never train. "
          f"Gate: non-inferiority margin {cfg['gate']['noninferiority_margin']}, alpha {cfg['gate']['alpha']}, {cfg['reps']} repetitions per level. "
-         f"Hardware: {(res.get('environment') or {}).get('gpu_name') or 'CPU'}.", ""]
+         f"Hardware: {gpu_name(res.get('environment')) or 'CPU'}.", ""]
     v1 = res.get("v1") or {}
     L += [f"First model (v1): promoted={v1.get('promoted')}, accuracy {v1.get('candidate_score')} vs base {v1.get('incumbent_score')} ({v1.get('reason')})", "",
           "| damage | cycles | promoted | refused | promote rate [95% CI] | mean candidate acc | incumbent acc | mean delta (min..max) |", "|---|---|---|---|---|---|---|---|"]
@@ -104,12 +135,18 @@ def render_report(res: Dict[str, Any]) -> str:
         ci = s["promote_rate_ci95"]
         L.append(f"| {s['damage']} | {s['cycles']} | {s['promoted']} | {s['refused']} | {f(s['promote_rate'], 2)} [{f(ci[0], 2) if ci else '-'}, {f(ci[1], 2) if ci else '-'}] | "
                  f"{f(s['mean_candidate_accuracy'])} | {f(s['mean_incumbent_accuracy'])} | {f(s['mean_delta'], 3)} ({f(s['min_delta'], 3)}..{f(s['max_delta'], 3)}) |")
+    sw = res.get("margin_sweep")
+    if sw:
+        L += ["", f"Same candidates, other non-inferiority margins (accuracy points the new model may lose; offline re-decisions on the recorded scores). Used in the run: {cfg['gate']['noninferiority_margin']}.", "",
+              "| damage | cycles | " + " | ".join(f"margin {m}" for m in sw["margins"]) + " |", "|---|---|" + "---|" * len(sw["margins"])]
+        for r in sw["levels"]:
+            L.append(f"| {r['damage']} | {r['cycles']} | " + " | ".join(f"{r['promoted_by_margin'][str(m)]} promoted" for m in sw["margins"]) + " |")
     L += ["", "Each row of `cycles` in `gate_result.json` has the decision, the paired delta with its interval, the p-value and the reasons the gate gave.", ""]
     return "\n".join(L)
 
 
 def run_gate_cycles(root: Path, *, device: Optional[str] = None, precision: Optional[str] = None, seed: int = T.SEED, reps: int = 3, levels: Sequence[Level] = LEVELS,
-                    steps: int = CYCLE_STEPS, n_eval: int = N_EVAL, quick: bool = False, budget_minutes: Optional[float] = None, loaders: Optional[Dict[str, Callable]] = None,
+                    steps: int = CYCLE_STEPS, n_eval: int = N_EVAL, margin: float = 0.0, quick: bool = False, budget_minutes: Optional[float] = None, loaders: Optional[Dict[str, Callable]] = None,
                     tokenizer=None, model=None, name: Optional[str] = None) -> Dict[str, Any]:
     """Run the plan above; resumable (a finished cycle is read back from ``cycles.jsonl``). Returns the dict written to ``gate_result.json``."""
     from infinitune.bench.env import capture_environment
@@ -125,13 +162,13 @@ def run_gate_cycles(root: Path, *, device: Optional[str] = None, precision: Opti
     n_chunks = 1 + len(levels) * reps
     rows_per_cycle = steps * CYCLE_BATCH
     p = replace(base_p, max_steps=steps, batch_size=CYCLE_BATCH, grad_accum=1, eval_rows=n_eval, train_rows=min(rows_per_cycle * n_chunks, 24000), few_shot_k=0)
-    name = name or f"gate_{PRESET}" + ("_quick" if quick else "")
+    name = name or f"gate_{PRESET}" + (f"__margin{margin}" if margin else "") + ("_quick" if quick else "")
     out_dir = Path(root) / "bench" / name
     out_dir.mkdir(parents=True, exist_ok=True)
     store_dir = Path(root) / "gate_store" / name                  # outside bench/, so the big per-run folders are not in the results zip
     cycles_path, res_path = out_dir / "cycles.jsonl", out_dir / "gate_result.json"
     dev = _device(device)
-    gate = GateConfig(primary="auto", min_n=min(200, n_eval), alpha=0.05, draws=1000, seed=0)
+    gate = GateConfig(primary="auto", min_n=min(200, n_eval), alpha=0.05, noninferiority_margin=margin, draws=1000, seed=0)
     t0 = time.time()
     pool, trusted = T.load_task(p, seed, loaders)
     pool_reused = len(pool) < rows_per_cycle * n_chunks
@@ -149,7 +186,7 @@ def run_gate_cycles(root: Path, *, device: Optional[str] = None, precision: Opti
                                       "resolved": base_cfg, "config_hash": config_hash, "eval_rows_sha": eval_sha, "pool_reused": pool_reused, "pool_rows": len(pool)},
                            "cycles": []}
 
-    done = {json.loads(l)["cycle"]: json.loads(l) for l in cycles_path.read_text(encoding="utf-8").splitlines() if l.strip()} if cycles_path.is_file() else {}
+    done = {c["cycle"]: c for c in (json.loads(l) for l in cycles_path.read_text(encoding="utf-8").splitlines() if l.strip()) if c.get("scores")} if cycles_path.is_file() else {}
     store = RunStore(store_dir)
     reg_path = store_dir / "registry_v1.json"
 
@@ -163,11 +200,14 @@ def run_gate_cycles(root: Path, *, device: Optional[str] = None, precision: Opti
         return {"cycle": cid, "level": level, "rep": rep, "status": "ok" if r.ok else "error", "reason": r.reason, "run_id": r.run_id, "version": r.version, "incumbent": r.incumbent,
                 "promoted": bool(r.promoted), "gate_promote": bool(d.promote) if d else None, "candidate_score": r.candidate_score, "incumbent_score": r.incumbent_score,
                 "delta": d.delta if d else None, "ci95": d.ci95 if d else None, "p_value": d.p_value if d else None, "n": d.n if d else None,
-                "gate_reasons": list(d.reasons) if d else [], "train_rows_sha": _fingerprint(rows), "seconds": round(seconds, 1), **extra}
+                "gate_reasons": list(d.reasons) if d else [], "train_rows_sha": _fingerprint(rows), "seconds": round(seconds, 1), **extra,
+                "scores": ({"eval_sha": r.eval_sha, "candidate": _bits(r.candidate_scores) or r.candidate_scores, "incumbent": _bits(r.incumbent_scores) or r.incumbent_scores}
+                           if r.candidate_scores is not None else None)}
 
     def save(status: str) -> Dict[str, Any]:
         res["cycles"] = [done[k] for k in sorted(done, key=lambda k: (done[k].get("order", 0)))]
         res["summary"] = summarise(list(done.values()), levels)
+        res["margin_sweep"] = regate_sweep(list(done.values()), levels, asdict(gate))
         res["status"] = status
         res["wall_seconds"] = round(time.time() - t0, 1)
         res_path.write_text(json.dumps(res, indent=2, default=str), encoding="utf-8")

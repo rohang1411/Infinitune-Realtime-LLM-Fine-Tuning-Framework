@@ -29,6 +29,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence
 
 from infinitune.bench import tasks as T
+from infinitune.bench.env import gpu_name
 from infinitune.bench.presets import build_config, get_preset
 from infinitune.provenance import Provenance
 from infinitune.serve.backend import GenRequest, ServingBackend
@@ -424,7 +425,7 @@ def render_report(res: Dict[str, Any]) -> str:
     f = lambda x, d=2: "-" if x is None else f"{x:.{d}f}"          # noqa: E731
     L = [f"# Serving study: PEFT, vLLM and llama.cpp on the same two adapters ({res['status']})", "",
          f"{(res.get('adapters') or {}).get('base_model')} + two LoRA adapters; greedy decoding; {res['config']['n_requests']} requests per concurrency level, "
-         f"{res['config']['max_new_tokens']} new tokens. Hardware: {(res.get('environment') or {}).get('gpu_name') or 'CPU'}.", ""]
+         f"{res['config']['max_new_tokens']} new tokens. Hardware: {gpu_name(res.get('environment')) or 'CPU'}.", ""]
     if res.get("reason"):
         L += [f"FAILED: {res['reason']}", ""]
     L += ["| engine | status | device | adapter load s | second adapter s | first request after swap s | steady s | " + " | ".join(f"tok/s @{c}" for c in res["config"]["concurrency"]) + " | greedy equals PEFT |",

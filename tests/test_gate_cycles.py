@@ -58,6 +58,13 @@ def test_a_tiny_gate_run_records_every_cycle_resumes_and_is_filed_once(tmp_path,
     assert len({c["train_rows_sha"] for c in res["cycles"]}) == 3                  # every cycle trained on its own rows
     cfg = res["config"]
     assert cfg["n_eval"] == 40 and cfg["gate"]["alpha"] == 0.05 and len(cfg["eval_rows_sha"]) == 16 and res["environment"] and res["provenance"]["config_hash"]
+    for c in res["cycles"]:
+        assert c["scores"] and len(c["scores"]["candidate"]) == len(c["scores"]["incumbent"]) == 40 and c["scores"]["eval_sha"]       # per-example scores are kept
+    sw = {r["level"]: r for r in res["margin_sweep"]["levels"]}
+    assert set(sw) == {"clean", "flip50"} and all(r["cycles"] == 1 for r in sw.values())
+    for r in sw.values():
+        k = [r["promoted_by_margin"][str(m)] for m in res["margin_sweep"]["margins"]]
+        assert k == sorted(k)                                                                  # a looser margin never promotes fewer
     out = tmp_path / "bench" / res["name"]
     assert (out / "report.md").is_file() and len((out / "cycles.jsonl").read_text(encoding="utf-8").splitlines()) == 3
 
@@ -71,3 +78,17 @@ def test_a_tiny_gate_run_records_every_cycle_resumes_and_is_filed_once(tmp_path,
     assert len(first["added"]) == 1 and studies.ingest_studies(out, sd, "tiny test", ["test"]) == {"added": [], "skipped_duplicates": first["added"]}
     md = studies.render_studies_md(sd)
     assert "50% of labels flipped" in md and first["added"][0] in md and studies.load(sd)[0]["label"] == "tiny test"
+
+
+def test_the_offline_margin_sweep_admits_a_slightly_worse_candidate_only_under_a_loose_enough_margin():
+    rng = random.Random(3)
+    inc = [1.0 if rng.random() < 0.88 else 0.0 for _ in range(500)]
+    cand = list(inc)
+    for i in rng.sample([i for i, v in enumerate(inc) if v == 1.0], 8):                          # the candidate gets 8 of 500 more rows wrong: about -1.6 points
+        cand[i] = 0.0
+    row = {"cycle": "clean_rep1", "level": "clean", "status": "ok", "scores": {"eval_sha": "x", "candidate": G._bits(cand), "incumbent": G._bits(inc)}}
+    gate = {"primary": "accuracy", "higher_is_better": True, "noninferiority_margin": 0.0, "require_improvement": False, "alpha": 0.05, "min_n": 200,
+            "guardrail_tolerance": {}, "draws": 1000, "seed": 0}
+    sw = G.regate_sweep([row], (G.Level("clean", "clean"),), gate, margins=(0.0, 0.05))
+    assert sw["levels"][0]["promoted_by_margin"] == {"0.0": 0, "0.05": 1}
+    assert G._unbits(row["scores"], "candidate") == cand
