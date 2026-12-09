@@ -1,0 +1,493 @@
+{
+  "status": "ok",
+  "result_version": 2,
+  "preset": "imdb-distilgpt2:quick",
+  "title": "IMDb sentiment, DistilGPT-2 + LoRA (quick)",
+  "task": "imdb",
+  "quick": true,
+  "model": "distilgpt2",
+  "seed": 42,
+  "device": "cuda",
+  "est_minutes_t4": "1-3 (quick)",
+  "notes": "Binary label generated as a word; metrics: accuracy, macro-F1, MCC with Wilson CI; base vs tuned on the same 1,000 test reviews.",
+  "variant": "imdb-distilgpt2_quick",
+  "overrides": {},
+  "provenance": {
+    "run_id": null,
+    "code_sha": "2c668a55da9818847091906f7c53bbf14782281d",
+    "config_hash": "df6b5e0c77d0b6a4c10275abf60e169a0ce1b4605b383880c8eca23fcdf82a0e",
+    "dataset_sha": "1f61eb3ede59bf17",
+    "eval_set_sha": "bf481df0b9ae9118",
+    "model_revision": null,
+    "adapter_sha": null,
+    "hardware": {
+      "os": "Linux",
+      "os_release": "6.6.159+",
+      "machine": "x86_64",
+      "python": "3.13.16",
+      "cpu_count": 2,
+      "ram_gb": 12.7,
+      "torch": "2.14.1+cu130",
+      "cuda": true,
+      "gpu": "Tesla T4",
+      "mps": false
+    },
+    "n": 40,
+    "seed": 42,
+    "metric_version": null
+  },
+  "environment": {
+    "python": "3.13.16",
+    "platform": "Linux-6.6.159+-x86_64-with-glibc2.39",
+    "machine": "x86_64",
+    "cpu_count": 2,
+    "colab": true,
+    "colab_gpu_env": "1",
+    "ram_gb": 12.7,
+    "packages": {
+      "torch": "2.14.1+cu130",
+      "transformers": "5.3.0",
+      "peft": "0.18.1",
+      "datasets": "4.8.2",
+      "accelerate": "1.16.0",
+      "huggingface_hub": "1.33.0",
+      "tokenizers": "0.22.2",
+      "safetensors": "0.8.0",
+      "numpy": "2.4.6",
+      "sacrebleu": "2.6.0",
+      "pydantic": "2.14.4",
+      "typer": "0.29.3",
+      "scipy": "1.16.3",
+      "pandas": "2.2.3"
+    },
+    "gpu": {
+      "cuda_available": true,
+      "torch_cuda": "13.0",
+      "cudnn": 92801,
+      "name": "Tesla T4",
+      "compute_capability": "7.5",
+      "total_memory_gb": 15.64,
+      "multi_processor_count": 40,
+      "device_count": 1,
+      "native_bf16": false,
+      "smi_name": "Tesla T4",
+      "smi_driver": "580.82.07",
+      "smi_memory_total_mib": "15360",
+      "smi_max_sm_clock_mhz": "1590",
+      "smi_power_limit_w": "70.00"
+    },
+    "torch_flags": {
+      "tf32_matmul": false,
+      "deterministic_algorithms": false
+    },
+    "pip_freeze_sha256": "7cd7853b9443d5cd01688ffa1bc9c3d2b6cf3df9398643169d91199852b6b2c2"
+  },
+  "config": {
+    "preset": {
+      "id": "imdb-distilgpt2:quick",
+      "title": "IMDb sentiment, DistilGPT-2 + LoRA (quick)",
+      "task": "imdb",
+      "model": "distilgpt2",
+      "objective": "classification",
+      "max_seq_length": 512,
+      "max_steps": 30,
+      "batch_size": 4,
+      "grad_accum": 1,
+      "learning_rate": 0.0003,
+      "eval_rows": 40,
+      "max_new_tokens": 6,
+      "lora_r": 16,
+      "lora_alpha": 32,
+      "gradient_checkpointing": false,
+      "train_rows": null,
+      "precision": null,
+      "label_masking": true,
+      "lora_dropout": 0.05,
+      "few_shot_k": 2,
+      "few_shot_max_chars": 300,
+      "est_minutes_t4": "1-3 (quick)",
+      "notes": "Binary label generated as a word; metrics: accuracy, macro-F1, MCC with Wilson CI; base vs tuned on the same 1,000 test reviews."
+    },
+    "resolved": {
+      "schema_version": 2,
+      "project": {
+        "name": "infinitune-run",
+        "output_dir": "./output/run",
+        "checkpoint_dir": null
+      },
+      "model": {
+        "name": "distilgpt2",
+        "task_type": "CAUSAL_LM",
+        "precision": "auto",
+        "max_seq_length": 512,
+        "device": null,
+        "revision": null,
+        "trust_remote_code": false
+      },
+      "lora": {
+        "r": 16,
+        "alpha": 32,
+        "dropout": 0.05,
+        "bias": "none",
+        "target_modules": "all-linear"
+      },
+      "dataset": {
+        "name": "inline",
+        "config_name": null,
+        "split": "train",
+        "eval_split": null,
+        "data_files": null,
+        "column_mapping": null,
+        "label_map": null,
+        "shuffle": true,
+        "shuffle_seed": 42,
+        "holdout": null
+      },
+      "preprocessing": {
+        "prompt_template": "Review: {{ input }}\nSentiment:",
+        "response_template": " {{ target }}",
+        "hash_column": "input"
+      },
+      "data": {
+        "ingestion": null,
+        "preprocessing": null,
+        "filtering": null
+      },
+      "kafka": {
+        "bootstrap_servers": [
+          "localhost:9092"
+        ],
+        "training_topic": "training-data",
+        "lora_updates_topic": "lora-updates",
+        "integrity": "sha256",
+        "enable_lora_streaming": false,
+        "producer_send_interval": 0.1,
+        "consumer_group_trainer": "trainer-group",
+        "consumer_group_inference": "inference-api-group",
+        "client": null
+      },
+      "training": {
+        "test_mode": true,
+        "batch_size": 4,
+        "gradient_accumulation_steps": 1,
+        "gradient_checkpointing": false,
+        "learning_rate": 0.0003,
+        "max_steps": 30,
+        "logging_steps": 1,
+        "weight_push_interval": 60.0,
+        "bf16": null,
+        "fp16": null,
+        "lr_scheduler": {
+          "type": "cosine_with_warmup",
+          "warmup_steps": 1,
+          "min_lr_ratio": 0.01,
+          "T_max": 30
+        },
+        "save_checkpoints": {
+          "enabled": true,
+          "save_every_steps": 25,
+          "save_final": true
+        }
+      },
+      "inference": {
+        "host": "localhost",
+        "port": 5000,
+        "max_new_tokens": 64,
+        "do_sample": false,
+        "temperature": 0.7,
+        "top_p": 0.9
+      },
+      "evaluation": {
+        "mode": "auto",
+        "enabled": true,
+        "decoupled": true,
+        "strategy": "class_match",
+        "eval_interval": 50,
+        "eval_pool_size": 4000,
+        "eval_batch_size": "full_pool",
+        "verbose": false,
+        "answer_regex": null,
+        "answer_normalizer": null,
+        "other_label": "other",
+        "plotting": null,
+        "metrics": {
+          "compute_loss": true,
+          "compute_accuracy": true,
+          "compute_exact_match": true,
+          "compute_f1": true,
+          "compute_mcc": true,
+          "compute_kappa": true
+        }
+      },
+      "testing_strategy": null,
+      "objective": {
+        "type": "classification",
+        "response_only_logits": "auto",
+        "label_masking": true,
+        "truncation_side": "left_prompt"
+      },
+      "splits": {
+        "seed": 42,
+        "dev_frac": 0.02,
+        "test_frac": 0.0,
+        "min_eval": 8,
+        "max_eval": 500,
+        "max_bad_row_rate": 0.02
+      },
+      "fit": {
+        "budget_hours": 8.0,
+        "os_reserve_gb": 3.0,
+        "mode": "advise"
+      },
+      "privacy": {
+        "redact": false,
+        "retention_days": null
+      }
+    },
+    "seed": 42,
+    "eval_seed": 42,
+    "scorer_version": 2,
+    "config_hash": "df6b5e0c77d0b6a4c10275abf60e169a0ce1b4605b383880c8eca23fcdf82a0e",
+    "overrides": {},
+    "few_shot": {
+      "k": 2,
+      "prefix_sha256": "33477df18dac36bc",
+      "prefix_chars": 659
+    },
+    "generation": {
+      "tuned": {
+        "max_prompt_tokens": 506,
+        "question_token_budget": 506,
+        "max_new_tokens": 6,
+        "decoding": "greedy",
+        "batch_size": 16,
+        "few_shot_prefix_tokens": 0
+      },
+      "base": {
+        "max_prompt_tokens": 506,
+        "question_token_budget": 506,
+        "max_new_tokens": 6,
+        "decoding": "greedy",
+        "batch_size": 16,
+        "few_shot_prefix_tokens": 0
+      },
+      "base_fewshot": {
+        "max_prompt_tokens": 659,
+        "question_token_budget": 506,
+        "max_new_tokens": 6,
+        "decoding": "greedy",
+        "batch_size": 16,
+        "few_shot_prefix_tokens": 145
+      }
+    }
+  },
+  "steps": {
+    "data": {
+      "train_rows": 120,
+      "eval_rows": 40,
+      "train_rows_sha": "1f61eb3ede59bf17",
+      "eval_rows_sha": "bf481df0b9ae9118"
+    },
+    "fit_check": {
+      "verdict": "RUNS",
+      "predicted_peak_gb": 3.339,
+      "usable_gb": 15.527,
+      "source": "static_estimate",
+      "headline": "This should run on this machine: it needs about 3.3 GB of the 15.5 GB available.",
+      "machine": "Linux 6.6.159+ \u00b7 x86_64 \u00b7 14 GB RAM (15.5 GB usable for training) \u00b7 Tesla T4 16 GB"
+    },
+    "train": {
+      "steps": 30,
+      "train_rows": 112,
+      "first_loss": 6.666034698486328,
+      "last_loss": 0.39197051525115967,
+      "mean_last10_loss": 0.3940290600061417,
+      "dev_loss": 0.2765079289674759,
+      "train_seconds": 3.1042387210000015,
+      "tokens_per_second": 10487.595486700324,
+      "peak_rss_gb": 2.103,
+      "peak_gpu_gb": 1.083,
+      "precision": "fp16",
+      "device": "cuda",
+      "gradient_checkpointing": false,
+      "trainable_params": 1179648
+    }
+  },
+  "run_id": "20261209-053450-imdb-distilgpt2-quick-cd24",
+  "evaluation": {
+    "n_eval_rows": 40,
+    "primary_metric": "accuracy",
+    "tuned": {
+      "accuracy": {
+        "status": "ok",
+        "value": 0.55,
+        "ci95": [
+          0.39829091798932054,
+          0.6929469218909508
+        ],
+        "reason": null
+      },
+      "macro_f1": {
+        "status": "ok",
+        "value": 0.4357366771159875,
+        "ci95": [
+          0.3162393162393162,
+          0.5769943502824858
+        ],
+        "reason": null
+      },
+      "mcc": {
+        "status": "ok",
+        "value": 0.22941573387056174,
+        "ci95": [
+          0.0,
+          0.39204661070770375
+        ],
+        "reason": null
+      },
+      "off_format_rate": {
+        "status": "ok",
+        "value": 0.0,
+        "ci95": null,
+        "reason": null
+      }
+    },
+    "base": {
+      "accuracy": {
+        "status": "ok",
+        "value": 0.0,
+        "ci95": [
+          0.0,
+          0.08762160119728665
+        ],
+        "reason": null
+      },
+      "macro_f1": {
+        "status": "ok",
+        "value": 0.0,
+        "ci95": [
+          0.0,
+          0.0
+        ],
+        "reason": null
+      },
+      "mcc": {
+        "status": "ok",
+        "value": 0.0,
+        "ci95": [
+          0.0,
+          0.0
+        ],
+        "reason": null
+      },
+      "off_format_rate": {
+        "status": "ok",
+        "value": 1.0,
+        "ci95": null,
+        "reason": null
+      }
+    },
+    "base_fewshot": {
+      "accuracy": {
+        "status": "ok",
+        "value": 0.625,
+        "ci95": [
+          0.47032439137301096,
+          0.7577702083276673
+        ],
+        "reason": null
+      },
+      "macro_f1": {
+        "status": "ok",
+        "value": 0.6050032916392363,
+        "ci95": [
+          0.45242403444187934,
+          0.7700904296648976
+        ],
+        "reason": null
+      },
+      "mcc": {
+        "status": "ok",
+        "value": 0.2799462554779271,
+        "ci95": [
+          0.0,
+          0.5876239104283608
+        ],
+        "reason": null
+      },
+      "off_format_rate": {
+        "status": "ok",
+        "value": 0.0,
+        "ci95": null,
+        "reason": null
+      }
+    },
+    "paired_comparison": {
+      "delta_tuned_minus_base": 0.55,
+      "ci95": [
+        0.4,
+        0.7
+      ],
+      "n": 40,
+      "higher_is_better": true,
+      "tuned_only_correct": 22,
+      "base_only_correct": 0,
+      "mcnemar_exact_p_two_sided": 4.76837158203125e-07
+    },
+    "paired_comparison_vs_fewshot": {
+      "delta_tuned_minus_base": -0.075,
+      "ci95": [
+        -0.25,
+        0.075
+      ],
+      "n": 40,
+      "higher_is_better": true,
+      "tuned_only_correct": 4,
+      "base_only_correct": 7,
+      "mcnemar_exact_p_two_sided": 0.548828125
+    },
+    "eval_seconds": {
+      "tuned": 0.504029753999987,
+      "base": 0.39808384600002,
+      "base_fewshot": 0.5233281900000293
+    },
+    "samples": [
+      {
+        "label": "positive",
+        "prompt": "This may not be the most exiting or incredible episode they've made, but in my opinion it remains as one of Star Trek and the Sci-Fi genre's most original episodes. Most ideas from retro Sci-Fi series especially including Star Trek has been reused several times, this one the other hand remains mostly as a one time triumph. This among the episodes that impressed me the most towards the end.<br /><br />Another thing I like with this episode is how it has accomplished to create such and exiting and captivating story with such few special affects. Now without criticizing the episode I must admit t",
+        "tuned_output": "positive",
+        "base_output": "This episode is a great episode",
+        "base_fewshot_output": "positive\nReview: You have"
+      },
+      {
+        "label": "positive",
+        "prompt": "While driving in a dangerous zigzag manner on a lonely road in the night, the teenager Cliff (Jay R. Ferguson) has a car accident with his friends Lauren (Christine Taylor), Alex (Kim Murphy) and Eric (Christopher Masterson). While spending the cold night stranded in the woods around a campfire, they kill time telling ghost stories. In \"The Honeymoon\", the couple Rick (Ron Livingston) and Valerie (Jennifer MacDonald) travels in their RV to Las Vegas in their honeymoon. Rick takes a shortcut to visit the Clayton Caverns in the night, but the stranger Cole (Hawthorne James) advises them to leave",
+        "tuned_output": "positive",
+        "base_output": "\"I'm a little bit",
+        "base_fewshot_output": "positive\nReview: You have"
+      },
+      {
+        "label": "positive",
+        "prompt": "This is one of my favorite horror films of all time and I used to think it never really got its due. That is until I read the glowing reviews here. It seems many feel the same as I did when I first saw it.<br /><br />It's a damn creepy film, and I've spent most of my life watching creepy films. I've always found dolls, mannequins and such damn creepy! Check out the dolls in \"Beyond the Door\" and of course the great \"Trilogy of Terror\". And what about the magnificent Twilight Zone episode \"Living Doll\". Hell, dolls are creepy! And Tourist Trap has some moments that will make your hair stand on ",
+        "tuned_output": "positive",
+        "base_output": "This is one of my favorite",
+        "base_fewshot_output": "positive\nReview: You have"
+      },
+      {
+        "label": "negative",
+        "prompt": "The first time I watched this movie I was ten years old. I thought it was bad then, and at that age I had no cinematic taste whatsoever. I watched this movie on Cinemax about 3 days ago and was reminded why I hated the movie in the first place. Madonna's character, Nikki, is annoying and obnoxious. There's no way that the main character would ever fall in love with her. The jokes were corny and the dialogue was worse than a t.v. soap opera!! I'm glad that I didn't see this movie at the theatre, or rent it. I feel bad for my parents who had to endure watching it with me! Madonna is not necessar",
+        "tuned_output": "positive",
+        "base_output": "I'm glad that I didn",
+        "base_fewshot_output": "positive\nReview: You have"
+      },
+      {
+        "label": "negative",
+        "prompt": "this is the worst movie i have ever seen in my entire life .period.this movie goes beyond ridiculous,it is like the director wants to get his ass sued by the actors for wrongfully misrepresenting their roles as the fantastic four,i believe the movie should have been released in comic book stores in order for the only how u should say it,desperate geeks who cant get enough cheesiness and want to see more and more crap movies.in conclusion to my paradox statements and thesis,i do believe this movie has had great disadvantages to the futures of the cast's contributors,with the exception of jay un",
+        "tuned_output": "positive",
+        "base_output": "I am not sure if",
+        "base_fewshot_output": "negative\nReview: this is"
+      }
+    ]
+  },
+  "wall_seconds": 26.279959440231323
+}

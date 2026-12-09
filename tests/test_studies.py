@@ -47,3 +47,26 @@ def test_results_are_filed_once_from_a_zip_and_a_folder_with_the_original_files_
 
 def test_an_empty_ledger_renders_without_inventing_rows(tmp_path):
     assert "No study results yet" in studies.render_studies_md(tmp_path / "none")
+
+
+def test_naming_a_study_in_the_campaign_command_runs_it_instead_of_failing_as_an_unknown_campaign(tmp_path, monkeypatch):
+    """An older copy of the Colab notebook runs `bench campaign gate`; that must start the gate study, not print 'unknown campaign'."""
+    from typer.testing import CliRunner
+    from infinitune import cli
+    from infinitune.bench import gate_cycles, throughput
+    seen = {}
+
+    def fake_gate(root, **kw):
+        seen["gate"] = kw
+        return {"status": "ok", "name": "gate_x"}
+
+    def fake_thr(root, **kw):
+        seen["throughput"] = kw
+        return {"status": "incomplete", "name": "thr_x"}
+    monkeypatch.setattr(gate_cycles, "run_gate_cycles", fake_gate)
+    monkeypatch.setattr(throughput, "run_throughput", fake_thr)
+    r = CliRunner().invoke(cli.app, ["bench", "campaign", "gate,throughput", "--root", str(tmp_path), "--quick", "--budget-minutes", "5"])
+    assert "gate" in seen and seen["gate"]["quick"] is True and seen["gate"]["budget_minutes"] == 5.0 and "throughput" in seen
+    assert "unknown campaign" not in r.output and r.exit_code == 0                       # "incomplete" (stopped by the time budget, resumable) is not a failure
+    bad = CliRunner().invoke(cli.app, ["bench", "campaign", "nonsense", "--root", str(tmp_path)])
+    assert bad.exit_code == 1 and "unknown campaign" in bad.output

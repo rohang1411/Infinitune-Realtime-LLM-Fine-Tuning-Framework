@@ -660,8 +660,10 @@ def bench_campaign(names: str = typer.Argument("core", help="Comma-separated cam
     import time as _time
     from infinitune.bench import run_preset
     from infinitune.bench.campaigns import get_campaign, total_minutes
+    wanted = [n.strip() for n in names.split(",") if n.strip()]
+    studies = [n for n in wanted if n in ("gate", "throughput", "serving")]            # the studies have their own commands; naming them here runs them with default settings
     try:
-        items = [it for n in names.split(",") for it in get_campaign(n.strip())]
+        items = [it for n in wanted if n not in studies for it in get_campaign(n)]
     except KeyError as exc:
         typer.echo(str(exc.args[0]), err=True)
         raise typer.Exit(1)
@@ -680,7 +682,21 @@ def bench_campaign(names: str = typer.Argument("core", help="Comma-separated cam
         results.append(run_preset(it.preset, root=Path(root), quick=quick, device=device, precision=precision, seed=it.seed, force=force, overrides=it.overrides))
     for r in results:
         _say(f"{r.get('variant', r['preset']):<48} {r['status']:<8} {r.get('reason') or ''}"[:200])
-    raise typer.Exit(0 if all(r["status"] in ("ok", "not_run") for r in results) else 2)
+    study_ok = True
+    for st in studies:
+        _say(f"study {st} (default settings)")
+        if st == "gate":
+            from infinitune.bench.gate_cycles import run_gate_cycles
+            sr = run_gate_cycles(Path(root), device=device, precision=precision, quick=quick, budget_minutes=budget_minutes)
+        elif st == "throughput":
+            from infinitune.bench.throughput import run_throughput
+            sr = run_throughput(Path(root), device=device, precision=precision, quick=quick)
+        else:
+            from infinitune.bench.serving_study import run_serving_study
+            sr = run_serving_study(Path(root), device=device, precision=precision, quick=quick)
+        _say(f"study {st}: status {sr['status']}; report {Path(root) / 'bench' / sr['name'] / 'report.md'}")
+        study_ok = study_ok and sr["status"] in ("ok", "incomplete")
+    raise typer.Exit(0 if all(r["status"] in ("ok", "not_run") for r in results) and study_ok else 2)
 
 
 @bench_app.command("gate")
