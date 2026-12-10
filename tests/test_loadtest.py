@@ -154,9 +154,13 @@ class Continuous(ServingBackend):
     continuous_batching = True
 
     def __init__(self):
+        import threading
         self.seen = []
         from concurrent.futures import ThreadPoolExecutor
         self.pool = ThreadPoolExecutor(8)
+        self.stream_started, self.stream_release = threading.Event(), threading.Event()
+        self.hold = threading.Event()
+        self.hold.set()                              # cleared by a test that needs requests to stay in flight
 
     def apply_adapter(self, version, uri, digest=None):
         pass
@@ -170,6 +174,7 @@ class Continuous(ServingBackend):
         self.seen.append(req)
 
         def work():
+            self.hold.wait(10)
             time.sleep(0.05)
             return GenResult(text="ok", prompt_tokens=1, completion_tokens=req.max_new_tokens, adapter=req.adapter, ttft_seconds=0.01)
         return self.pool.submit(work)
@@ -178,18 +183,23 @@ class Continuous(ServingBackend):
         return [self.submit_one(r).result() for r in requests]
 
     def stream(self, req):
-        time.sleep(0.2)
+        self.stream_started.set()
+        self.stream_release.wait(10)                 # held open until the test lets it finish, so slot use does not depend on timing
         yield "x"
 
 
 def test_direct_dispatcher_limits_inflight_and_releases_on_completion_and_on_refusal():
     be = Continuous()
+    be.hold.clear()                                                            # a and b stay in flight until released
     d = DirectDispatcher(be, max_inflight=2)
     a, b = d.submit(GenRequest(prompt="a", adapter="v1")), d.submit(GenRequest(prompt="b", adapter="v1"))
     with pytest.raises(QueueFull):
         d.submit(GenRequest(prompt="c", adapter="v1"))
+    be.hold.set()
     a.result(5), b.result(5)
-    time.sleep(0.01)
+    deadline = time.monotonic() + 5                                            # the slot is released by a done-callback, just after result()
+    while d.limiter.inflight and time.monotonic() < deadline:
+        time.sleep(0.005)
     assert d.limiter.inflight == 0 and d.stats()["rejected"] == 1 and d.stats()["peak_inflight"] == 2
     with pytest.raises(KeyError):
         d.submit(GenRequest(prompt="d", adapter="nope"))
@@ -215,8 +225,9 @@ def test_api_uses_direct_dispatch_for_continuous_engines_and_limits_streams_too(
         out = {}
         t = threading.Thread(target=lambda: out.setdefault("first", httpx.post(srv.url + "/v1/completions", json={"model": "v1", "prompt": "s", "stream": True}, timeout=10)))
         t.start()
-        time.sleep(0.08)
+        assert be.stream_started.wait(10)                                      # the first stream holds the only slot now
         second = httpx.post(srv.url + "/v1/completions", json={"model": "v1", "prompt": "s", "stream": True}, timeout=10)
+        be.stream_release.set()
         t.join()
         assert out["first"].status_code == 200 and second.status_code == 429      # the stream slot was taken
         assert httpx.post(srv.url + "/v1/completions", json={"model": "v1", "prompt": "s", "ignore_eos": "yes"}).status_code == 400
