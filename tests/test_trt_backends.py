@@ -79,9 +79,11 @@ def test_trtllm_serve_sends_the_adapter_in_lora_request_and_keeps_the_base_model
     be.apply_adapter("v1", str(bundle))
     out = be.generate_batch([GenRequest(prompt="hi", adapter="v1", max_new_tokens=5, ignore_eos=True), GenRequest(prompt="yo", max_new_tokens=3)])
     assert out[0].text == "[base|v1] hi" and out[0].completion_tokens == 5 and out[1].text == "[base|-] yo"
-    sent = state["log"][0][1]
+    # requests in one batch run concurrently, so find each by its prompt, not by arrival order
+    by_prompt = {body["prompt"]: body for _, body in state["log"]}
+    sent = by_prompt["hi"]
     assert sent["lora_request"] == {"lora_name": "v1", "lora_int_id": stable_lora_id("v1"), "lora_path": str(bundle.resolve())} and sent["ignore_eos"] is True
-    assert "lora_request" not in state["log"][1][1]
+    assert "lora_request" not in by_prompt["yo"]
     with pytest.raises(KeyError):
         be.generate_batch([GenRequest(prompt="x", adapter="missing")])
     assert be.continuous_batching is True
@@ -108,7 +110,7 @@ def test_triton_ensemble_needs_converted_weights_then_sends_the_task_id(server, 
     be.apply_adapter("v1", str(bundle))
     out = be.generate_batch([GenRequest(prompt="hello", adapter="v1", max_new_tokens=7, stop=["\n"], ignore_eos=True), GenRequest(prompt="base", max_new_tokens=2)])
     assert out[0].text == f"<{tid}> hello" and out[1].text == "<-> base"
-    path, sent = state["log"][0]
+    path, sent = next((path, body) for path, body in state["log"] if body["text_input"] == "hello")
     assert path == "/v2/models/ensemble/generate" and sent["max_tokens"] == 7 and sent["stop_words"] == ["\n"] and sent["lora_task_id"] == tid and sent["min_length"] == 7
     assert list(be.stream(GenRequest(prompt="s"))) == ["Hel", "lo"]
     assert be.health()["ok"] is True and be.health()["dialect"] == "ensemble"
