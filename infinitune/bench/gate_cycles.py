@@ -41,6 +41,8 @@ CYCLE_STEPS = 180                       # 180 steps x batch 8 = 1,440 rows per c
 CYCLE_BATCH = 8
 N_EVAL = 500                            # trusted, balanced, from the test split
 SWEEP_MARGINS = (0.0, 0.01, 0.02, 0.03, 0.05)
+# The confirmation run: the margin picked after looking at the seed-42 sweep, tested on fresh training data (a new seed) with more cycles per level.
+CONFIRM = {"margin": 0.03, "seed": 43, "reps": 5}
 
 
 @dataclass(frozen=True)
@@ -162,7 +164,7 @@ def run_gate_cycles(root: Path, *, device: Optional[str] = None, precision: Opti
     n_chunks = 1 + len(levels) * reps
     rows_per_cycle = steps * CYCLE_BATCH
     p = replace(base_p, max_steps=steps, batch_size=CYCLE_BATCH, grad_accum=1, eval_rows=n_eval, train_rows=min(rows_per_cycle * n_chunks, 24000), few_shot_k=0)
-    name = name or f"gate_{PRESET}" + (f"__margin{margin}" if margin else "") + ("_quick" if quick else "")
+    name = name or f"gate_{PRESET}" + (f"__margin{margin}" if margin else "") + (f"__seed{seed}" if seed != 42 else "") + ("_quick" if quick else "")      # another seed must not resume from these cycles
     out_dir = Path(root) / "bench" / name
     out_dir.mkdir(parents=True, exist_ok=True)
     store_dir = Path(root) / "gate_store" / name                  # outside bench/, so the big per-run folders are not in the results zip

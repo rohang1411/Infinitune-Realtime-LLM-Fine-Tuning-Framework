@@ -70,3 +70,17 @@ def test_naming_a_study_in_the_campaign_command_runs_it_instead_of_failing_as_an
     assert "unknown campaign" not in r.output and r.exit_code == 0                       # "incomplete" (stopped by the time budget, resumable) is not a failure
     bad = CliRunner().invoke(cli.app, ["bench", "campaign", "nonsense", "--root", str(tmp_path)])
     assert bad.exit_code == 1 and "unknown campaign" in bad.output
+
+
+def test_gate_confirm_runs_the_preset_margin_on_a_new_seed(tmp_path, monkeypatch):
+    from typer.testing import CliRunner
+    from infinitune import cli
+    from infinitune.bench import gate_cycles
+    seen = {}
+
+    def fake_gate(root, **kw):
+        seen.update(kw)
+        return {"status": "ok", "name": "gate_x"}
+    monkeypatch.setattr(gate_cycles, "run_gate_cycles", fake_gate)
+    r = CliRunner().invoke(cli.app, ["bench", "campaign", "gate-confirm", "--root", str(tmp_path)])
+    assert r.exit_code == 0 and (seen["margin"], seen["seed"], seen["reps"]) == (0.03, 43, 5)

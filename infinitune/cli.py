@@ -661,7 +661,7 @@ def bench_campaign(names: str = typer.Argument("core", help="Comma-separated cam
     from infinitune.bench import run_preset
     from infinitune.bench.campaigns import get_campaign, total_minutes
     wanted = [n.strip() for n in names.split(",") if n.strip()]
-    studies = [n for n in wanted if n in ("gate", "throughput", "serving")]            # the studies have their own commands; naming them here runs them with default settings
+    studies = [n for n in wanted if n in ("gate", "gate-confirm", "throughput", "serving")]            # the studies have their own commands; naming them here runs them with default settings
     try:
         items = [it for n in wanted if n not in studies for it in get_campaign(n)]
     except KeyError as exc:
@@ -685,9 +685,9 @@ def bench_campaign(names: str = typer.Argument("core", help="Comma-separated cam
     study_ok = True
     for st in studies:
         _say(f"study {st} (default settings)")
-        if st == "gate":
-            from infinitune.bench.gate_cycles import run_gate_cycles
-            sr = run_gate_cycles(Path(root), device=device, precision=precision, quick=quick, budget_minutes=budget_minutes)
+        if st in ("gate", "gate-confirm"):
+            from infinitune.bench.gate_cycles import CONFIRM, run_gate_cycles
+            sr = run_gate_cycles(Path(root), device=device, precision=precision, quick=quick, budget_minutes=budget_minutes, **(CONFIRM if st == "gate-confirm" else {}))
         elif st == "throughput":
             from infinitune.bench.throughput import run_throughput
             sr = run_throughput(Path(root), device=device, precision=precision, quick=quick)
