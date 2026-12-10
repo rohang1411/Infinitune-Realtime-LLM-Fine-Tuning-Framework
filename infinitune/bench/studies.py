@@ -14,7 +14,7 @@ from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from infinitune.bench.env import gpu_name
 
-KINDS = {"gate_cycles": "gate_result.json", "throughput": "throughput_result.json", "serving": "serving_result.json"}
+KINDS = {"gate_cycles": "gate_result.json", "throughput": "throughput_result.json", "serving": "serving_result.json", "loadtest": "loadtest_result.json"}
 _NAMES = set(KINDS.values())
 _EXTRAS = ("report.md", "cycles.jsonl")
 
@@ -41,6 +41,10 @@ def _compact(res: Dict[str, Any]) -> Dict[str, Any]:
     """What goes into the index line (the full file is kept beside it)."""
     if res["kind"] == "gate_cycles":
         return {"config": res.get("config"), "summary": res.get("summary"), "margin_sweep": res.get("margin_sweep"), "v1": {k: (res.get("v1") or {}).get(k) for k in ("promoted", "candidate_score", "incumbent_score")}}
+    if res["kind"] == "loadtest":
+        from infinitune.bench.load_study import summary_rows
+        return {"config": res.get("config"), "adapters": {"base_model": (res.get("adapters") or {}).get("base_model")}, "rows": summary_rows(res),
+                "capacity": [{"engine": e["engine"], **{k: (e.get("capacity") or {}).get(k) for k in ("status", "reason", "check")}} for e in res.get("engines", []) if e.get("capacity")]}
     if res["kind"] == "serving":
         return {"config": res.get("config"), "adapters": {"base_model": (res.get("adapters") or {}).get("base_model")},
                 "engines": [{k: e.get(k) for k in ("engine", "status", "reason", "device", "precision", "version", "first_adapter_load_seconds", "swap", "agreement_with_peft", "note")} |
@@ -135,17 +139,36 @@ def _serving_section(e: Dict[str, Any]) -> List[str]:
     return L
 
 
+def _loadtest_section(e: Dict[str, Any]) -> List[str]:
+    cfg = e.get("config") or {}
+    L = [f"{(e.get('adapters') or {}).get('base_model')} + one LoRA adapter; open-loop Poisson load, {cfg.get('duration_s')} s per level, {cfg.get('max_tokens')} output tokens, "
+         f"SLO p95 <= {cfg.get('slo_p95_ms')} ms and errors <= {cfg.get('max_error_rate')}.", "",
+         "| engine | path | status | max req/s at SLO | per GPU | p95 ms there | TTFT p95 ms there | tok/s there | saturated |", "|---|---|---|---|---|---|---|---|---|"]
+    for r in e.get("rows") or []:
+        if r.get("status") != "ok":
+            L.append(f"| {r['engine']} | - | {r.get('status')}: {str(r.get('reason'))[:80]} | | | | | | |")
+            continue
+        L.append(f"| {r['engine']}{' (SIMULATED, not a measurement)' if r.get('simulated') else ''} | {r['path']} | ok | {_f(r.get('max_qps_at_slo'))} | {_f(r.get('max_qps_per_gpu_at_slo'))} | "
+                 f"{_f(r.get('p95_ms_at_max'), 0)} | {_f(r.get('ttft_p95_ms_at_max'), 0)} | {_f(r.get('tokens_per_second_at_max'), 0)} | {'yes' if r.get('saturated') else 'no (lower bound)'} |")
+    for c in e.get("capacity") or []:
+        ck = c.get("check") or {}
+        if c.get("status") == "ok":
+            L.append(f"\nEstimator ({c['engine']}): calibrated prediction {_f(ck.get('predicted_qps_at_slo'))} req/s vs measured {_f(ck.get('measured_max_qps_at_slo'))} "
+                     f"(error {_f((ck.get('relative_error') or 0) * 100, 0)}%, {'out of sample' if ck.get('independent') else 'not independent'}).")
+    return L
+
+
 def render_studies_md(studies_dir: Path) -> str:
     entries = load(studies_dir)
-    L = ["# Studies: promotion gate on real fine-tunes, training speed and memory", "",
+    L = ["# Studies: promotion gate on real fine-tunes, training speed and memory, serving and load tests", "",
          "Generated from `reports/studies/index.jsonl` by `infinitune bench ingest`; do not edit by hand. Each section links to the original result file "
          "(per-cycle decisions, per-round measurements, the full config and environment).", ""]
     if not entries:
         return "\n".join(L + ["No study results yet."])
-    titles = {"gate_cycles": "Promotion-gate cycles", "throughput": "Training speed and memory vs plain HF Trainer", "serving": "Serving: PEFT, vLLM, llama.cpp"}
+    titles = {"gate_cycles": "Promotion-gate cycles", "throughput": "Training speed and memory vs plain HF Trainer", "serving": "Serving: PEFT, vLLM, llama.cpp", "loadtest": "Fixed-QPS load test and capacity at a latency SLO"}
     for e in entries:
         L += [f"## {titles[e['kind']]}: {e['ingested_at'][:10]} {'QUICK (smoke, not a result) ' if e.get('quick') else ''}{e.get('label') or ''} [{e['entry_id']}]({e['file']})", "",
               f"Hardware {e.get('hardware')}; code `{e.get('code')}`; status {e.get('status')}; wall {_f(e.get('wall_seconds'), 0)} s.", ""]
-        L += {"gate_cycles": _gate_section, "throughput": _throughput_section, "serving": _serving_section}[e["kind"]](e)
+        L += {"gate_cycles": _gate_section, "throughput": _throughput_section, "serving": _serving_section, "loadtest": _loadtest_section}[e["kind"]](e)
         L.append("")
     return "\n".join(L)

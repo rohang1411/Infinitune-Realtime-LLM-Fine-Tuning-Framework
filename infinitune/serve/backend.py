@@ -22,6 +22,7 @@ class GenRequest:
     adapter: Optional[str] = None            # version name; None = the promoted one
     request_id: str = ""
     enqueued_at: float = 0.0
+    ignore_eos: bool = False                 # keep generating to max_new_tokens (fixed-length output for load tests)
 
 
 @dataclass

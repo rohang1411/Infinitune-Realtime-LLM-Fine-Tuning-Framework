@@ -350,6 +350,9 @@ def _train(store, run_id, cfg, d: Path, tokenizer, model, records, max_dev_gen, 
                 raise
             if not math.isfinite(loss):
                 raise RunFailed(f"loss became {loss} at step {step}; lower the learning rate or check the data")
+            if first_loss[0] is not None and step >= 3 and loss > max(10.0 * first_loss[0], first_loss[0] + 20.0):
+                # finite but exploded (seen on Apple MPS with a huge learning rate, where the loss saturated instead of becoming NaN)
+                raise RunFailed(f"loss diverged at step {step}: {loss:.3g} against {first_loss[0]:.3g} at the first step; lower the learning rate or check the data")
             sched.step()
             step += 1
             dt = time.perf_counter() - t0
@@ -371,8 +374,14 @@ def _train(store, run_id, cfg, d: Path, tokenizer, model, records, max_dev_gen, 
                     store.log_metrics(run_id, step, {"dev_loss": dl})
         train_seconds = time.perf_counter() - t_train
 
-    store.transition(run_id, "finishing")
+    with torch.no_grad():                                          # weights that are NaN/inf can come with a finite logged loss on some devices
+        bad = sum(int((~torch.isfinite(p)).any().item()) for p in trainable)
+    if bad:
+        raise RunFailed(f"{bad} trained tensors hold NaN or inf values after training; lower the learning rate or check the data")
     dl = dev_loss()
+    if dl is not None and not math.isfinite(dl):
+        raise RunFailed(f"the dev loss is {dl} after training; lower the learning rate or check the data")
+    store.transition(run_id, "finishing")
     dev_acc = None
     if canonical == "classification" and dev_idx and max_dev_gen > 0:
         dev_acc = _dev_accuracy(net, tok, engine, [records[i] for i in dev_idx[:max_dev_gen]], cfg, device, lm)
