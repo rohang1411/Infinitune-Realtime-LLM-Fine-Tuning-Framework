@@ -82,6 +82,31 @@ def doctor(json_out: bool = typer.Option(False, "--json"), no_probe: bool = type
             _say(f"  - {f_['issue']}\n      {f_['command']}")
 
 
+@data_app.command("ingest-media")
+def data_ingest_media(paths: List[Path] = typer.Argument(..., help="Video/audio files or folders"), out: Path = typer.Option(..., "--out", help="Output JSONL (a .manifest.json is written beside it)"),
+                      mode: str = typer.Option("cpt", help="cpt = {text} windows for continued pre-training; continuation = {prompt, completion} pairs of consecutive windows"),
+                      engine: str = typer.Option("auto", help="auto | faster-whisper | transformers"), model: Optional[str] = typer.Option(None, help="Whisper size or model id (default: small)"),
+                      language: Optional[str] = typer.Option(None, help="Force a language code, e.g. en"), window_s: float = typer.Option(60.0, help="Longest window of transcript per row (seconds)"),
+                      redact_pii: bool = typer.Option(False, "--redact-pii", help="Mask e-mails, phone numbers, card numbers and similar in the transcript"),
+                      max_seconds: Optional[float] = typer.Option(None, help="Only the first N seconds of each file"), json_out: bool = typer.Option(False, "--json")):
+    """FFmpeg + Whisper: turn video or audio files into training rows (timed transcript windows with their source file hash)."""
+    from infinitune.data.media import MediaError, get_transcriber, ingest_media
+    try:
+        tr = get_transcriber(engine, model, **({"language": language} if language else {}))
+        m = ingest_media(paths, out, transcriber=tr, mode=mode, window_s=window_s, redact_pii=redact_pii, max_seconds=max_seconds)
+    except (MediaError, ValueError) as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(1)
+    if json_out:
+        _emit_json(m)
+        return
+    for f in m["files"]:
+        _say(f"{f['status']:<8} {Path(f['file']).name}: " + (f"{f.get('audio_seconds')} s audio, {f.get('kept_segments')}/{f.get('segments')} segments kept, {f.get('records')} rows"
+                                                         if f["status"] == "ok" else str(f.get("reason"))))
+    _say(f"{m['records']} rows -> {out} ({m['audio_seconds']:.0f} s of audio; dropped segments {m['dropped'] or 'none'}); manifest {out}.manifest.json")
+    raise typer.Exit(0 if any(f["status"] == "ok" for f in m["files"]) else 2)
+
+
 @data_app.command("inspect")
 def data_inspect(path: str, expect: Optional[str] = typer.Option(None, help="Force a canonical format instead of detecting"), limit: Optional[int] = typer.Option(5000, help="Rows to read"),
                  max_seq: Optional[int] = typer.Option(None, help="Check truncation against this length"), tokenizer: Optional[str] = typer.Option(None, help="Model id for exact token counts"),
@@ -257,11 +282,14 @@ def serve(base_model: str = typer.Argument(..., help="Base model id, e.g. distil
           shadow: bool = typer.Option(False, help="Mirror requests to the candidate and discard its answers"),
           api_key: Optional[str] = typer.Option(None, envvar="INFINITUNE_API_KEY", help="Require this bearer key on /v1/*"),
           feedback_dir: Optional[Path] = typer.Option(None, help="Collect feedback events at POST /v1/feedback into this directory (PII is redacted on the way in)"),
-          backend_kind: str = typer.Option("peft", "--backend", help="peft (in-process reference engine), vllm or llama.cpp (drive a running server; untested against the real servers)"),
+          backend_kind: str = typer.Option("peft", "--backend", help="peft (in-process reference engine); vllm, llama.cpp, trtllm (trtllm-serve) or triton (Triton + TensorRT-LLM) drive a running server (triton/trtllm never run against real servers); simulated = no model, for load-test checks"),
           server_url: Optional[str] = typer.Option(None, help="With --backend vllm|llama.cpp: the engine's base URL, e.g. http://127.0.0.1:8001"),
           server_model: Optional[str] = typer.Option(None, help="With a remote backend: what that server calls the base model (default: the BASE_MODEL argument)"),
-          host: str = "127.0.0.1", port: int = 8000, device: str = "cpu", max_batch: int = 8):
-    """Serve adapters through an OpenAI-compatible API (reference PEFT engine: correct, not fast)."""
+          host: str = "127.0.0.1", port: int = 8000, device: str = "cpu", max_batch: int = 8,
+          dtype: Optional[str] = typer.Option(None, help="PEFT engine weights: float32 | float16 | bfloat16 (default: float16 on cuda, else float32)"),
+          max_inflight: int = typer.Option(256, help="Requests in flight (queued or running) before the API answers 429"),
+          max_seq_length: int = typer.Option(512, help="PEFT engine: longest prompt kept (tokens)")):
+    """Serve adapters through an OpenAI-compatible API (reference PEFT engine: correct, not fast; or a remote engine; or the simulated engine for load-test checks)."""
     import uvicorn
     from infinitune.serve import AdapterRouter, create_serving_app
     from infinitune.serve.backend import AdapterRejected
@@ -280,16 +308,27 @@ def serve(base_model: str = typer.Argument(..., help="Base model id, e.g. distil
         raise typer.Exit(1)
     if backend_kind == "peft":
         from infinitune.serve.peft_backend import PeftBackend
-        backend = PeftBackend(base_model, device=device)
-    elif backend_kind in ("vllm", "llama.cpp"):
+        backend = PeftBackend(base_model, device=device, dtype=dtype or ("float16" if device == "cuda" else "float32"), max_seq_length=max_seq_length)
+    elif backend_kind in ("vllm", "llama.cpp", "trtllm"):
         if not server_url:
             typer.echo(f"--backend {backend_kind} needs --server-url", err=True)
             raise typer.Exit(1)
         from infinitune.serve.remote_backends import LlamaCppBackend, VllmBackend
-        cls = VllmBackend if backend_kind == "vllm" else LlamaCppBackend
-        backend = cls(server_url, base_model=base_model, base_model_alias=server_model)
+        from infinitune.serve.trt_backends import TrtllmServeBackend
+        cls = {"vllm": VllmBackend, "llama.cpp": LlamaCppBackend, "trtllm": TrtllmServeBackend}[backend_kind]
+        backend = cls(server_url, base_model=base_model, base_model_alias=server_model, workers=max_inflight)
+    elif backend_kind == "triton":
+        if not server_url:
+            typer.echo("--backend triton needs --server-url", err=True)
+            raise typer.Exit(1)
+        from infinitune.serve.trt_backends import TritonTrtllmBackend
+        backend = TritonTrtllmBackend(server_url, base_model=base_model, triton_model=server_model or "ensemble", workers=max_inflight)
+    elif backend_kind == "simulated":
+        from infinitune.serve.sim_backend import SimBackend
+        backend = SimBackend()
+        typer.echo("SIMULATED engine: no model runs; numbers describe its cost model only (for load-test checks)", err=True)
     else:
-        typer.echo(f"unknown --backend {backend_kind!r}: use peft, vllm or llama.cpp", err=True)
+        typer.echo(f"unknown --backend {backend_kind!r}: use peft, vllm, llama.cpp, trtllm, triton or simulated", err=True)
         raise typer.Exit(1)
     try:
         for name, path in pairs:
@@ -302,7 +341,8 @@ def serve(base_model: str = typer.Argument(..., help="Base model id, e.g. distil
     if feedback_dir:
         from infinitune.feedback.store import FeedbackStore
         fb = FeedbackStore(feedback_dir, redact=True)
-    uvicorn.run(create_serving_app(backend, router, api_key=api_key, max_batch=max_batch, feedback=fb), host=host, port=port, log_level="warning")
+    uvicorn.run(create_serving_app(backend, router, api_key=api_key, max_batch=max_batch, feedback=fb, max_inflight=max_inflight), host=host, port=port,
+                log_level="warning", backlog=4096)
 
 
 @runs_app.command("list")
@@ -570,6 +610,88 @@ def quickstart(directory: Path = typer.Option(Path("infinitune-quickstart"), hel
     check(cfg, data=str(csv), machine=None, ram_gb=None, offline=False, tokenizer=None, json_out=False)
 
 
+@app.command("loadtest")
+def loadtest_cmd(url: str = typer.Argument(..., help="Base URL of any OpenAI-compatible server: infinitune serve, vLLM, llama.cpp, trtllm-serve"),
+                 model: str = typer.Option("promoted", help="The model / adapter name to request"), prompts: Optional[Path] = typer.Option(None, help="A text file, one prompt per line (default: built-in short prompts)"),
+                 levels: str = typer.Option("0.5,1,2,4,8,16,32", help="Offered request rates, ascending (req/s)"), duration: float = typer.Option(30.0, help="Seconds per level"),
+                 warmup: float = typer.Option(5.0, help="Seconds at the start of each level not counted"), max_tokens: int = typer.Option(128),
+                 slo_p95_ms: float = typer.Option(2000.0), slo_ttft_p95_ms: Optional[float] = typer.Option(None), max_error_rate: float = typer.Option(0.01),
+                 no_stream: bool = typer.Option(False, "--no-stream", help="Non-streaming requests (no time to first token)"), chat: bool = typer.Option(False, "--chat", help="Use /v1/chat/completions"),
+                 no_ignore_eos: bool = typer.Option(False, "--no-ignore-eos", help="Let outputs stop at end-of-sequence (output length then varies)"),
+                 api_key: Optional[str] = typer.Option(None, envvar="INFINITUNE_API_KEY"), gpus: int = typer.Option(1, help="GPUs behind the server, for the per-GPU figure"),
+                 arrival: str = typer.Option("poisson", help="poisson | uniform"), out: Optional[Path] = typer.Option(None, help="Write the full result JSON here (and a .md beside it)"),
+                 json_out: bool = typer.Option(False, "--json")):
+    """Fixed-QPS open-loop load test of a running server: latency p50/p95/p99, time to first token, 429/error/timeout rates, and the highest rate that meets a p95 SLO."""
+    from infinitune.serve.loadtest import SLO, LoadSpec, render_markdown, sweep
+    try:
+        lv = sorted(float(x) for x in levels.split(",") if x.strip())
+    except ValueError:
+        typer.echo("--levels must be comma-separated numbers", err=True)
+        raise typer.Exit(1)
+    plist = [l.strip() for l in prompts.read_text(encoding="utf-8").splitlines() if l.strip()] if prompts else \
+        [f"Write two sentences about topic number {i}: why it matters and one common mistake people make." for i in range(32)]
+    spec = LoadSpec(url=url, prompts=plist, model=model, duration_s=duration, warmup_s=warmup, max_tokens=max_tokens, stream=not no_stream, chat=chat,
+                    ignore_eos=not no_ignore_eos, api_key=api_key, arrival=arrival, timeout_s=max(60.0, slo_p95_ms / 100))
+    res = sweep(spec, lv, SLO(p95_latency_ms=slo_p95_ms, max_error_rate=max_error_rate, p95_ttft_ms=slo_ttft_p95_ms), gpus=gpus,
+                on_level=lambda r: _say(f"{r['qps']:g} req/s: p95 {r['latency_ms']['p95']} ms, errors {r['error_rate']} -> {r['slo']['verdict']}"))
+    if out:
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(json.dumps(res, indent=2), encoding="utf-8")
+        out.with_suffix(".md").write_text(render_markdown(res), encoding="utf-8")
+    if json_out:
+        _emit_json(res)
+    else:
+        typer.echo(render_markdown(res))
+    raise typer.Exit(0 if res["max_qps_at_slo"] is not None else 2)
+
+
+@app.command("capacity")
+def capacity_cmd(model: str = typer.Argument(..., help="Model id or local folder (its config.json gives the architecture)"), gpu: str = typer.Option("t4", help="Catalog GPU id, e.g. t4, l4, a100_80"),
+                 prompt_tokens: int = typer.Option(256), output_tokens: int = typer.Option(128), slo_p95_ms: float = typer.Option(2000.0),
+                 slo_ttft_p95_ms: Optional[float] = typer.Option(None), dtype: str = typer.Option("fp16", help="Weight precision: fp16 | bf16 | fp8 | int8 | int4"),
+                 gpu_mem_util: float = typer.Option(0.9, help="Share of GPU memory the engine may use (vLLM --gpu-memory-utilization)"),
+                 max_num_seqs: int = typer.Option(256, help="Engine limit on sequences in flight"), max_loras: int = typer.Option(1), lora_rank: int = typer.Option(16),
+                 calibration: Optional[Path] = typer.Option(None, help="A calibration JSON saved earlier with --save-calibration"),
+                 calibrate_from: Optional[Path] = typer.Option(None, help="A load-test result JSON (infinitune loadtest --out, or loadtest_result.json) to calibrate against"),
+                 save_calibration: Optional[Path] = typer.Option(None, help="Write the fitted calibration here"),
+                 json_out: bool = typer.Option(False, "--json")):
+    """Serving capacity ESTIMATE: KV-cache memory, sequences in flight, and requests/s one GPU can serve within a p95 latency SLO."""
+    from infinitune.fit.check import UnknownModel, resolve_arch
+    from infinitune.serve import capacity as C
+    try:
+        arch, src, _ = resolve_arch(model)
+        w = C.Workload(prompt_tokens, output_tokens, slo_p95_ms, slo_ttft_p95_ms)
+        m = C.cost_model_from_hardware(arch, C.gpu_spec(gpu), w, dtype=dtype, gpu_mem_util=gpu_mem_util, max_num_seqs=max_num_seqs, max_loras=max_loras, lora_rank=lora_rank)
+        cal = C.Calibration.load(calibration) if calibration else C.Calibration()
+        check = None
+        if calibrate_from:
+            sw = json.loads(calibrate_from.read_text(encoding="utf-8"))
+            if sw.get("kind") == "loadtest":                 # a study result: take the first real engine's sweep (direct to the engine when there is one)
+                eng = next((e for e in sw.get("engines", []) if e.get("status") == "ok" and not e.get("simulated")), None)
+                if eng is None:
+                    raise ValueError("the load-test result has no engine that ran a real model")
+                sw = (eng.get("paths") or {}).get("direct") or (eng.get("paths") or {}).get("via_infinitune")
+            cal, check = C.calibrate(m, w, sw)
+            if save_calibration:
+                cal.save(save_calibration)
+    except (UnknownModel, KeyError, ValueError) as exc:
+        typer.echo(str(exc.args[0] if exc.args else exc), err=True)
+        raise typer.Exit(1)
+    p = C.predict(m, w, cal)
+    p["architecture_source"] = src
+    if check is not None:
+        p["calibration_check"] = check
+    if json_out:
+        _emit_json(p)
+    else:
+        typer.echo(C.render_markdown(p))
+        if check is not None:
+            typer.echo(f"Calibration check: predicted {check['predicted_qps_at_slo']} req/s at the SLO vs measured {check['measured_max_qps_at_slo']} "
+                       f"(error {check.get('relative_error')}; uncalibrated error {check.get('uncalibrated_relative_error')}; "
+                       f"{'out of sample' if check['independent'] else 'NOT independent'})")
+    raise typer.Exit(0 if p["fits"] else 2)
+
+
 bench_app = typer.Typer(no_args_is_help=True, help="One-command benchmark presets: train, generate on held-out rows, score, compare with the base model.")
 app.add_typer(bench_app, name="bench")
 
@@ -652,7 +774,7 @@ def bench_ledger(ledger_dir: Path = typer.Option(Path("reports/ledger")), result
 
 
 @bench_app.command("campaign")
-def bench_campaign(names: str = typer.Argument("core", help="Comma-separated campaign names: core, seeds, ablations"), root: Path = typer.Option(DEFAULT_ROOT),
+def bench_campaign(names: str = typer.Argument("core", help="Comma-separated campaign names: core, seeds, ablations, qlora; studies: gate, gate-confirm, throughput, serving, loadtest"), root: Path = typer.Option(DEFAULT_ROOT),
                    quick: bool = typer.Option(False, "--quick"), device: Optional[str] = typer.Option(None), precision: Optional[str] = typer.Option(None),
                    budget_minutes: Optional[float] = typer.Option(None, help="Stop starting new runs after this many minutes (a running one is not interrupted)"),
                    list_only: bool = typer.Option(False, "--list", help="Print the runs and the estimated time, then stop"), force: bool = typer.Option(False)):
@@ -661,7 +783,7 @@ def bench_campaign(names: str = typer.Argument("core", help="Comma-separated cam
     from infinitune.bench import run_preset
     from infinitune.bench.campaigns import get_campaign, total_minutes
     wanted = [n.strip() for n in names.split(",") if n.strip()]
-    studies = [n for n in wanted if n in ("gate", "gate-confirm", "throughput", "serving")]            # the studies have their own commands; naming them here runs them with default settings
+    studies = [n for n in wanted if n in ("gate", "gate-confirm", "throughput", "serving", "loadtest")]            # the studies have their own commands; naming them here runs them with default settings
     try:
         items = [it for n in wanted if n not in studies for it in get_campaign(n)]
     except KeyError as exc:
@@ -691,6 +813,9 @@ def bench_campaign(names: str = typer.Argument("core", help="Comma-separated cam
         elif st == "throughput":
             from infinitune.bench.throughput import run_throughput
             sr = run_throughput(Path(root), device=device, precision=precision, quick=quick)
+        elif st == "loadtest":
+            from infinitune.bench.load_study import run_load_study
+            sr = run_load_study(Path(root), device=device, precision=precision, quick=quick)
         else:
             from infinitune.bench.serving_study import run_serving_study
             sr = run_serving_study(Path(root), device=device, precision=precision, quick=quick)
@@ -740,6 +865,32 @@ def bench_serving(root: Path = typer.Option(DEFAULT_ROOT), engines: str = typer.
                             llama_cpp_dir=llama_cpp_dir, quick=quick)
     for e in res["engines"]:
         _say(f"{e['engine']:<9} {e['status']:<8} {e.get('reason') or ''}"[:200])
+    _say(f"status {res['status']}: {Path(root) / 'bench' / res['name'] / 'report.md'}")
+    raise typer.Exit(0 if res["status"] == "ok" else 2)
+
+
+@bench_app.command("loadtest")
+def bench_loadtest(root: Path = typer.Option(DEFAULT_ROOT), engines: str = typer.Option("peft,vllm", help="Comma-separated: peft, vllm, simulated (no model; for checks)"),
+                   slo_p95_ms: float = typer.Option(2000.0, help="p95 end-to-end latency SLO in milliseconds"), slo_ttft_p95_ms: Optional[float] = typer.Option(None, help="Optional p95 time-to-first-token SLO (ms)"),
+                   levels: str = typer.Option(",".join(str(x) for x in (0.25, 0.5, 1, 2, 4, 8, 16, 32, 64)), help="Offered request rates to try, ascending (req/s)"),
+                   duration: float = typer.Option(30.0, help="Seconds per level"), max_tokens: int = typer.Option(128, help="Output tokens per request (fixed with ignore_eos)"),
+                   max_error_rate: float = typer.Option(0.01, help="Largest share of 429s, failures and timeouts that still meets the SLO"),
+                   vllm_python: Optional[str] = typer.Option(None, help="Python of an environment that has vLLM installed"), no_direct: bool = typer.Option(False, "--no-direct", help="Skip the direct-to-vLLM sweep"),
+                   steps: int = typer.Option(60, help="Training steps for the adapter (reused if the serving study already made one)"),
+                   quick: bool = typer.Option(False, "--quick", help="A smoke check (short levels, few tokens). Not a result."), seed: int = typer.Option(42),
+                   device: Optional[str] = typer.Option(None), precision: Optional[str] = typer.Option(None)):
+    """Fixed-QPS open-loop load test of the OpenAI-compatible serving layer: p50/p95/p99 latency, TTFT, 429/error rate, and the maximum request rate per GPU at a p95 SLO."""
+    from infinitune.bench.load_study import run_load_study, summary_rows
+    try:
+        lv = sorted(float(x) for x in levels.split(",") if x.strip())
+    except ValueError:
+        typer.echo("--levels must be comma-separated numbers", err=True)
+        raise typer.Exit(1)
+    res = run_load_study(Path(root), engines=tuple(x.strip() for x in engines.split(",") if x.strip()), levels=lv, slo_p95_ms=slo_p95_ms, slo_ttft_p95_ms=slo_ttft_p95_ms,
+                         max_error_rate=max_error_rate, duration_s=duration, max_tokens=max_tokens, vllm_python=vllm_python, vllm_direct=not no_direct, steps=steps,
+                         quick=quick, seed=seed, device=device, precision=precision)
+    for r in summary_rows(res):
+        _say(f"{r['engine']:<10} {r['path']:<15} {r['status']:<8} " + (f"max {r['max_qps_at_slo']} req/s at the SLO ({r['max_qps_per_gpu_at_slo']} per GPU)" if r["status"] == "ok" else str(r.get("reason")))[:200])
     _say(f"status {res['status']}: {Path(root) / 'bench' / res['name'] / 'report.md'}")
     raise typer.Exit(0 if res["status"] == "ok" else 2)
 

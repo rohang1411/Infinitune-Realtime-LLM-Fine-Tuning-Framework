@@ -1,0 +1,9 @@
+# trtllm-serve options for serving InfiniTune LoRA adapters (NOT RUN: written from the TensorRT-LLM LoRA documentation,
+# https://nvidia.github.io/TensorRT-LLM/features/lora.html, never started on real hardware).
+# Start:  trtllm-serve Qwen/Qwen2.5-0.5B --port 8001 --config configs/serving/tensorrt_llm/trtllm_serve_lora.yaml
+# Then:   python -m infinitune.cli serve Qwen/Qwen2.5-0.5B --backend trtllm --server-url http://127.0.0.1:8001 -a v1=<bundle>
+# The backend sends lora_request {lora_name, lora_int_id, lora_path} with each request; the adapter folder is loaded on first use.
+lora_config:
+  lora_target_modules: ['attn_q', 'attn_k', 'attn_v', 'attn_dense', 'mlp_h_to_4h', 'mlp_4h_to_h', 'mlp_gate']
+  max_lora_rank: 64          # at least the largest adapter rank you will serve (InfiniTune presets use 16)
+  max_loras: 4               # adapters resident on the GPU at once (also sizes the GPU LoRA cache)
