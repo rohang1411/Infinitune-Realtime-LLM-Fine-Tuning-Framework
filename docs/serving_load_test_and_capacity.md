@@ -23,7 +23,7 @@ A closed-loop tester (N clients that each wait for an answer) slows down with th
 
 Per level it reports:
 
-- offered and achieved requests/s (achieved = successful completions inside the measurement window / window length),
+- offered and achieved requests/s (achieved = successful completions inside a window as long as the measurement window but shifted later by the median latency, divided by its length; without the shift, requests still in flight when the window closes would be missed and a server that keeps up would look about latency / window slower),
 - end-to-end latency p50/p95/p99 and mean, **measured from the scheduled send time** (time spent waiting because the client fell behind counts),
 - time to first token p50/p95/p99 (streaming requests; the first SSE chunk that carries text),
 - generated tokens/s and mean output tokens (`usage` when the server reports it, else the number of text chunks),
@@ -88,7 +88,7 @@ maximum (light load), one scale on the engine time, a fixed cost per decode step
 non-negative least squares on mean latency and time to first token, with concurrency from Little's law; the p95/mean ratio becomes the tail
 factor. It then predicts the maximum rate at the SLO and compares it with the measured one. Because the fit uses only levels below the
 measured maximum, that comparison is out of sample (`independent: true`); with fewer than two such levels every passing level is used and the
-check is marked not independent. Use `--calibration cal.json` afterwards to plan other workloads on the same engine and GPU.
+check is marked not independent. If the overhead terms absorb all of the latency (light-load levels where latency hardly changes with load, or a coarse timer), the overheads cannot be identified and only the engine scale is fitted; the calibration's `fit.fitted` field says which. Use `--calibration cal.json` afterwards to plan other workloads on the same engine and GPU.
 
 What the tests show (CPU, not hardware): on synthetic sweeps generated from a system 1.5x slower than the nominal model with 20 ms of API
 overhead, calibration recovers 1.5x and 20 ms and predicts the maximum rate within 5% (uncalibrated it is off by more than 20%). Against the

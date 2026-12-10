@@ -324,6 +324,8 @@ def _train(store, run_id, cfg, d: Path, tokenizer, model, records, max_dev_gen, 
         step, order, losses, tokens_seen, first_loss[0] = st["step"], list(st["order"]), list(st["losses"]), st["tokens_seen"], st["first_loss"]
         store.emit(run_id, "resumed", {"from": ck.name, "step": step})
 
+    diverge_nats = math.log(max(2, len(tok)))                     # ln(vocabulary): the loss of a uniform guess
+    dev_loss_start = None if resume else dev_loss()               # to tell a run that made the model worse than it started
     with SleepInhibitor():
         t_train = time.perf_counter()
         while step < tr["max_steps"]:
@@ -350,8 +352,9 @@ def _train(store, run_id, cfg, d: Path, tokenizer, model, records, max_dev_gen, 
                 raise
             if not math.isfinite(loss):
                 raise RunFailed(f"loss became {loss} at step {step}; lower the learning rate or check the data")
-            if first_loss[0] is not None and step >= 3 and loss > max(10.0 * first_loss[0], first_loss[0] + 20.0):
-                # finite but exploded (seen on Apple MPS with a huge learning rate, where the loss saturated instead of becoming NaN)
+            if first_loss[0] is not None and step >= 3 and loss > first_loss[0] + diverge_nats:
+                # finite but exploded: worse than the first step by more than a uniform guess over the vocabulary costs. A healthy run never
+                # does this; seen on macOS with a huge learning rate, where the loss stayed finite instead of becoming NaN
                 raise RunFailed(f"loss diverged at step {step}: {loss:.3g} against {first_loss[0]:.3g} at the first step; lower the learning rate or check the data")
             sched.step()
             step += 1
@@ -381,6 +384,8 @@ def _train(store, run_id, cfg, d: Path, tokenizer, model, records, max_dev_gen, 
     dl = dev_loss()
     if dl is not None and not math.isfinite(dl):
         raise RunFailed(f"the dev loss is {dl} after training; lower the learning rate or check the data")
+    if dl is not None and dev_loss_start is not None and math.isfinite(dev_loss_start) and dl > dev_loss_start + diverge_nats:
+        raise RunFailed(f"training made the dev loss worse by more than a uniform guess costs ({dev_loss_start:.3g} -> {dl:.3g}); lower the learning rate or check the data")
     store.transition(run_id, "finishing")
     dev_acc = None
     if canonical == "classification" and dev_idx and max_dev_gen > 0:

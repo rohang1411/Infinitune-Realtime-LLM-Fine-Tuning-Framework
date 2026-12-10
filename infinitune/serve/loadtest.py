@@ -20,6 +20,7 @@ from __future__ import annotations
 import asyncio
 import json
 import math
+import statistics
 import random
 import time
 from dataclasses import asdict, dataclass, replace
@@ -167,6 +168,8 @@ async def _one(client, spec: LoadSpec, rec: RequestRecord, prompt: str, t0: floa
                 return
             rec.tokens = int(((r.json() or {}).get("usage") or {}).get("completion_tokens") or 0)
             rec.outcome = "ok"
+    except httpx.ConnectTimeout as exc:                    # never connected (Windows retries a refused connect for ~2 s): not a slow server
+        rec.done, rec.outcome, rec.error = clock() - t0, "conn_error", type(exc).__name__
     except httpx.TimeoutException as exc:
         rec.done, rec.outcome, rec.error = clock() - t0, "timeout", type(exc).__name__
     except (httpx.HTTPError, OSError) as exc:
@@ -207,9 +210,12 @@ def summarize(recs: Sequence[RequestRecord], spec: LoadSpec, slo: Optional[SLO] 
     lat = [(r.done - r.scheduled) * 1000 for r in ok]
     ttft = [(r.first_token - r.scheduled) * 1000 for r in ok if not math.isnan(r.first_token)]
     lag = [(r.sent - r.scheduled) * 1000 for r in m if not math.isnan(r.sent)]
-    # achieved rate = completions the server delivered inside the measurement window (whenever they were scheduled) / window length; under
-    # overload this is the server's capacity, at light load it tracks the offered rate
-    in_win = [r for r in recs if r.outcome == "ok" and spec.warmup_s <= r.done <= spec.duration_s]
+    # achieved rate = completions the server delivered in a window as long as the measurement window but shifted later by the median latency,
+    # divided by its length. A server that keeps up completes each request about one latency after it was scheduled, so the shifted window
+    # sees the offered rate (an unshifted window would miss the requests still in flight at its end and under-count by latency / window).
+    # An overloaded server stays busy past the shifted window, which then sees its true completion rate (its capacity).
+    shift = statistics.median(lat) / 1000 if lat else 0.0
+    in_win = [r for r in recs if r.outcome == "ok" and spec.warmup_s + shift <= r.done <= spec.duration_s + shift]
     span = window if in_win else None
     toks = sum(r.tokens for r in in_win)
     out: Dict[str, Any] = {

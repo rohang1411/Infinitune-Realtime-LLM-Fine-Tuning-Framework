@@ -247,6 +247,13 @@ def calibrate(m: CostModel, w: Workload, sweep: Dict[str, Any], *, holdout_fract
         sol, _ = nnls(A[:, cols] / y[:, None], np.ones_like(y))    # relative least squares: every level counts the same
         x = np.zeros(3)
         x[cols] = sol
+    mode = "engine scale, step overhead and request overhead" if cols == [0, 1, 2] else "engine scale and request overhead" if cols == [0, 2] else "engine scale only"
+    if x[0] <= 0 and len(cols) > 1:
+        # the overhead terms absorbed everything (light-load levels where latency barely changes with load, or a noisy timer): the overheads
+        # cannot be told apart from the engine time with these levels, so fit the engine scale alone and say so
+        sol, _ = nnls(A[:, [0]] / y[:, None], np.ones_like(y))
+        x = np.array([float(sol[0]), 0.0, 0.0])
+        mode = "engine scale only (overheads not identifiable from these levels)"
     if x[0] <= 0:
         raise ValueError("calibration failed: the fitted engine scale is zero (latency not explained by the engine model)")
     tails = [o["p95_s"] / o["mean_s"] for o in fit_set if o["p95_s"] and o["mean_s"]]
@@ -255,7 +262,8 @@ def calibrate(m: CostModel, w: Workload, sweep: Dict[str, Any], *, holdout_fract
     cal = Calibration(prefill_scale=round(float(x[0]), 4), step_scale=round(float(x[0]), 4), step_overhead_s=round(float(x[1]), 6), tail_factor=round(max(1.0, tail), 4),
                       overhead_s=round(float(x[2]), 5),
                       max_utilization=max_utilization, source=f"load test, {len(fit_set)} levels" + ("" if independent else " (all passing levels)"),
-                      fit={"levels_used": [o["qps"] for o in fit_set], "median_abs_rel_residual": round(float(np.median(np.abs(resid))), 4), "output_tokens": wl.output_tokens})
+                      fit={"levels_used": [o["qps"] for o in fit_set], "median_abs_rel_residual": round(float(np.median(np.abs(resid))), 4), "output_tokens": wl.output_tokens,
+                           "fitted": mode})
     pred = predict(m, wl, cal)
     report = {"independent": independent, "fit_levels": [o["qps"] for o in fit_set], "predicted_qps_at_slo": pred["qps_at_slo"],
               "predicted_saturation_qps": pred["saturation_qps"], "measured_max_qps_at_slo": best, "measured_saturated": sweep.get("saturated"),

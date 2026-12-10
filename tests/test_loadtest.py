@@ -52,7 +52,8 @@ def test_latency_is_measured_from_the_scheduled_time_and_failures_are_counted_by
     assert s["error_rate"] == 0.4 and s["rejected_rate"] == 0.2 and s["timeout_rate"] == 0.2
     assert s["latency_ms"]["p99"] == pytest.approx(600, abs=1e-6) and s["latency_ms"]["p50"] == pytest.approx(250, abs=1e-6)
     assert s["ttft_ms"]["p95"] == pytest.approx(500, abs=1e-6) and s["client_lag_ms"]["p99"] == pytest.approx(400, abs=1e-6)
-    assert s["achieved_qps"] == pytest.approx(3 / 2)                           # 3 ok completions inside [1, 3] s (the warm-up one finished before) over 2 s
+    # window shifted by the median latency (250 ms) to [1.25, 3.25] s: the ok completions at 1.5 and 2.1 s fall in it -> 2 over 2 s
+    assert s["achieved_qps"] == pytest.approx(2 / 2)
 
 
 def test_slo_verdicts_pass_fail_and_inconclusive():
@@ -217,7 +218,8 @@ def test_simulated_engine_schedules_like_continuous_batching():
         res = [f.result(5) for f in futs]
         took = time.perf_counter() - t0
         assert all(r.completion_tokens == 5 and r.ttft_seconds is not None for r in res)
-        assert 0.09 <= took < 0.5                                              # two waves of 5 steps of 10 ms: about 100 ms, not 4 x 50 ms in series
+        assert took >= 0.09                                                    # at least two waves of 5 steps of 10 ms (sleep can only overrun)
+        # concurrency is checked by the engine's own count, not by wall time: CI runners on macOS and Windows overrun short sleeps a lot
         assert be.engine.max_running_seen == 2 and be.health()["simulated"] is True
         assert list(be.stream(GenRequest(prompt="y", max_new_tokens=3))) == [" tok1", " tok2", " tok3"]
         with pytest.raises(KeyError):

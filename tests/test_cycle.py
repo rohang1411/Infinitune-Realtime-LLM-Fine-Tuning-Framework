@@ -123,7 +123,8 @@ def test_a_failed_training_run_never_reaches_the_gate(store, tok):
     bad = cfg()
     bad["training"]["learning_rate"] = 1e9                                    # diverges: the executor must fail the run, not hand NaNs to the gate
     r = run_cycle(store, registry, bad, records=rows(80, 3), gate=GATE, eval_records=rows(40, 4), tokenizer=tok)
-    assert not r.ok and not r.promoted and registry.promoted is None and not registry.versions
+    curve = [(m.get("step"), m.get("loss"), m.get("dev_loss")) for m in store.read_metrics(r.run_id)] if r.ok and r.run_id else None
+    assert not r.ok and not r.promoted and registry.promoted is None and not registry.versions, f"run not failed: {r.reason}; logged (step, loss, dev_loss): {curve}"
 
 
 def test_registry_roundtrip_and_a_damaged_file_is_refused(tmp_path):
