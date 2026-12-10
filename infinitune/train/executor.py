@@ -33,6 +33,12 @@ class RunFailed(RuntimeError):
     """A run cannot proceed; the message says why and what to change."""
 
 
+# Largest adapter weight a run may end with. Measured on a tiny GPT-2 classification run (tests/test_divergence.py): healthy runs ended at
+# 0.19 (lr 3e-3) and 0.51 (lr 3e-2); diverged runs whose loss stayed finite and flat ended at 66 (lr 3) and 6,800 (lr 300). 1e3 leaves a
+# wide margin above healthy runs and catches the run that motivated it; it will not catch every mildly diverged run (lr 3 above).
+ADAPTER_WEIGHT_LIMIT = 1e3
+
+
 def _device(pref: Optional[str]) -> str:
     import torch
     if pref and pref != "auto":
@@ -379,8 +385,13 @@ def _train(store, run_id, cfg, d: Path, tokenizer, model, records, max_dev_gen, 
 
     with torch.no_grad():                                          # weights that are NaN/inf can come with a finite logged loss on some devices
         bad = sum(int((~torch.isfinite(p)).any().item()) for p in trainable)
+        biggest = max((float(p.detach().abs().max()) for p in trainable if p.numel()), default=0.0)
     if bad:
         raise RunFailed(f"{bad} trained tensors hold NaN or inf values after training; lower the learning rate or check the data")
+    if biggest > ADAPTER_WEIGHT_LIMIT:
+        # exploded but finite: GPT-2-style LayerNorm rescales huge activations, so a wrecked model can still show a flat, finite loss
+        # (seen on macOS CI with learning rate 1e9: loss steady at 8.4 for 60 steps while the weights blew up)
+        raise RunFailed(f"adapter weights reached magnitude {biggest:.3g} (limit {ADAPTER_WEIGHT_LIMIT:g}); training diverged, lower the learning rate")
     dl = dev_loss()
     if dl is not None and not math.isfinite(dl):
         raise RunFailed(f"the dev loss is {dl} after training; lower the learning rate or check the data")

@@ -255,7 +255,11 @@ def judge(s: Dict[str, Any], slo: SLO, spec: LoadSpec) -> Dict[str, Any]:
     if slo.p95_ttft_ms is not None and s.get("ttft_ms") and s["ttft_ms"]["p95"] is not None and s["ttft_ms"]["p95"] > slo.p95_ttft_ms:
         reasons.append(f"p95 TTFT {s['ttft_ms']['p95']:.0f} ms > {slo.p95_ttft_ms:.0f} ms")
     ratio = s["achieved_qps"] / s["offered_qps_realised"] if s["offered_qps_realised"] else 0.0
-    if ratio < slo.min_goodput_ratio:
+    # a shortfall counts only when it is larger than counting noise (2 x sqrt of the expected count): with a few dozen requests a window
+    # edge moves one or two completions in or out. A real overload also shows in latency, which the p95 check catches.
+    expected = s["offered_qps_realised"] * s.get("measure_window_s", 0.0)
+    shortfall = expected - s["achieved_qps"] * s.get("measure_window_s", 0.0)
+    if ratio < slo.min_goodput_ratio and shortfall > 2.0 * math.sqrt(max(expected, 1.0)):
         reasons.append(f"achieved {s['achieved_qps']:.2f} of {s['offered_qps_realised']:.2f} offered req/s ({ratio:.0%} < {slo.min_goodput_ratio:.0%})")
     lag = s["client_lag_ms"]["p99"]
     if not reasons and lag is not None and lag > spec.max_lag_ms:

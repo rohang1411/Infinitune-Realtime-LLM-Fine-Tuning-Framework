@@ -73,6 +73,19 @@ def test_slo_verdicts_pass_fail_and_inconclusive():
     assert judge(summarize([], spec), SLO(), spec)["verdict"] == "fail"
 
 
+def test_goodput_check_catches_a_server_at_half_rate_but_not_counting_noise():
+    spec = LoadSpec(url="http://x", prompts=["p"], qps=10, duration_s=11, warmup_s=1)
+    # 100 requests offered over 10 s; the server completes one every 0.2 s (half the rate), so latency grows as the backlog builds
+    half = [_rec(1 + 0.1 * i, 1 + 0.1 * i, 1 + 0.2 * i, 1 + 0.2 * i + 0.01) for i in range(100)]
+    v = summarize(half, spec, SLO(p95_latency_ms=60_000))
+    assert v["achieved_qps"] == pytest.approx(5.0, abs=0.3) and v["slo"]["verdict"] == "fail" and "achieved" in v["slo"]["reasons"][0]
+    # a shortfall of a couple of requests out of ~14 is counting noise, not overload
+    short = LoadSpec(url="http://x", prompts=["p"], qps=7, duration_s=2.5, warmup_s=0.5)
+    few = [_rec(0.5 + i / 7, 0.5 + i / 7, 0.55 + i / 7, 0.6 + i / 7) for i in range(14)] + [_rec(2.45, 2.45, 2.9, 3.4)]
+    w = summarize(few, short, SLO(p95_latency_ms=2000))
+    assert w["achieved_qps"] < 0.95 * w["offered_qps_realised"] and w["slo"]["verdict"] == "pass"
+
+
 def _fake_runner(capacity):
     def run(spec, slo):
         ok = spec.qps <= capacity
