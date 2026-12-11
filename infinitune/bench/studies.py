@@ -119,8 +119,9 @@ def _throughput_section(e: Dict[str, Any]) -> List[str]:
             continue
         sm = c.get("summary") or {}
         for name, s in (sm.get("systems") or {}).items():
+            key = {"infinitune": "infinitune", "infinitune_autocast": "autocast"}.get(name)          # the ratios are against the HF Trainer
             L.append(f"| {c['preset']} | {c.get('model')} | {c.get('batch_size')} x {c.get('grad_accum')} | {name} | {_f(s['tokens_per_second'], 0)} | {_f(s['peak_gpu_gb'])} | "
-                     f"{_f(sm.get('speed_ratio_infinitune_over_hf')) if name == 'infinitune' else ''} | {_f(sm.get('peak_gpu_ratio_infinitune_over_hf')) if name == 'infinitune' else ''} |")
+                     f"{_f(sm.get(f'speed_ratio_{key}_over_hf')) if key else ''} | {_f(sm.get(f'peak_gpu_ratio_{key}_over_hf')) if key else ''} |")
     return L
 
 

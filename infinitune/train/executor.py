@@ -12,6 +12,7 @@ silently downgraded): nf4/int8 training, multi-process or multi-GPU.
 
 from __future__ import annotations
 
+import contextlib
 import math
 import os
 import threading
@@ -138,7 +139,7 @@ def _peft_model(model, cfg: Dict[str, Any]):
 
 
 def execute_run(store: RunStore, run_id: str, *, tokenizer=None, model=None, records=None, max_dev_gen: int = 200, resume: bool = False,
-                stop_at_step: Optional[int] = None) -> Dict[str, Any]:
+                stop_at_step: Optional[int] = None, autocast: bool = False) -> Dict[str, Any]:
     """Run to completion. Transitions the run queued -> running -> finishing -> completed, or -> failed/stopped. Returns the summary.
 
     ``resume`` continues from the newest checkpoint that has trainer state. ``stop_at_step`` stops (and checkpoints) after that optimizer step."""
@@ -150,7 +151,7 @@ def execute_run(store: RunStore, run_id: str, *, tokenizer=None, model=None, rec
         if store.get(run_id)["state"] != "queued":
             raise RunFailed(f"run is {store.get(run_id)['state']!r}, not queued")
         store.transition(run_id, "running")
-        summary = _train(store, run_id, cfg, d, tokenizer, model, records, max_dev_gen, t_start, resume, stop_at_step)
+        summary = _train(store, run_id, cfg, d, tokenizer, model, records, max_dev_gen, t_start, resume, stop_at_step, autocast)
         return summary
     except _Stopped:
         store.transition(run_id, "stopped", "stop requested")
@@ -177,7 +178,7 @@ def _latest_checkpoint(d: Path) -> Optional[Path]:
     return cands[-1] if cands else None
 
 
-def _train(store, run_id, cfg, d: Path, tokenizer, model, records, max_dev_gen, t_start, resume=False, stop_at_step=None) -> Dict[str, Any]:
+def _train(store, run_id, cfg, d: Path, tokenizer, model, records, max_dev_gen, t_start, resume=False, stop_at_step=None, autocast=False) -> Dict[str, Any]:
     import torch
     from transformers import AutoModelForCausalLM, AutoTokenizer
     from infinitune.data.sources import content_hash
@@ -289,6 +290,12 @@ def _train(store, run_id, cfg, d: Path, tokenizer, model, records, max_dev_gen, 
     if device == "cuda":
         torch.cuda.reset_peak_memory_stats()
 
+    # Optional: run the forward pass under torch autocast, as the Hugging Face Trainer does. Off by default (all results so far were measured without it);
+    # ``bench throughput`` measures what it changes. Without it the fp32 LoRA branch runs in fp32 next to an fp16 base.
+    amp_dtype = None
+    if autocast and device == "cuda":
+        amp_dtype = torch.bfloat16 if precision == "bf16" else torch.float16 if dtype == torch.float16 else None
+
     def micro_step(cur_mb: int, cur_ga: int) -> float:
         nonlocal order, tokens_seen
         batch_enc = []
@@ -301,7 +308,8 @@ def _train(store, run_id, cfg, d: Path, tokenizer, model, records, max_dev_gen, 
         for j in range(0, len(batch_enc), cur_mb):
             chunk = batch_enc[j:j + cur_mb]
             b = to_dev(collate(chunk))
-            loss = obj.loss(net, b) / cur_ga
+            with (torch.autocast("cuda", dtype=amp_dtype) if amp_dtype is not None else contextlib.nullcontext()):
+                loss = obj.loss(net, b) / cur_ga
             (scaler.scale(loss) if scaler is not None else loss).backward()
             total += float(loss.detach())
             tokens_seen += int(b["attention_mask"].sum())
@@ -413,7 +421,7 @@ def _train(store, run_id, cfg, d: Path, tokenizer, model, records, max_dev_gen, 
         "step_seconds_median": order_s[len(order_s) // 2] if order_s else None, "train_seconds": train_seconds,
         "tokens_per_second": tokens_seen / max(train_seconds, 1e-9), "peak_rss_gb": None if math.isnan(peak_rss) else round(peak_rss, 3),
         "peak_gpu_gb": round(torch.cuda.max_memory_allocated() / 1e9, 3) if device == "cuda" else None,
-        "gradient_checkpointing": bool(tr.get("gradient_checkpointing")),
+        "gradient_checkpointing": bool(tr.get("gradient_checkpointing")), "autocast": str(amp_dtype).replace("torch.", "") if amp_dtype is not None else None,
         "device": device, "precision": precision, "wall_seconds": time.time() - t_start, "template_hash": engine.template_hash,
         "provenance": Provenance.capture(run_id=run_id, config_hash=store.get(run_id)["config_hash"], seed=cfg["splits"]["seed"],
                                         model_revision=mdl.get("revision"), dataset_sha=sp.frozen_sha, n=len(records)).to_dict(),

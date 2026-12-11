@@ -132,8 +132,8 @@ class Training(_Strict):
     max_steps: int = F(1000, ge=1, unit="steps", help="Optimizer steps.")
     logging_steps: int = F(1, ge=1, live=True, help="Metric logging cadence.")
     weight_push_interval: float = F(60, ge=0, unit="s", live=True, help="Seconds between adapter pushes to the inference service.")
-    bf16: Optional[bool] = F(None, help="Force bf16 autocast (overrides model.precision), advanced.", advanced=True)
-    fp16: Optional[bool] = F(None, help="Force fp16 autocast with loss scaling, advanced.", advanced=True)
+    bf16: Optional[bool] = F(None, help="Accepted for old configs; the executor does not read it (precision comes from model.precision).", advanced=True)
+    fp16: Optional[bool] = F(None, help="Accepted for old configs; the executor does not read it (precision comes from model.precision).", advanced=True)
     lr_scheduler: LRScheduler = Field(default_factory=LRScheduler)
     save_checkpoints: SaveCheckpoints = Field(default_factory=SaveCheckpoints)
 

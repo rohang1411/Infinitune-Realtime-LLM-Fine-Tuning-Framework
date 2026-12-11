@@ -1,4 +1,4 @@
-# Studies: promotion gate on real fine-tunes, training speed and memory
+# Studies: promotion gate on real fine-tunes, training speed and memory, serving and load tests
 
 Generated from `reports/studies/index.jsonl` by `infinitune bench ingest`; do not edit by hand. Each section links to the original result file (per-cycle decisions, per-round measurements, the full config and environment).
 
@@ -63,3 +63,16 @@ Same trained candidates, other non-inferiority margins (offline re-decisions on 
 | 25% of labels flipped | 5 | 0 promoted | 0 promoted | 0 promoted | 0 promoted | 0 promoted |
 | 50% of labels flipped | 5 | 0 promoted | 0 promoted | 0 promoted | 0 promoted | 0 promoted |
 | only 15 training steps | 5 | 0 promoted | 0 promoted | 0 promoted | 0 promoted | 0 promoted |
+
+## Training speed and memory vs plain HF Trainer: 2026-12-11 Colab T4 session I: training speed and memory vs plain HF Trainer (60 steps, 2 alternating rounds) [a013e957618e75d5](studies/a013e957618e75d5/throughput_result.json)
+
+Hardware Tesla T4; code `83fb92367df6ff85fa01b39a257ba6bf3c6358f9`; status ok; wall 496 s.
+
+60 optimiser steps, 2 alternating round(s); same weights, rows and adapter, only the training loop differs.
+
+| preset | model | batch x accum | system | tokens/s (median) | peak GPU GB | speed ratio | memory ratio |
+|---|---|---|---|---|---|---|---|
+| e2e-gpt2-medium | gpt2-medium | 16 x 1 | hf_trainer | 2785 | 5.75 |  |  |
+| e2e-gpt2-medium | gpt2-medium | 16 x 1 | infinitune | 2909 | 5.32 | 1.04 | 0.92 |
+| gsm8k-qwen0.5b | Qwen/Qwen2.5-0.5B | 4 x 4 | hf_trainer | 2222 | 8.67 |  |  |
+| gsm8k-qwen0.5b | Qwen/Qwen2.5-0.5B | 4 x 4 | infinitune | 1993 | 9.57 | 0.90 | 1.10 |

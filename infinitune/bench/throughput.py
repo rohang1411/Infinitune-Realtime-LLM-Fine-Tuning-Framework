@@ -28,7 +28,8 @@ from infinitune.bench.env import gpu_name
 from infinitune.bench.presets import build_config, get_preset
 from infinitune.provenance import Provenance
 
-THROUGHPUT_RESULT_VERSION = 1
+THROUGHPUT_RESULT_VERSION = 2                # 2: a third system, the executor with autocast on
+SYSTEMS = ("infinitune", "infinitune_autocast", "hf_trainer")
 DEFAULT_PRESETS = ("e2e-gpt2-medium", "gsm8k-qwen0.5b")
 STEPS = 60
 
@@ -47,7 +48,7 @@ def _cleanup() -> None:
         pass
 
 
-def run_infinitune(cfg: Dict[str, Any], records: List[Dict[str, Any]], root: Path, tokenizer=None, model=None) -> Dict[str, Any]:
+def run_infinitune(cfg: Dict[str, Any], records: List[Dict[str, Any]], root: Path, tokenizer=None, model=None, autocast: bool = False) -> Dict[str, Any]:
     """Train with the executor and return its own measurements."""
     from infinitune.store import RunStore
     from infinitune.train.executor import execute_run
@@ -56,10 +57,10 @@ def run_infinitune(cfg: Dict[str, Any], records: List[Dict[str, Any]], root: Pat
         rid = store.create_run(cfg, name="throughput")
         for st in ("validating", "fit_check", "queued"):
             store.transition(rid, st)
-        s = execute_run(store, rid, records=records, tokenizer=tokenizer, model=model, max_dev_gen=0)
+        s = execute_run(store, rid, records=records, tokenizer=tokenizer, model=model, max_dev_gen=0, autocast=autocast)
         if s.get("status") != "ok":
             raise RuntimeError(f"executor run failed: {s.get('reason')}")
-        return {"system": "infinitune", "steps": s["steps"], "train_seconds": s["train_seconds"], "tokens_per_second": s["tokens_per_second"], "peak_gpu_gb": s.get("peak_gpu_gb"),
+        return {"system": "infinitune_autocast" if autocast else "infinitune", "autocast": s.get("autocast"), "steps": s["steps"], "train_seconds": s["train_seconds"], "tokens_per_second": s["tokens_per_second"], "peak_gpu_gb": s.get("peak_gpu_gb"),
                 "first_loss": s.get("first_loss"), "last_loss": s.get("mean_last10_loss"), "step_seconds_median": s.get("step_seconds_median"),
                 "tokens": round(s["tokens_per_second"] * s["train_seconds"]), "loss_path": s.get("loss_path")}
     finally:
@@ -132,7 +133,7 @@ def run_hf_trainer(cfg: Dict[str, Any], records: List[Dict[str, Any]], tokenizer
 def summarise(rows: List[Dict[str, Any]]) -> Dict[str, Any]:
     """Median over rounds per system, and the ratio of the executor to the baseline. Nothing here is filled in when a system has no rows."""
     by: Dict[str, Dict[str, Any]] = {}
-    for sysname in ("infinitune", "hf_trainer"):
+    for sysname in SYSTEMS:
         rs = [r for r in rows if r["system"] == sysname]
         if not rs:
             continue
@@ -145,6 +146,10 @@ def summarise(rows: List[Dict[str, Any]]) -> Dict[str, Any]:
     if a and b:
         out["speed_ratio_infinitune_over_hf"] = a["tokens_per_second"] / b["tokens_per_second"] if b["tokens_per_second"] else None
         out["peak_gpu_ratio_infinitune_over_hf"] = (a["peak_gpu_gb"] / b["peak_gpu_gb"]) if a.get("peak_gpu_gb") and b.get("peak_gpu_gb") else None
+    c = by.get("infinitune_autocast")
+    if c and b:
+        out["speed_ratio_autocast_over_hf"] = c["tokens_per_second"] / b["tokens_per_second"] if b["tokens_per_second"] else None
+        out["peak_gpu_ratio_autocast_over_hf"] = (c["peak_gpu_gb"] / b["peak_gpu_gb"]) if c.get("peak_gpu_gb") and b.get("peak_gpu_gb") else None
     return out
 
 
@@ -177,13 +182,13 @@ def run_throughput(root: Path, *, presets=DEFAULT_PRESETS, steps: int = STEPS, r
             case.update({"model": p.model, "rows": len(records), "batch_size": p.batch_size, "grad_accum": p.grad_accum, "max_seq_length": p.max_seq_length, "precision": cfg["model"]["precision"],
                          "gradient_checkpointing": p.gradient_checkpointing, "train_rows_sha": T.rows_fingerprint(records), "config_hash": hashlib.sha256(json.dumps(cfg, sort_keys=True, default=str).encode()).hexdigest()})
             for rnd in range(rounds):
-                for system in (("infinitune", "hf_trainer") if rnd % 2 == 0 else ("hf_trainer", "infinitune")):             # alternate the order, so neither always runs first/warm
+                for system in (SYSTEMS if rnd % 2 == 0 else SYSTEMS[::-1]):             # reverse the order every other round, so no system always runs first/warm
                     _say(f"{pid} round {rnd + 1}/{rounds}: {system} ({steps} steps on {dev})")
                     scratch = out_dir / "scratch" / f"{pid}_{system}_{rnd}"
                     scratch.mkdir(parents=True, exist_ok=True)
                     mdl = model_factory() if model_factory else None
                     c = dict(cfg, _scratch=str(scratch))
-                    r = run_infinitune(cfg, records, scratch, tokenizer=tokenizer, model=mdl) if system == "infinitune" else run_hf_trainer(c, records, tokenizer=tokenizer, model=mdl)
+                    r = run_hf_trainer(c, records, tokenizer=tokenizer, model=mdl) if system == "hf_trainer" else run_infinitune(cfg, records, scratch, tokenizer=tokenizer, model=mdl, autocast=system == "infinitune_autocast")
                     r["round"] = rnd + 1
                     case["rounds"].append(r)
                     _cleanup()
@@ -222,5 +227,7 @@ def render_report(res: Dict[str, Any]) -> str:
         sm = c.get("summary") or {}
         if sm.get("speed_ratio_infinitune_over_hf") is not None:
             L.append(f"| {c['preset']} | | | **ratio** | {f(sm['speed_ratio_infinitune_over_hf'], 2)}x speed | {f(sm.get('peak_gpu_ratio_infinitune_over_hf'), 2)}x memory | |")
-    L += ["", "A ratio above 1 on speed means the executor processed more tokens per second; below 1 on memory means it used less. Values within the round-to-round range are not a difference.", ""]
+        if sm.get("speed_ratio_autocast_over_hf") is not None:
+            L.append(f"| {c['preset']} | | | **ratio, autocast** | {f(sm['speed_ratio_autocast_over_hf'], 2)}x speed | {f(sm.get('peak_gpu_ratio_autocast_over_hf'), 2)}x memory | |")
+    L += ["", "A ratio above 1 on speed means the executor processed more tokens per second; below 1 on memory means it used less. Values within the round-to-round range are not a difference. The loss columns are not the same statistic across systems (the executor reports its first step and last 10; the Trainer reports averages over logging windows).", ""]
     return "\n".join(L)

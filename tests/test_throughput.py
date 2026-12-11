@@ -42,7 +42,9 @@ def test_both_systems_train_the_same_rows_on_cpu_and_the_result_is_written(tmp_p
     assert res["status"] == "ok", [c.get("error") for c in res["cases"]]
     case = res["cases"][0]
     by = {r["system"]: r for r in case["rounds"]}
-    assert set(by) == {"infinitune", "hf_trainer"} and by["infinitune"]["steps"] == by["hf_trainer"]["steps"] == 5
+    assert set(by) == {"infinitune", "infinitune_autocast", "hf_trainer"} and by["infinitune"]["steps"] == by["infinitune_autocast"]["steps"] == by["hf_trainer"]["steps"] == 5
+    assert by["infinitune"]["autocast"] is None and by["infinitune_autocast"]["autocast"] is None          # autocast is a CUDA setting: on CPU it is recorded as not applied
+    assert case["summary"]["speed_ratio_autocast_over_hf"] > 0
     for r in by.values():
         assert r["tokens_per_second"] > 0 and r["train_seconds"] > 0 and r["peak_gpu_gb"] is None and r["first_loss"] is not None
     a, b = by["infinitune"]["tokens"], by["hf_trainer"]["tokens"]
