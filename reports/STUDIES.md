@@ -39,3 +39,27 @@ Same trained candidates, other non-inferiority margins (offline re-decisions on 
 | 25% of labels flipped | 3 | 0 promoted | 0 promoted | 0 promoted | 0 promoted | 0 promoted |
 | 50% of labels flipped | 3 | 0 promoted | 0 promoted | 0 promoted | 0 promoted | 0 promoted |
 | only 15 training steps | 3 | 0 promoted | 0 promoted | 0 promoted | 0 promoted | 0 promoted |
+
+## Promotion-gate cycles: 2026-12-11 Colab T4 session H: gate confirmation, margin 0.03 fixed in advance, seed 43, 5 cycles per level [381cc023a73650fe](studies/381cc023a73650fe/gate_result.json)
+
+Hardware Tesla T4; code `a9e10dd57799485d63677cb933184c53df8d2e3e`; status ok; wall 1848 s.
+
+distilgpt2 + LoRA on IMDb; 1440 fresh rows per cycle, 500 trusted test reviews; first model promoted over base: True.
+
+| damage | cycles | promoted | refused | promote rate [95% CI] | mean candidate acc | incumbent acc | mean delta |
+|---|---|---|---|---|---|---|---|
+| no damage | 5 | 4 | 1 | 0.80 [0.38, 0.96] | 0.864 | 0.870 | -0.006 |
+| 10% of labels flipped | 5 | 1 | 4 | 0.20 [0.04, 0.62] | 0.849 | 0.870 | -0.022 |
+| 25% of labels flipped | 5 | 0 | 5 | 0.00 [0.00, 0.43] | 0.794 | 0.870 | -0.076 |
+| 50% of labels flipped | 5 | 0 | 5 | 0.00 [0.00, 0.43] | 0.512 | 0.870 | -0.358 |
+| only 15 training steps | 5 | 0 | 5 | 0.00 [0.00, 0.43] | 0.536 | 0.871 | -0.335 |
+
+Same trained candidates, other non-inferiority margins (offline re-decisions on the recorded per-example scores; the run used 0.03):
+
+| damage | cycles | margin 0.0 | margin 0.01 | margin 0.02 | margin 0.03 | margin 0.05 |
+|---|---|---|---|---|---|---|
+| no damage | 5 | 0 promoted | 0 promoted | 2 promoted | 4 promoted | 5 promoted |
+| 10% of labels flipped | 5 | 0 promoted | 0 promoted | 0 promoted | 1 promoted | 3 promoted |
+| 25% of labels flipped | 5 | 0 promoted | 0 promoted | 0 promoted | 0 promoted | 0 promoted |
+| 50% of labels flipped | 5 | 0 promoted | 0 promoted | 0 promoted | 0 promoted | 0 promoted |
+| only 15 training steps | 5 | 0 promoted | 0 promoted | 0 promoted | 0 promoted | 0 promoted |
