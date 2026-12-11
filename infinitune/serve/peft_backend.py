@@ -24,6 +24,26 @@ def _truncate_at_stop(text: str, stops) -> tuple[str, bool]:
     return (text[:cut], True) if cut >= 0 else (text, False)
 
 
+class _FirstTokenClock:
+    """Records when ``generate`` produced its first new token: a stopping criterion is called once per generated step and never stops anything.
+    (Before this, the batch's mean time per token was reported as time to first token, which it is not.)"""
+
+    def __init__(self):
+        self.at: Optional[float] = None
+
+    def criteria(self):
+        from transformers import StoppingCriteria, StoppingCriteriaList
+        clock = self
+
+        class _C(StoppingCriteria):
+            def __call__(self, input_ids, scores, **kwargs):
+                import torch
+                if clock.at is None:
+                    clock.at = time.perf_counter()
+                return torch.zeros(input_ids.shape[0], dtype=torch.bool, device=input_ids.device)
+        return StoppingCriteriaList([_C()])
+
+
 class PeftBackend(ServingBackend):
     name = "peft"
 
@@ -101,6 +121,8 @@ class PeftBackend(ServingBackend):
 
     def _gen_kwargs(self, req: GenRequest) -> Dict[str, Any]:
         kw: Dict[str, Any] = {"max_new_tokens": req.max_new_tokens, "pad_token_id": self.tok.pad_token_id}
+        if req.ignore_eos:
+            kw["min_new_tokens"] = req.max_new_tokens          # fixed-length output (load tests compare engines on the same work)
         if req.temperature and req.temperature > 0:
             kw.update(do_sample=True, temperature=req.temperature, top_p=req.top_p)
         else:
@@ -133,7 +155,7 @@ class PeftBackend(ServingBackend):
         results: List[Optional[GenResult]] = [None] * len(requests)
         groups: Dict[Any, List[int]] = {}
         for i, r in enumerate(requests):                      # one forward batch per (adapter, sampling settings)
-            groups.setdefault((r.adapter, r.temperature, r.top_p, r.max_new_tokens), []).append(i)
+            groups.setdefault((r.adapter, r.temperature, r.top_p, r.max_new_tokens, r.ignore_eos), []).append(i)
         for (adapter, *_), idxs in groups.items():
             try:
                 id_lists = [self._inputs(requests[i]) for i in idxs]
@@ -142,9 +164,10 @@ class PeftBackend(ServingBackend):
                 input_ids = torch.tensor([[pad] * (width - len(x)) + x for x in id_lists], device=self.device)
                 attn = torch.tensor([[0] * (width - len(x)) + [1] * len(x) for x in id_lists], device=self.device)
                 t0 = time.perf_counter()
+                first = _FirstTokenClock()
                 with self._use(adapter) as m, torch.no_grad():
-                    out = m.generate(input_ids=input_ids, attention_mask=attn, **self._gen_kwargs(requests[idxs[0]]))
-                elapsed = time.perf_counter() - t0
+                    out = m.generate(input_ids=input_ids, attention_mask=attn, stopping_criteria=first.criteria(), **self._gen_kwargs(requests[idxs[0]]))
+                ttft = (first.at - t0) if first.at is not None else None
                 for row, i in enumerate(idxs):
                     new = out[row, width:].tolist()
                     eos = self.tok.eos_token_id
@@ -154,7 +177,7 @@ class PeftBackend(ServingBackend):
                     text, stopped = _truncate_at_stop(self.tok.decode(new, skip_special_tokens=True), requests[i].stop)
                     reason = "stop" if (hit_eos or stopped) else "length"
                     results[i] = GenResult(text=text, prompt_tokens=len(id_lists[row]), completion_tokens=len(new), finish_reason=reason,
-                                           adapter=adapter or "promoted", ttft_seconds=elapsed / max(1, requests[i].max_new_tokens))
+                                           adapter=adapter or "promoted", ttft_seconds=ttft)
             except Exception as exc:                          # noqa: BLE001 - one bad group must not fail the others
                 for i in idxs:
                     results[i] = GenResult(text="", prompt_tokens=0, completion_tokens=0, adapter=adapter, error=f"{type(exc).__name__}: {exc}")

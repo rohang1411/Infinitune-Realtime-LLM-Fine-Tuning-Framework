@@ -62,6 +62,7 @@ def test_field_f1_micro_and_unparseable_predictions():
 
 
 def test_schema_valid_rate_and_broken_schema():
+    pytest.importorskip("jsonschema")                 # optional dependency (in the dev extra); without it the metric is not_run, tested below
     schema = {"type": "object", "required": ["a"], "properties": {"a": {"type": "integer"}}}
     rows = [{"raw_generation": '{"a": 1}', "schema": schema}, {"raw_generation": '{"a": "x"}', "schema": schema},
             {"raw_generation": "nope", "schema": schema}]
@@ -69,6 +70,19 @@ def test_schema_valid_rate_and_broken_schema():
     assert r.value == pytest.approx(1 / 3) and ("not JSON", 1) in [tuple(x) for x in r.detail["top_failures"]]
     broken = run("schema_valid_rate", [{"raw_generation": "{}", "schema": {"type": "nonsense"}}])
     assert broken.status == "error"
+
+
+def test_schema_valid_rate_without_jsonschema_is_not_run(monkeypatch):
+    import builtins
+    real = builtins.__import__
+
+    def fake(name, *a, **k):
+        if name == "jsonschema" or name.startswith("jsonschema."):
+            raise ImportError(name)
+        return real(name, *a, **k)
+    monkeypatch.setattr(builtins, "__import__", fake)
+    r = run("schema_valid_rate", [{"raw_generation": "{}", "schema": {"type": "object"}}])
+    assert r.value is None and r.status == "not_run"
 
 
 def test_pass_at_k_estimator_matches_closed_forms():

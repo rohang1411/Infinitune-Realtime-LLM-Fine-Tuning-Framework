@@ -29,7 +29,7 @@ kafka = ["kafka-python>=2.1,<4"]
 eval = ["sacrebleu>=2.4", "rouge-score>=0.1.2", "sentence-transformers>=3", "matplotlib>=3.8", "plotly>=5.20"]
 dpo = ["trl>=0.9"]
 mlx = ["mlx>=0.16; sys_platform == 'darwin'", "mlx-lm>=0.16; sys_platform == 'darwin'"]
-dev = ["pytest>=8", "pytest-timeout>=2"]
+dev = ["pytest>=8", "pytest-timeout>=2", "jsonschema>=4"]
 
 [project.scripts]
 infinitune = "infinitune.cli:main"

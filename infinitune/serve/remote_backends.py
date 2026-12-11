@@ -36,6 +36,7 @@ class ServerError(RuntimeError):
 
 class OpenAICompatBackend(ServingBackend):
     name = "openai-compat"
+    continuous_batching = True            # the server schedules its own batches: the API dispatches each request at once (see serve/dispatch.py)
 
     def __init__(self, base_url: str, *, base_model: str, api_key: Optional[str] = None, timeout: float = 120.0, retries: int = 2, workers: int = 16,
                  base_model_alias: Optional[str] = None, serving_info: Optional[Dict[str, Any]] = None):
@@ -120,6 +121,8 @@ class OpenAICompatBackend(ServingBackend):
         p: Dict[str, Any] = {"model": self._model_for(req), "max_tokens": req.max_new_tokens, "temperature": req.temperature, "top_p": req.top_p, "stream": stream}
         if req.stop:
             p["stop"] = list(req.stop)
+        if req.ignore_eos:
+            p["ignore_eos"] = True                            # vLLM and llama.cpp's server accept it; it fixes the output length
         if req.messages is not None:
             p["messages"] = req.messages
         else:
@@ -139,6 +142,11 @@ class OpenAICompatBackend(ServingBackend):
         u = r.get("usage") or {}
         return GenResult(text=text or "", prompt_tokens=int(u.get("prompt_tokens", 0)), completion_tokens=int(u.get("completion_tokens", 0)),
                          finish_reason=ch.get("finish_reason") or "stop", adapter=req.adapter)       # time to first token needs streaming; not measured here
+
+    def submit_one(self, req: GenRequest):
+        """One request, sent at once on the worker pool (``workers`` bounds how many are in flight to the server)."""
+        self._model_for(req)                                  # unknown adapter: refused here, before anything is sent
+        return self._pool.submit(self._one, req)
 
     def generate_batch(self, requests: List[GenRequest]) -> List[GenResult]:
         for r in requests:

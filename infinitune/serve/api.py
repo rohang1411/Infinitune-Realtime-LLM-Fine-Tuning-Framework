@@ -13,6 +13,7 @@ from fastapi.responses import JSONResponse, PlainTextResponse, StreamingResponse
 
 from infinitune.serve.backend import GenRequest, ServingBackend
 from infinitune.serve.batcher import MicroBatcher, QueueFull
+from infinitune.serve.dispatch import DirectDispatcher, InflightLimiter
 from infinitune.serve.metrics import Metrics
 from infinitune.serve.router import AdapterRouter
 
@@ -24,10 +25,19 @@ def _err(status: int, message: str, typ: str = "invalid_request_error") -> JSONR
 
 
 def create_serving_app(backend: ServingBackend, router: AdapterRouter, *, api_key: Optional[str] = None, max_batch: int = 8, batch_window_ms: float = 8.0,
-                       max_tokens_cap: int = MAX_TOKENS_CAP, feedback=None) -> FastAPI:
-    """``feedback``: an optional ``infinitune.feedback.FeedbackStore``; when given, ``POST /v1/feedback`` ingests events (same API key as generation)."""
+                       max_tokens_cap: int = MAX_TOKENS_CAP, feedback=None, max_inflight: int = 256) -> FastAPI:
+    """``feedback``: an optional ``infinitune.feedback.FeedbackStore``; when given, ``POST /v1/feedback`` ingests events (same API key as generation).
+
+    A backend with ``continuous_batching = True`` (vLLM, llama.cpp, TensorRT-LLM, the simulated engine) gets a ``DirectDispatcher``: requests go to
+    the engine at once and at most ``max_inflight`` are in flight. Other backends (the PEFT engine) get the ``MicroBatcher``. Streaming requests
+    count against the same limit; past it the API answers 429 instead of queueing without bound."""
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
-    batcher = MicroBatcher(backend, max_batch=max_batch, batch_window_ms=batch_window_ms)
+    if getattr(backend, "continuous_batching", False):
+        batcher = DirectDispatcher(backend, max_inflight=max_inflight)
+        stream_limiter = batcher.limiter
+    else:
+        batcher = MicroBatcher(backend, max_batch=max_batch, batch_window_ms=batch_window_ms, max_queue=max_inflight)
+        stream_limiter = InflightLimiter(max_inflight)
     metrics = Metrics()
     app.state.batcher, app.state.metrics, app.state.router = batcher, metrics, router
 
@@ -52,8 +62,11 @@ def create_serving_app(backend: ServingBackend, router: AdapterRouter, *, api_ke
         stop = [stop] if isinstance(stop, str) else list(stop)
         if len(stop) > 4 or not all(isinstance(s, str) for s in stop):
             raise ValueError("stop must be up to 4 strings")
+        ie = body.get("ignore_eos", False)
+        if not isinstance(ie, bool):
+            raise ValueError("ignore_eos must be true or false")
         req = GenRequest(max_new_tokens=min(mt, max_tokens_cap), temperature=float(temp), top_p=float(body.get("top_p", 1.0)), stop=stop,
-                         request_id=str(body.get("user") or uuid.uuid4().hex))
+                         request_id=str(body.get("user") or uuid.uuid4().hex), ignore_eos=ie)
         if chat:
             msgs = body.get("messages")
             if not isinstance(msgs, list) or not msgs or not all(isinstance(m, dict) and isinstance(m.get("content"), str) and m.get("role") in ("system", "user", "assistant") for m in msgs):
@@ -79,6 +92,10 @@ def create_serving_app(backend: ServingBackend, router: AdapterRouter, *, api_ke
         obj = "chat.completion" if chat else "text_completion"
         t0 = time.perf_counter()
         if body.get("stream"):
+            if not stream_limiter.try_acquire():
+                metrics.reject(req.adapter or "?")
+                return _err(429, "server is at capacity; retry shortly", "rate_limit_error")
+
             def gen() -> Iterator[str]:
                 first, n = None, 0
                 try:
@@ -94,10 +111,13 @@ def create_serving_app(backend: ServingBackend, router: AdapterRouter, *, api_ke
                 except Exception as exc:                           # noqa: BLE001
                     metrics.observe(req.adapter, queue=0.0, total=0.0, tokens=0, error=True)
                     yield "data: " + json.dumps({"error": {"message": f"generation failed: {type(exc).__name__}", "type": "server_error"}}) + "\n\n"
+                finally:
+                    stream_limiter.release()
             return StreamingResponse(gen(), media_type="text/event-stream", headers={"Cache-Control": "no-store"})
         try:
             res = batcher.submit(req).result(timeout=300)
         except QueueFull as exc:
+            metrics.reject(req.adapter or "?")
             return _err(429, str(exc), "rate_limit_error")
         except Exception as exc:                                   # noqa: BLE001
             metrics.observe(req.adapter or "?", queue=0.0, total=0.0, tokens=0, error=True)
@@ -139,7 +159,8 @@ def create_serving_app(backend: ServingBackend, router: AdapterRouter, *, api_ke
 
     @app.get("/healthz")
     def healthz():
-        return {**backend.health(), "promoted": router.promoted, "batcher": batcher.stats()}
+        return {**backend.health(), "promoted": router.promoted, "batcher": batcher.stats(),
+                "streams": {"inflight": stream_limiter.inflight, "max_inflight": stream_limiter.limit}}
 
     @app.get("/metrics")
     def prom():
