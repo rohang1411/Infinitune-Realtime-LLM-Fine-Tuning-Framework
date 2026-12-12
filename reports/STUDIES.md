@@ -76,3 +76,18 @@ Hardware Tesla T4; code `83fb92367df6ff85fa01b39a257ba6bf3c6358f9`; status ok; w
 | e2e-gpt2-medium | gpt2-medium | 16 x 1 | infinitune | 2909 | 5.32 | 1.04 | 0.92 |
 | gsm8k-qwen0.5b | Qwen/Qwen2.5-0.5B | 4 x 4 | hf_trainer | 2222 | 8.67 |  |  |
 | gsm8k-qwen0.5b | Qwen/Qwen2.5-0.5B | 4 x 4 | infinitune | 1993 | 9.57 | 0.90 | 1.10 |
+
+## Training speed and memory vs plain HF Trainer: 2026-12-12 Colab T4 session J: training speed with a third system, the executor with autocast on [84afa2cef82ca911](studies/84afa2cef82ca911/throughput_result.json)
+
+Hardware Tesla T4; code `bee373808b0b59d7e80b07b8bc33923a949a189f`; status ok; wall 665 s.
+
+60 optimiser steps, 2 alternating round(s); same weights, rows and adapter, only the training loop differs.
+
+| preset | model | batch x accum | system | tokens/s (median) | peak GPU GB | speed ratio | memory ratio |
+|---|---|---|---|---|---|---|---|
+| e2e-gpt2-medium | gpt2-medium | 16 x 1 | hf_trainer | 2808 | 5.75 |  |  |
+| e2e-gpt2-medium | gpt2-medium | 16 x 1 | infinitune | 2998 | 5.32 | 1.07 | 0.92 |
+| e2e-gpt2-medium | gpt2-medium | 16 x 1 | infinitune_autocast | 2912 | 5.91 | 1.04 | 1.03 |
+| gsm8k-qwen0.5b | Qwen/Qwen2.5-0.5B | 4 x 4 | hf_trainer | 2434 | 8.67 |  |  |
+| gsm8k-qwen0.5b | Qwen/Qwen2.5-0.5B | 4 x 4 | infinitune | 2258 | 9.57 | 0.93 | 1.10 |
+| gsm8k-qwen0.5b | Qwen/Qwen2.5-0.5B | 4 x 4 | infinitune_autocast | 2592 | 8.56 | 1.07 | 0.99 |

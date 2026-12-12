@@ -140,3 +140,8 @@ def test_a_run_that_is_not_queued_is_refused(store, tok_model):
     rid = store.create_run(_cfg())
     s = execute_run(store, rid, records=_records())
     assert s["status"] == "error" and "not queued" in s["reason"]
+
+
+def test_autocast_is_on_by_default_in_new_configs_and_old_ones_keep_the_old_behaviour():
+    from infinitune.config.schema import Training
+    assert Training().autocast is True and Training(autocast=False).autocast is False

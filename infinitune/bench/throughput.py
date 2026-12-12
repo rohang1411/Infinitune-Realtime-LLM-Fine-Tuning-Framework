@@ -29,6 +29,7 @@ from infinitune.bench.presets import build_config, get_preset
 from infinitune.provenance import Provenance
 
 THROUGHPUT_RESULT_VERSION = 2                # 2: a third system, the executor with autocast on
+# "infinitune" = executor with autocast off; "infinitune_autocast" = autocast on, which is the executor's default since 2026-12-12. Names kept so results compare across runs.
 SYSTEMS = ("infinitune", "infinitune_autocast", "hf_trainer")
 DEFAULT_PRESETS = ("e2e-gpt2-medium", "gsm8k-qwen0.5b")
 STEPS = 60
@@ -229,5 +230,5 @@ def render_report(res: Dict[str, Any]) -> str:
             L.append(f"| {c['preset']} | | | **ratio** | {f(sm['speed_ratio_infinitune_over_hf'], 2)}x speed | {f(sm.get('peak_gpu_ratio_infinitune_over_hf'), 2)}x memory | |")
         if sm.get("speed_ratio_autocast_over_hf") is not None:
             L.append(f"| {c['preset']} | | | **ratio, autocast** | {f(sm['speed_ratio_autocast_over_hf'], 2)}x speed | {f(sm.get('peak_gpu_ratio_autocast_over_hf'), 2)}x memory | |")
-    L += ["", "A ratio above 1 on speed means the executor processed more tokens per second; below 1 on memory means it used less. Values within the round-to-round range are not a difference. The loss columns are not the same statistic across systems (the executor reports its first step and last 10; the Trainer reports averages over logging windows).", ""]
+    L += ["", "A ratio above 1 on speed means the executor processed more tokens per second; below 1 on memory means it used less. Values within the round-to-round range are not a difference. `infinitune` is the executor with autocast off; `infinitune_autocast` is autocast on, the default since 2026-12-12. The loss columns are not the same statistic across systems (the executor reports its first step and last 10; the Trainer reports averages over logging windows).", ""]
     return "\n".join(L)

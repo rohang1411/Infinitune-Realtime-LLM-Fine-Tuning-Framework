@@ -139,7 +139,7 @@ def _peft_model(model, cfg: Dict[str, Any]):
 
 
 def execute_run(store: RunStore, run_id: str, *, tokenizer=None, model=None, records=None, max_dev_gen: int = 200, resume: bool = False,
-                stop_at_step: Optional[int] = None, autocast: bool = False) -> Dict[str, Any]:
+                stop_at_step: Optional[int] = None, autocast: Optional[bool] = None) -> Dict[str, Any]:
     """Run to completion. Transitions the run queued -> running -> finishing -> completed, or -> failed/stopped. Returns the summary.
 
     ``resume`` continues from the newest checkpoint that has trainer state. ``stop_at_step`` stops (and checkpoints) after that optimizer step."""
@@ -178,7 +178,7 @@ def _latest_checkpoint(d: Path) -> Optional[Path]:
     return cands[-1] if cands else None
 
 
-def _train(store, run_id, cfg, d: Path, tokenizer, model, records, max_dev_gen, t_start, resume=False, stop_at_step=None, autocast=False) -> Dict[str, Any]:
+def _train(store, run_id, cfg, d: Path, tokenizer, model, records, max_dev_gen, t_start, resume=False, stop_at_step=None, autocast=None) -> Dict[str, Any]:
     import torch
     from transformers import AutoModelForCausalLM, AutoTokenizer
     from infinitune.data.sources import content_hash
@@ -290,10 +290,12 @@ def _train(store, run_id, cfg, d: Path, tokenizer, model, records, max_dev_gen, 
     if device == "cuda":
         torch.cuda.reset_peak_memory_stats()
 
-    # Optional: run the forward pass under torch autocast, as the Hugging Face Trainer does. Off by default (all results so far were measured without it);
-    # ``bench throughput`` measures what it changes. Without it the fp32 LoRA branch runs in fp32 next to an fp16 base.
+    # Run the forward pass under torch autocast, as the Hugging Face Trainer does; without it the fp32 LoRA branch runs in fp32 next to an fp16 base
+    # (measured on a T4: 15% slower and 12% more memory on Qwen2.5-0.5B, slightly the other way round on GPT-2 medium; reports/STUDIES.md).
+    # ``training.autocast`` in the config; the argument overrides it. A run resolved before the setting existed keeps the old behaviour on resume.
+    use_amp = bool(tr.get("autocast", False)) if autocast is None else autocast
     amp_dtype = None
-    if autocast and device == "cuda":
+    if use_amp and device == "cuda":
         amp_dtype = torch.bfloat16 if precision == "bf16" else torch.float16 if dtype == torch.float16 else None
 
     def micro_step(cur_mb: int, cur_ga: int) -> float:

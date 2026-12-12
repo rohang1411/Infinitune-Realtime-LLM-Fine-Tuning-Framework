@@ -131,6 +131,7 @@ class Training(_Strict):
     learning_rate: float = F(1e-4, gt=0, help="Peak learning rate (LoRA tolerates about 10x the full fine-tuning LR).")
     max_steps: int = F(1000, ge=1, unit="steps", help="Optimizer steps.")
     logging_steps: int = F(1, ge=1, live=True, help="Metric logging cadence.")
+    autocast: bool = F(True, help="Run the forward pass under torch autocast on CUDA when precision is fp16 or bf16 (as the Hugging Face Trainer does).", advanced=True)
     weight_push_interval: float = F(60, ge=0, unit="s", live=True, help="Seconds between adapter pushes to the inference service.")
     bf16: Optional[bool] = F(None, help="Accepted for old configs; the executor does not read it (precision comes from model.precision).", advanced=True)
     fp16: Optional[bool] = F(None, help="Accepted for old configs; the executor does not read it (precision comes from model.precision).", advanced=True)
