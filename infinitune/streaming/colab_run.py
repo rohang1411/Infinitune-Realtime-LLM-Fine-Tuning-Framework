@@ -143,7 +143,7 @@ def default_download(path: Path) -> None:
     files.download(str(path))
 
 
-def run_with_autosave(cmd: Sequence[str], work: Path, *, log_file: Path, save_dir: Path, save_every_s: float = 600.0, download_every_s: float = 1800.0,
+def run_with_autosave(cmd: Sequence[str], work: Path, *, log_file: Path, save_dir: Path, save_every_s: float = 600.0, download_every_s: float = 600.0,
                       download: Optional[Callable[[Path], None]] = default_download, env: Optional[Dict[str, str]] = None, cwd: Optional[str] = None,
                       echo: Callable[[str], None] = lambda s: print(s, end="", flush=True)) -> int:
     """Run ``cmd``, show its output, and from THIS (main) thread write a progress zip every ``save_every_s`` and offer it for download every ``download_every_s``

@@ -102,3 +102,21 @@ def test_the_results_zip_leaves_out_the_heavy_rebuildable_files(tmp_path):
     names = zipfile.ZipFile(z).namelist()
     assert "runs/seed_1/gate/checks.jsonl" in names and "data/prep_manifest.json" in names and "prereg.json" in names
     assert not [n for n in names if n.endswith("run_state.pt") or n.startswith("data/streams/")]
+
+
+def test_defaults_offer_a_download_every_ten_minutes_and_the_notebook_says_the_same():
+    import inspect, json
+    from infinitune.streaming import colab_campaign as CC
+    assert inspect.signature(C.run_with_autosave).parameters["download_every_s"].default == 600.0
+    assert inspect.signature(CC.run_gate_stream).parameters["download_every_min"].default == 10.0
+    nb = json.loads((Path(__file__).resolve().parents[1] / "notebooks" / "infinitune_bench_colab.ipynb").read_text(encoding="utf-8"))
+    src = "\n".join("".join(c["source"]) for c in nb["cells"])
+    assert "GATE_STREAM_DOWNLOAD_EVERY_MIN = 10 " in src and "every 10 minutes, and once more when the run ends" in src
+
+
+def test_a_download_is_offered_at_the_end_even_if_no_interval_passed_and_when_interrupted(tmp_path):
+    w = _work(tmp_path)
+    offered = []
+    C.run_with_autosave([sys.executable, "-c", "print('quick')"], w, log_file=tmp_path / "r.log", save_dir=tmp_path / "s", save_every_s=3600, download_every_s=3600,
+                        download=offered.append, echo=lambda s: None)
+    assert len(offered) == 1 and offered[0].is_file()                        # the end-of-run zip is offered although neither interval had passed

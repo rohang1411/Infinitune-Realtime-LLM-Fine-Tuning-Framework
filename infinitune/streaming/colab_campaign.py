@@ -43,7 +43,7 @@ def ensure_java(run: Callable[[Sequence[str]], int]) -> None:
 
 
 def run_gate_stream(campaigns: Sequence[str], *, seeds: Sequence[int], work: Path, saves: Path, results_dir: Path, repo_dir: Optional[str] = None,
-                    save_every_min: float = 10.0, download_every_min: float = 30.0, search_zips: Sequence[str] = ("/content", "/kaggle/input"),
+                    save_every_min: float = 10.0, download_every_min: float = 10.0, search_zips: Sequence[str] = ("/content", "/kaggle/input"),
                     base_cmd: Optional[Sequence[str]] = None, runner: Callable[..., int] = CR.run_with_autosave,
                     download: Optional[Callable[[Path], None]] = CR.default_download, fetch: Callable[..., Dict[str, Any]] = FE.fetch_raw,
                     java: Callable[[Sequence[str]], int] = lambda cmd: subprocess.call(list(cmd)), extra_settings: Optional[Dict[str, Any]] = None) -> int:
