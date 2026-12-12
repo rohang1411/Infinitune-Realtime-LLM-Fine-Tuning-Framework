@@ -58,7 +58,7 @@ def _run_progress(work: Path) -> Dict[str, Optional[int]]:
             for ln in checks.read_text(encoding="utf-8", errors="replace").splitlines():
                 with contextlib.suppress(ValueError):
                     last = json.loads(ln).get("step", last)
-        prog[str(gate.parent.relative_to(work))] = last
+        prog[gate.parent.relative_to(work).as_posix()] = last
     return prog
 
 
