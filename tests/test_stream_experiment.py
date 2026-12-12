@@ -75,6 +75,7 @@ def test_all_stops_after_the_probe_when_there_is_no_drift(world, monkeypatch, tm
     s = _settings(model)
     monkeypatch.setattr(E, "stage_probe", lambda work, s, log=print: {"continue": False, "decision": "STOP: test"})
     monkeypatch.setattr(E, "stage_prepare", lambda work, raw, s, log=print: None)
+    monkeypatch.setattr(E, "stage_preflight", lambda work, s, log=print: {"ok": True, "checks": []})
     code = E.stage_all(tmp_path / "w", raw, s, log=lambda *_: None)
     assert code == E.STOPPED and (tmp_path / "w" / "STOPPED_AFTER_PROBE.txt").is_file() and not (tmp_path / "w" / "prereg.json").exists()
 
@@ -86,3 +87,12 @@ def test_probe_stop_rule_numbers():
     assert not PR.decide({"P1": {"2012": 0.80, "2017": 0.70}, "P2": {"2017": 0.705}})["continue"]         # drop but recent data does not help
     assert PR.label_tv_distance({"a": {"2012": 5, "2017": 1}, "b": {"2012": 5, "2017": 9}}, "2012", "2017") == pytest.approx(0.4)
     assert PR.vocab_novelty(["a b c"], ["a b d d"]) == pytest.approx(0.5)
+
+
+def test_all_stops_at_a_failed_preflight_before_spending_the_probe(world, monkeypatch, tmp_path):
+    d, raw, model = world
+    monkeypatch.setattr(E, "stage_prepare", lambda work, raw, s, log=print: None)
+    monkeypatch.setattr(E, "stage_preflight", lambda work, s, log=print: {"ok": False, "checks": [{"check": "device", "ok": False, "detail": "no GPU"}]})
+    monkeypatch.setattr(E, "stage_probe", lambda *a, **k: (_ for _ in ()).throw(AssertionError("the probe must not run after a failed preflight")))
+    code = E.stage_all(tmp_path / "w", raw, _settings(model), log=lambda *_: None)
+    assert code == E.FAILED_PREFLIGHT and not (tmp_path / "w" / "stages" / "preflight.done").exists()
