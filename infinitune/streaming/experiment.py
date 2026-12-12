@@ -326,6 +326,75 @@ def stage_main(work: Path, s: Settings, seed: int, log=print) -> Dict[str, Any]:
     return meta
 
 
+def stage_kafka(work: Path, s: Settings, seed: int, ls: Any = None, log=print) -> Dict[str, Any]:
+    """Arm C through a REAL broker: producer.py -> Kafka -> trainer.py (gate) -> Kafka -> inference.py, with a client asking for answers throughout.
+    The other arms run as shadow policies on the same candidates. Raw files and the verdict go to ``<work>/kafka/seed_<seed>`` (see LIVE_REPORT.md)."""
+    from infinitune.streaming import kafka_live as KL
+    ls = ls or KL.LiveSettings()
+    pre = A.load_prereg(work / "prereg.json")
+    run = work / "kafka" / f"seed_{seed}"
+    meta_path = run / "run_meta.json"
+    if meta_path.is_file() and json.loads(meta_path.read_text()).get("status") == "done":
+        log(f"[kafka] seed {seed} already finished: {meta_path}")
+        return json.loads(meta_path.read_text())
+    stream = work / "data" / "streams" / f"main_seed{seed}.jsonl"
+    n_rows = sum(1 for ln in stream.open(encoding="utf-8") if ln.strip())
+    gate = gate_block(s, work, arm_policies(pre, s.ablation_d), run / "gate")
+    base = trainer_config(s, work, stream, run_dir=run, seed=seed, gate=gate)
+    t_start = time.strftime("%Y-%m-%d %H:%M:%S")
+    try:
+        info = KL.run_live(work, run, base, stream, settings=ls, device=s.device, prompt_template=s.prompt_template, log=log)
+    except KL.LiveError as exc:
+        run.mkdir(parents=True, exist_ok=True)
+        _write_meta(meta_path, {"status": "failed", "error": str(exc)[-4000:], "started": t_start, "seed": seed, "transport": "kafka"})
+        raise
+    verdict = KL.verify_live(run, expected_training_records=n_rows)
+    topic_ok = info["training_topic_records"] == n_rows + 2        # the rows, the producer's verification message and its end-of-stream marker
+    verdict["checks"].append({"id": "V7b", "ok": topic_ok, "what": "the training topic holds every stream row plus the two control messages",
+                              "records_on_topic": info["training_topic_records"], "expected": n_rows + 2})
+    verdict["passed"] = all(c["ok"] for c in verdict["checks"])
+    ref = work / "runs" / f"seed_{seed}"
+    equivalence = KL.compare_with_in_process(run, ref) if (ref / "run_meta.json").is_file() and json.loads((ref / "run_meta.json").read_text()).get("status") == "done" else None
+    c_quality: Any
+    try:
+        side = json.loads((work / "data" / "streams" / f"main_seed{seed}.injections.json").read_text())
+        c_quality = A.arm_metrics(A.load_run(run), KL.PUBLISHER, side, pre["R"], s.every_k_steps, s.records_per_step, len(_prep(work)["labels"]))
+    except (A.AnalysisError, KeyError, ValueError, OSError) as exc:      # recorded in the report, never hidden
+        c_quality = {"unavailable": f"{type(exc).__name__}: {exc}"}
+    meta = {"seed": seed, "transport": "kafka", "prereg_sha256": pre["sha256"], "config": __import__("yaml").safe_load(Path(info["config_path"]).read_text()),
+            "data_fingerprint": _data_fingerprint(work, f"main_seed{seed}"), "environment": environment(), "git_commit": git_commit(), "status": "done",
+            "segments": [{"wall_s": info["wall_s"], "finished": time.strftime("%Y-%m-%d %H:%M:%S")}], "total_wall_s": info["wall_s"], "train_wall_s": info["train_wall_s"],
+            "settings": dataclasses.asdict(s), "live": info, "started": t_start, "verification_passed": verdict["passed"], "publisher": KL.PUBLISHER}
+    _write_meta(meta_path, meta)
+    (run / "live" / "verification.json").write_text(json.dumps({"verdict": verdict, "equivalence_with_in_process": equivalence, "publisher_quality": c_quality}, indent=1, default=str), encoding="utf-8")
+    (run / "LIVE_REPORT.md").write_text(render_live_report(seed, pre, meta, verdict, equivalence, c_quality), encoding="utf-8")
+    log(f"[kafka] seed {seed}: verification {'PASSED' if verdict['passed'] else 'FAILED'} ({sum(c['ok'] for c in verdict['checks'])}/{len(verdict['checks'])} checks); report {run / 'LIVE_REPORT.md'}")
+    _mark(work, f"kafka_seed{seed}", {"passed": verdict["passed"]})
+    return meta
+
+
+def render_live_report(seed: int, pre: Dict[str, Any], meta: Dict[str, Any], verdict: Dict[str, Any], eq: Optional[Dict[str, Any]], quality: Dict[str, Any]) -> str:
+    L = [f"# Live run through a real Kafka broker, seed {seed}", "", f"Transport: **kafka** (broker {meta['live']['bootstrap']}, topics `{meta['live']['topics'][0]}` and `{meta['live']['topics'][1]}`). "
+         f"Publishing policy: **{meta['publisher']}** (the other policies are shadow policies over the same candidates). Pre-registration `{pre['sha256'][:16]}`, code {meta['git_commit']}.", "",
+         f"Verdict: **{'PASSED' if verdict['passed'] else 'FAILED'}**. Client answers received: {verdict['answers']} ({meta['live']['client_errors']} failed requests). "
+         f"Versions served, in order: {', '.join(verdict['served_versions']) or 'none'}. Approved: {len(verdict['approved'])}. Refused: {len(verdict['refused'])}.", "", "## Checks", ""]
+    for c in verdict["checks"]:
+        ev = {k: v for k, v in c.items() if k not in ("id", "ok", "what")}
+        L.append(f"- **{c['id']}** {'PASS' if c['ok'] else 'FAIL'}: {c['what']}. `{json.dumps(ev, default=str)[:600]}`")
+    L += ["", "## Agreement with the in-process run of the same seed", ""]
+    if eq is None:
+        L.append("NOT RUN: there is no finished in-process run of this seed in this work folder.")
+    else:
+        L += [f"- Gate decisions compared: {eq['decisions_compared']}; identical: {eq['decisions_identical']}; different: {len(eq['differences'])}.",
+              f"- Candidate adapter digests compared: {eq['candidate_digests_compared']}; bit-identical: {eq['candidate_digests_identical']}.", f"- {eq['note']}"]
+        for d in eq["differences"][:40]:
+            L.append(f"  - {json.dumps(d)}")
+    L += ["", "## Publishing policy's served accuracy in this run (monitor set; from this run's own gate files)", "", "```", json.dumps(quality, indent=1, default=str)[:3000], "```", "",
+          f"Timing: whole run {meta['total_wall_s'] / 60:.1f} min, trainer {meta['train_wall_s'] / 60:.1f} min. Raw files: `live/client.jsonl` (every answer), `live/topic_frames.json` (every frame on the weights topic), "
+          "`live/adapter_final.json`, `live/adapter_history.json`, `live/metrics_final.json`, `live/server.log`, `live/trainer.log`, `live/producer.log`, `live/live_config.yaml`."]
+    return "\n".join(L)
+
+
 def stage_analyze(work: Path, s: Settings, log=print) -> Dict[str, Any]:
     pre = A.load_prereg(work / "prereg.json")
     man = _prep(work)
@@ -409,10 +478,14 @@ def stage_all(work: Path, raw: Optional[Path], s: Settings, log=print) -> int:
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("stage", choices=["prepare", "probe", "calibrate", "freeze", "main", "analyze", "all"])
+    ap.add_argument("stage", choices=["prepare", "probe", "calibrate", "freeze", "main", "analyze", "all", "kafka"])
     ap.add_argument("--workdir", required=True)
     ap.add_argument("--raw")
     ap.add_argument("--seed", type=int)
+    ap.add_argument("--kafka-port", type=int, default=9092, help="kafka stage: broker port (an existing broker there is reused)")
+    ap.add_argument("--kafka-home", help="kafka stage: an existing Kafka install (default: look in /content and the cache, else download Kafka 3.9.0)")
+    ap.add_argument("--server-port", type=int, default=8000, help="kafka stage: inference server port")
+    ap.add_argument("--client-interval", type=float, default=1.0, help="kafka stage: seconds between answers requested from the server")
     ap.add_argument("--settings-json", help="JSON file overriding Settings fields (used by smoke tests)")
     a = ap.parse_args(argv)
     s = Settings()
@@ -438,6 +511,17 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             stage_main(work, s, seed)
     elif a.stage == "analyze":
         stage_analyze(work, s)
+    elif a.stage == "kafka":
+        from infinitune.streaming import kafka_live as KL
+        ls = KL.LiveSettings(kafka_port=a.kafka_port, server_port=a.server_port, client_interval_s=a.client_interval, kafka_home=a.kafka_home)
+        try:
+            for seed in ([a.seed] if a.seed is not None else [s.seeds[0]]):
+                meta = stage_kafka(work, s, seed, ls)
+                if not meta.get("verification_passed"):
+                    return 5
+        except KL.LiveError as exc:
+            print(f"[kafka] FAILED: {exc}", flush=True)
+            return 4
     return 0
 
 
