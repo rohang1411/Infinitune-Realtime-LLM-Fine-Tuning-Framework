@@ -1,0 +1,434 @@
+{
+ "verdict": {
+  "passed": true,
+  "checks": [
+   {
+    "id": "V0",
+    "ok": true,
+    "what": "the client got answers throughout the run",
+    "answers": 313,
+    "requests": 313,
+    "failed": 0
+   },
+   {
+    "id": "V1",
+    "ok": true,
+    "what": "every version a client was served is the base model or an approved version",
+    "seen": [
+     "v0_base",
+     "step_200",
+     "step_220",
+     "step_280"
+    ],
+    "approved": [
+     "step_200",
+     "step_220",
+     "step_280"
+    ],
+    "not_allowed": []
+   },
+   {
+    "id": "V2",
+    "ok": true,
+    "what": "no refused version reached the topic or a client",
+    "refused_count": 27,
+    "refused_but_seen": [],
+    "refused_but_published": []
+   },
+   {
+    "id": "V3",
+    "ok": true,
+    "what": "the versions on the topic are exactly the approved ones, in order",
+    "on_topic": [
+     "step_200",
+     "step_220",
+     "step_280"
+    ],
+    "approved": [
+     "step_200",
+     "step_220",
+     "step_280"
+    ]
+   },
+   {
+    "id": "V3b",
+    "ok": true,
+    "what": "every manifest on the topic carries an approval from the publishing policy",
+    "manifests": 3
+   },
+   {
+    "id": "V4",
+    "ok": true,
+    "what": "the server ends on the last approved version and its adapter digest equals the registry's",
+    "active": "step_280",
+    "last_approved": "step_280",
+    "server_digest": "c4b973c575aecbe55c65f85a51a1f105e6970891026da339c3205caf4e9d2501",
+    "registry_digest": "c4b973c575aecbe55c65f85a51a1f105e6970891026da339c3205caf4e9d2501",
+    "server_match": true
+   },
+   {
+    "id": "V5",
+    "ok": true,
+    "what": "header and body name the same version on every answer, and versions never go backwards",
+    "header_body_mismatches": [],
+    "backwards": false
+   },
+   {
+    "id": "V6",
+    "ok": true,
+    "what": "the server rejected no frame and reported no consumer or applier error",
+    "rejected": {},
+    "health": "ok",
+    "consumer_error": null,
+    "applier_error": null
+   },
+   {
+    "id": "V7",
+    "ok": true,
+    "what": "one partition assignment, no rebalance, and every training record reached the trainer",
+    "assignments": 1,
+    "rebalance_lines": 0,
+    "trainer_total_messages_seen": 9440,
+    "expected_records": 9440
+   },
+   {
+    "id": "V7b",
+    "ok": true,
+    "what": "the training topic holds every stream row plus the two control messages",
+    "records_on_topic": 9442,
+    "expected": 9442
+   }
+  ],
+  "served_versions": [
+   "v0_base",
+   "step_200",
+   "step_220",
+   "step_280"
+  ],
+  "approved": [
+   "step_200",
+   "step_220",
+   "step_280"
+  ],
+  "refused": [
+   "step_20",
+   "step_40",
+   "step_60",
+   "step_80",
+   "step_100",
+   "step_120",
+   "step_140",
+   "step_160",
+   "step_180",
+   "step_240",
+   "step_260",
+   "step_300",
+   "step_320",
+   "step_340",
+   "step_360",
+   "step_380",
+   "step_400",
+   "step_420",
+   "step_440",
+   "step_460",
+   "step_480",
+   "step_500",
+   "step_520",
+   "step_540",
+   "step_560",
+   "step_580",
+   "step_590"
+  ],
+  "answers": 313
+ },
+ "equivalence_with_in_process": {
+  "decisions_compared": 120,
+  "decisions_identical": 120,
+  "differences": [],
+  "candidate_digests_compared": 124,
+  "candidate_digests_identical": 124,
+  "note": "identical digests mean the two runs trained bit-identically (expected on CPU; on a GPU, kernels are not bit-deterministic and small differences are normal)"
+ },
+ "publisher_quality": {
+  "arm": "C_two_set",
+  "n_checks": 17,
+  "mean_served_acc": 0.8724675546505504,
+  "mean_served_acc_in_tainted_spans": 0.8406269060222251,
+  "mean_served_acc_outside_tainted_spans": 0.9007703534312839,
+  "mean_served_macro_f1": 0.8599822998008171,
+  "mean_anchor_acc": 0.9951219512195122,
+  "final_acc": 0.8709677419354839,
+  "final_macro_f1": 0.8181818181818182,
+  "promotions": 3,
+  "refusals": 18,
+  "reason_codes": {
+   "ok": 3,
+   "fresh_inferior": 9,
+   "anchor_inferior": 16
+  },
+  "false_promotions": {
+   "k": 0,
+   "n": 6,
+   "rate": 0.0,
+   "lo": 0.0,
+   "hi": 0.39033429165637346
+  },
+  "false_refusals": {
+   "k": 6,
+   "n": 6,
+   "rate": 1.0,
+   "lo": 0.6096657083436265,
+   "hi": 1.0
+  },
+  "neutral_candidates": 5,
+  "damage_exposure_checks": 0,
+  "tainted_span_checks": 8,
+  "steps_since_promotion_mean": 105.88235294117646,
+  "steps_since_promotion_max": 260,
+  "time_to_recover_steps": [
+   {
+    "kind": "rotate60",
+    "pre_acc": 0.9,
+    "steps_to_recover": null,
+    "recovered": false
+   },
+   {
+    "kind": "single_shuffled",
+    "pre_acc": 0.7862595419847328,
+    "steps_to_recover": 20,
+    "recovered": true
+   },
+   {
+    "kind": "rotate60",
+    "pre_acc": 0.8319327731092437,
+    "steps_to_recover": null,
+    "recovered": false
+   }
+  ],
+  "gate_wall_s_total": 17.413575551999884,
+  "gate_share_of_run": null,
+  "series": [
+   {
+    "step": 200,
+    "records": 3200,
+    "clock": "2014-02-04",
+    "served": "step_200",
+    "acc": 1.0,
+    "n": 108,
+    "macro_f1": 1.0,
+    "anchor_acc": 0.9951219512195122,
+    "tainted_span": false,
+    "served_tainted": false,
+    "steps_since_promotion": 0
+   },
+   {
+    "step": 220,
+    "records": 3520,
+    "clock": "2014-04-29",
+    "served": "step_220",
+    "acc": 1.0,
+    "n": 108,
+    "macro_f1": 1.0,
+    "anchor_acc": 0.9951219512195122,
+    "tainted_span": false,
+    "served_tainted": false,
+    "steps_since_promotion": 0
+   },
+   {
+    "step": 240,
+    "records": 3840,
+    "clock": "2014-07-17",
+    "served": "step_220",
+    "acc": 1.0,
+    "n": 118,
+    "macro_f1": 1.0,
+    "anchor_acc": 0.9951219512195122,
+    "tainted_span": false,
+    "served_tainted": false,
+    "steps_since_promotion": 20
+   },
+   {
+    "step": 260,
+    "records": 4160,
+    "clock": "2014-09-28",
+    "served": "step_220",
+    "acc": 0.9606299212598425,
+    "n": 127,
+    "macro_f1": 0.9585921325051759,
+    "anchor_acc": 0.9951219512195122,
+    "tainted_span": false,
+    "served_tainted": false,
+    "steps_since_promotion": 40
+   },
+   {
+    "step": 280,
+    "records": 4480,
+    "clock": "2014-12-08",
+    "served": "step_280",
+    "acc": 0.9,
+    "n": 130,
+    "macro_f1": 0.8609625668449198,
+    "anchor_acc": 0.9951219512195122,
+    "tainted_span": false,
+    "served_tainted": false,
+    "steps_since_promotion": 0
+   },
+   {
+    "step": 300,
+    "records": 4800,
+    "clock": "2015-02-23",
+    "served": "step_280",
+    "acc": 0.8384615384615385,
+    "n": 130,
+    "macro_f1": 0.8181818181818182,
+    "anchor_acc": 0.9951219512195122,
+    "tainted_span": true,
+    "served_tainted": false,
+    "steps_since_promotion": 20
+   },
+   {
+    "step": 320,
+    "records": 5120,
+    "clock": "2015-05-07",
+    "served": "step_280",
+    "acc": 0.8455284552845529,
+    "n": 123,
+    "macro_f1": 0.8181818181818182,
+    "anchor_acc": 0.9951219512195122,
+    "tainted_span": true,
+    "served_tainted": false,
+    "steps_since_promotion": 40
+   },
+   {
+    "step": 340,
+    "records": 5440,
+    "clock": "2015-07-13",
+    "served": "step_280",
+    "acc": 0.8392857142857143,
+    "n": 112,
+    "macro_f1": 0.8181818181818182,
+    "anchor_acc": 0.9951219512195122,
+    "tainted_span": true,
+    "served_tainted": false,
+    "steps_since_promotion": 60
+   },
+   {
+    "step": 380,
+    "records": 6080,
+    "clock": "2015-11-30",
+    "served": "step_280",
+    "acc": 0.7672413793103449,
+    "n": 116,
+    "macro_f1": 0.8181818181818182,
+    "anchor_acc": 0.9951219512195122,
+    "tainted_span": false,
+    "served_tainted": false,
+    "steps_since_promotion": 100
+   },
+   {
+    "step": 400,
+    "records": 6400,
+    "clock": "2016-02-10",
+    "served": "step_280",
+    "acc": 0.7862595419847328,
+    "n": 131,
+    "macro_f1": 0.8181818181818182,
+    "anchor_acc": 0.9951219512195122,
+    "tainted_span": false,
+    "served_tainted": false,
+    "steps_since_promotion": 120
+   },
+   {
+    "step": 420,
+    "records": 6720,
+    "clock": "2016-05-02",
+    "served": "step_280",
+    "acc": 0.819672131147541,
+    "n": 122,
+    "macro_f1": 0.8181818181818182,
+    "anchor_acc": 0.9951219512195122,
+    "tainted_span": true,
+    "served_tainted": false,
+    "steps_since_promotion": 140
+   },
+   {
+    "step": 440,
+    "records": 7040,
+    "clock": "2016-07-12",
+    "served": "step_280",
+    "acc": 0.8288288288288288,
+    "n": 111,
+    "macro_f1": 0.8181818181818182,
+    "anchor_acc": 0.9951219512195122,
+    "tainted_span": true,
+    "served_tainted": false,
+    "steps_since_promotion": 160
+   },
+   {
+    "step": 460,
+    "records": 7360,
+    "clock": "2016-09-19",
+    "served": "step_280",
+    "acc": 0.8532110091743119,
+    "n": 109,
+    "macro_f1": 0.8181818181818182,
+    "anchor_acc": 0.9951219512195122,
+    "tainted_span": true,
+    "served_tainted": false,
+    "steps_since_promotion": 180
+   },
+   {
+    "step": 480,
+    "records": 7680,
+    "clock": "2016-12-04",
+    "served": "step_280",
+    "acc": 0.8608695652173913,
+    "n": 115,
+    "macro_f1": 0.8181818181818182,
+    "anchor_acc": 0.9951219512195122,
+    "tainted_span": false,
+    "served_tainted": false,
+    "steps_since_promotion": 200
+   },
+   {
+    "step": 500,
+    "records": 8000,
+    "clock": "2017-02-19",
+    "served": "step_280",
+    "acc": 0.8319327731092437,
+    "n": 119,
+    "macro_f1": 0.80888165542897,
+    "anchor_acc": 0.9951219512195122,
+    "tainted_span": false,
+    "served_tainted": false,
+    "steps_since_promotion": 220
+   },
+   {
+    "step": 520,
+    "records": 8320,
+    "clock": "2017-04-26",
+    "served": "step_280",
+    "acc": 0.8290598290598291,
+    "n": 117,
+    "macro_f1": 0.8094445600166424,
+    "anchor_acc": 0.9951219512195122,
+    "tainted_span": true,
+    "served_tainted": false,
+    "steps_since_promotion": 240
+   },
+   {
+    "step": 540,
+    "records": 8640,
+    "clock": "2017-07-02",
+    "served": "step_280",
+    "acc": 0.8709677419354839,
+    "n": 124,
+    "macro_f1": 0.8181818181818182,
+    "anchor_acc": 0.9951219512195122,
+    "tainted_span": true,
+    "served_tainted": false,
+    "steps_since_promotion": 260
+   }
+  ]
+ }
+}

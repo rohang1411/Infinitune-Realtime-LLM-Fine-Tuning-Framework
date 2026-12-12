@@ -1,0 +1,78 @@
+{
+ "history": [
+  {
+   "run_id": "run_20261212-230525",
+   "seq": 200,
+   "t_applied": 1797116779.5241773,
+   "t_assembled": 1797116779.5185196,
+   "t_publish_start": 1797116779.4619246,
+   "version": "step_200"
+  },
+  {
+   "run_id": "run_20261212-230525",
+   "seq": 220,
+   "t_applied": 1797116785.2454495,
+   "t_assembled": 1797116785.2415504,
+   "t_publish_start": 1797116785.2230859,
+   "version": "step_220"
+  },
+  {
+   "run_id": "run_20261212-230525",
+   "seq": 280,
+   "t_applied": 1797116803.6455355,
+   "t_assembled": 1797116803.6414418,
+   "t_publish_start": 1797116803.6234062,
+   "version": "step_280"
+  }
+ ],
+ "step_200": {
+  "run_id": "run_20261212-230525",
+  "seq": 200,
+  "t_applied": 1797116779.5241773,
+  "t_assembled": 1797116779.5185196,
+  "t_publish_start": 1797116779.4619246,
+  "version": "step_200"
+ },
+ "step_220": {
+  "run_id": "run_20261212-230525",
+  "seq": 220,
+  "t_applied": 1797116785.2454495,
+  "t_assembled": 1797116785.2415504,
+  "t_publish_start": 1797116785.2230859,
+  "version": "step_220"
+ },
+ "step_280": {
+  "run_id": "run_20261212-230525",
+  "seq": 280,
+  "t_applied": 1797116803.6455355,
+  "t_assembled": 1797116803.6414418,
+  "t_publish_start": 1797116803.6234062,
+  "version": "step_280"
+ },
+ "versions": {
+  "step_200": {
+   "run_id": "run_20261212-230525",
+   "seq": 200,
+   "t_applied": 1797116779.5241773,
+   "t_assembled": 1797116779.5185196,
+   "t_publish_start": 1797116779.4619246,
+   "version": "step_200"
+  },
+  "step_220": {
+   "run_id": "run_20261212-230525",
+   "seq": 220,
+   "t_applied": 1797116785.2454495,
+   "t_assembled": 1797116785.2415504,
+   "t_publish_start": 1797116785.2230859,
+   "version": "step_220"
+  },
+  "step_280": {
+   "run_id": "run_20261212-230525",
+   "seq": 280,
+   "t_applied": 1797116803.6455355,
+   "t_assembled": 1797116803.6414418,
+   "t_publish_start": 1797116803.6234062,
+   "version": "step_280"
+  }
+ }
+}

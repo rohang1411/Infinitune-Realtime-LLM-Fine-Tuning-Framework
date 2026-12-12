@@ -1,0 +1,208 @@
+{
+  "arms": [
+    "A_no_gate",
+    "B_anchor_only",
+    "C_two_set",
+    "D_fresh_only"
+  ],
+  "config": {
+    "dataset": {},
+    "evaluation": {},
+    "gate": {
+      "alpha": 0.05,
+      "batch_size": 16,
+      "draws": 300,
+      "enabled": true,
+      "eval_sets_dir": "/tmp/smoke3/data/eval_sets",
+      "every_k_steps": 20,
+      "max_staleness_steps": 10000,
+      "multiplicity": "holm",
+      "n_anchor": 40,
+      "n_fresh": 40,
+      "n_fresh_max": 60,
+      "out_dir": "/tmp/smoke3/runs/seed_7/gate",
+      "policies": [
+        {
+          "name": "A_no_gate",
+          "publish": true,
+          "type": "publish_all"
+        },
+        {
+          "m_a": 0.01,
+          "m_f": 0.01,
+          "name": "B_anchor_only",
+          "type": "anchor_only"
+        },
+        {
+          "m_a": 0.01,
+          "m_f": 0.01,
+          "name": "C_two_set",
+          "type": "two_set"
+        },
+        {
+          "m_a": 0.01,
+          "m_f": 0.01,
+          "name": "D_fresh_only",
+          "type": "fresh_only"
+        }
+      ],
+      "resume": true,
+      "save_run_state": true
+    },
+    "kafka": {
+      "bootstrap_servers": "unused:9092",
+      "enable_lora_streaming": true,
+      "integrity": "sha256",
+      "lora_updates_topic": "unused",
+      "training_topic": "unused"
+    },
+    "lora": {
+      "alpha": 32,
+      "dropout": 0.05,
+      "r": 16,
+      "target_modules": [
+        "c_attn",
+        "c_proj",
+        "c_fc"
+      ]
+    },
+    "model": {
+      "device": "cpu",
+      "max_seq_length": 96,
+      "name": "/tmp/smoke3/model",
+      "precision": "fp32"
+    },
+    "preprocessing": {
+      "prompt_template": "Headline: {{ input }}\nCategory:",
+      "response_template": " {{ target }}"
+    },
+    "project": {
+      "name": "gate_stream",
+      "output_dir": "/tmp/smoke3/runs/seed_7/trainer_out"
+    },
+    "training": {
+      "batch_size": 4,
+      "eof_empty_polls": 2,
+      "gradient_accumulation_steps": 4,
+      "gradient_checkpointing": false,
+      "learning_rate": 0.005,
+      "logging_steps": 25,
+      "lr_scheduler": {
+        "type": "constant_with_warmup",
+        "warmup_steps": 3
+      },
+      "max_steps": 1000000000,
+      "replay_path": "/tmp/smoke3/data/streams/main_seed7.jsonl",
+      "save_checkpoints": {
+        "enabled": false
+      },
+      "seed": 7,
+      "stream_source": "replay",
+      "test_mode": true,
+      "weight_push_interval": 1000000000
+    }
+  },
+  "data_fingerprint": {
+    "prep_manifest_sha256": "4477f793521b2fa7896fa7d43678f63ae0e4525851d0e698eac61590163678e2",
+    "raw_sha256": "bbaac1266e14951193d742489dd95d4c2d278435f5b7a673ec706ff0026f8367",
+    "stream": "main_seed7",
+    "stream_sha256": "7c0050ff8aab633a1dbd0713356c095d25f69dd462b1b8a25b7bb73738b6c525"
+  },
+  "environment": {
+    "cuda_available": false,
+    "datasets": "4.8.2",
+    "kafka": "3.0.13",
+    "peft": "0.18.1",
+    "platform": "Linux-6.18.44-fc-v1607-x86_64-with-glibc2.39",
+    "python": "3.13.18",
+    "torch": "2.15.0+cu132",
+    "transformers": "5.3.0"
+  },
+  "gate_wall_s": 16.18114817799983,
+  "git_commit": "c5ef967f3f5a7638172635eec57c94e564d356d7",
+  "peak_gpu_gb": null,
+  "prereg_sha256": "48b3821cb84af81eaf5f4c5b71413d4edb35dc4e7c56dc687aa632ec53764cb4",
+  "published_commits_to_sink": [
+    "20",
+    "40",
+    "60",
+    "80",
+    "100",
+    "120",
+    "140",
+    "160",
+    "180",
+    "200",
+    "220",
+    "240",
+    "260",
+    "280",
+    "300",
+    "320",
+    "340",
+    "360",
+    "380",
+    "400",
+    "420",
+    "440",
+    "460",
+    "480",
+    "500",
+    "520",
+    "540",
+    "560",
+    "580",
+    "590"
+  ],
+  "seed": 7,
+  "segments": [
+    {
+      "finished": "2026-12-12 23:05:04",
+      "wall_s": 157.0271348953247
+    }
+  ],
+  "settings": {
+    "ablation_d": true,
+    "accum": 4,
+    "alpha": 0.05,
+    "batch_size": 4,
+    "device": "cpu",
+    "draws": 300,
+    "eof_empty_polls": 2,
+    "every_k_steps": 20,
+    "gate_batch_size": 16,
+    "gradient_checkpointing": false,
+    "lora_alpha": 32,
+    "lora_dropout": 0.05,
+    "lora_r": 16,
+    "lr": 0.005,
+    "max_gpu_hours": 4.0,
+    "max_seq_length": 96,
+    "max_staleness_steps": 10000,
+    "min_anchor_rows": 1,
+    "min_fresh_rows": 1,
+    "model": "/tmp/smoke3/model",
+    "multiplicity": "holm",
+    "n_anchor": 40,
+    "n_fresh": 40,
+    "n_fresh_max": 60,
+    "precision": "fp32",
+    "probe_eval_rows": 120,
+    "probe_max_rows": 2000,
+    "prompt_template": "Headline: {{ input }}\nCategory:",
+    "response_template": " {{ target }}",
+    "seeds": [
+      7
+    ],
+    "target_modules": [
+      "c_attn",
+      "c_proj",
+      "c_fc"
+    ],
+    "warmup_steps": 3
+  },
+  "status": "done",
+  "total_wall_s": 157.0271348953247,
+  "train_wall_s": 140.84598671732488,
+  "transport": "in_process"
+}

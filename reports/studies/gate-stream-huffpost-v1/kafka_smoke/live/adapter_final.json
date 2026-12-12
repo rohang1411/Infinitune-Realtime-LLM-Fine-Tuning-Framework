@@ -1,0 +1,8 @@
+{
+ "active_version": "step_280",
+ "adapter_state_sha256": "c4b973c575aecbe55c65f85a51a1f105e6970891026da339c3205caf4e9d2501",
+ "expected_state_sha256": "c4b973c575aecbe55c65f85a51a1f105e6970891026da339c3205caf4e9d2501",
+ "match": true,
+ "run_id": "run_20261212-230525",
+ "seq": 280
+}

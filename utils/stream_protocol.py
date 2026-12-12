@@ -56,6 +56,12 @@ def classify_rejection_reason(exc: Union[Exception, str]) -> str:
         return "manifest_digest_mismatch"
     if "malformed manifest json" in msg or "bad_manifest" in msg or "manifest must be dict" in msg:
         return "bad_manifest"
+    if "gate_missing" in msg:
+        return "gate_missing"
+    if "gate_not_approved" in msg:
+        return "gate_not_approved"
+    if "gate_version_mismatch" in msg:
+        return "gate_version_mismatch"
     if "stale_version" in msg:
         return "stale_version"
     if "invalid manifest hmac signature" in msg or "hmac_sha256" in msg or "hmac" in msg:
@@ -106,8 +112,12 @@ class SnapshotAssembler:
         integrity: str = "sha256",
         hmac_key: Optional[Union[str, bytes]] = None,
         initial_active: Optional[Tuple[str, Any, float]] = None,
+        require_gate: bool = False,
     ):
         self.max_pending = max_pending
+        # With require_gate the server accepts only versions that carry an approved promotion-gate block naming exactly that version.
+        # The block sits inside the manifest, so it is covered by the manifest digest (and the HMAC in hmac mode).
+        self.require_gate = bool(require_gate)
         self.integrity = integrity  # "sha256" | "hmac" | "none_v1_compat"
         if self.integrity == "hmac":
             key = hmac_key or os.environ.get("INFINITUNE_ADAPTER_HMAC_KEY")
@@ -123,6 +133,16 @@ class SnapshotAssembler:
         self.manifests: Dict[str, dict] = {}
         self.batches: Dict[str, Dict[str, torch.Tensor]] = {}
         self.manifest_digests: Dict[str, Optional[str]] = {}
+
+    @staticmethod
+    def _check_gate_block(manifest: dict, step: str) -> None:
+        gate = manifest.get("gate")
+        if not isinstance(gate, dict):
+            raise ValueError(f"gate_missing: step {step} has no promotion-gate block and kafka.require_gate is on")
+        if gate.get("approved") is not True:
+            raise ValueError(f"gate_not_approved: step {step} carries a gate block that is not an approval")
+        if gate.get("version") != f"step_{step}":
+            raise ValueError(f"gate_version_mismatch: gate approved {gate.get('version')!r} but the manifest is step_{step}")
 
     def _check_monotonic(self, run_id: str, seq: Any, created_at: float):
         if self.active is not None:
@@ -209,6 +229,9 @@ class SnapshotAssembler:
                     if not hmac.compare_digest(hmac_sig, expected_hmac):
                         raise ValueError("Invalid manifest HMAC signature")
 
+                if self.require_gate:
+                    self._check_gate_block(manifest_data, manifest_step)
+
                 # Check monotonic version guard
                 self._check_monotonic(run_id, seq, float(created_at))
 
@@ -216,6 +239,8 @@ class SnapshotAssembler:
 
             else:
                 # Protocol v1
+                if self.require_gate:
+                    raise ValueError("gate_missing: kafka.require_gate is on and a protocol v1 manifest cannot carry a gate approval")
                 if self.integrity != "none_v1_compat":
                     raise ValueError(
                         f"Rejected v1 manifest: protocol_version 2 required (got {proto_version!r}). "

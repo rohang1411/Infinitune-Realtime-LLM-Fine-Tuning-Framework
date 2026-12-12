@@ -1,0 +1,101 @@
+"""What the notebook's gate-stream cell does, as a function that can be tested: resume from a progress zip, fetch the data, run the experiment CLI with
+autosave, explain every exit code in plain words, and write the small results zip to send back.
+
+Campaigns: ``gate-stream`` (preflight, drift probe, calibration, pre-registration, three seeds in-process, analysis) and ``gate-stream-kafka`` (arm C through a real broker).
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+from typing import Any, Callable, Dict, List, Optional, Sequence
+
+from infinitune.streaming import colab_run as CR
+from infinitune.streaming import fetch as FE
+
+EXIT_TEXT: Dict[int, str] = {
+    0: "finished",
+    3: ("STOPPED BY THE DRIFT PROBE (the rule declared before the run). The data does not drift enough for this model, so a gate has nothing to protect. "
+        "Nothing more was run. Send back gate_stream_results.zip: the probe numbers are the finding."),
+    4: "The live Kafka run failed. The message above says which process failed and shows its log. Send back gate_stream_results.zip and the red text.",
+    5: "The live Kafka run finished but one or more verification checks FAILED. That is a finding, not a crash: send back gate_stream_results.zip (LIVE_REPORT.md lists the checks).",
+    6: ("STOPPED BY THE GPU-HOURS CEILING. The speed measured on this GPU predicts more than the approved 4 hours. Nothing more was run. "
+        "Send back gate_stream_results.zip (budget_estimate.json has the numbers) and wait for a go-ahead."),
+    7: "STOPPED BY THE PREFLIGHT: a basic check on the real model failed (listed above). Send back the red text and gate_stream_results.zip; no long run was started.",
+}
+
+
+def _say(msg: str) -> None:
+    print(msg, flush=True)
+
+
+def ensure_java(run: Callable[[Sequence[str]], int]) -> None:
+    if shutil.which("java") is not None:
+        return
+    _say("[kafka] installing a Java runtime (needed by the Kafka broker)...")
+    if run(["bash", "-c", "DEBIAN_FRONTEND=noninteractive apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq openjdk-17-jre-headless"]) != 0 or shutil.which("java") is None:
+        raise RuntimeError("could not install Java (apt-get failed). Send back the red text above.")
+
+
+def run_gate_stream(campaigns: Sequence[str], *, seeds: Sequence[int], work: Path, saves: Path, results_dir: Path, repo_dir: Optional[str] = None,
+                    save_every_min: float = 10.0, download_every_min: float = 10.0, search_zips: Sequence[str] = ("/content", "/kaggle/input"),
+                    base_cmd: Optional[Sequence[str]] = None, runner: Callable[..., int] = CR.run_with_autosave,
+                    download: Optional[Callable[[Path], None]] = CR.default_download, fetch: Callable[..., Dict[str, Any]] = FE.fetch_raw,
+                    java: Callable[[Sequence[str]], int] = lambda cmd: subprocess.call(list(cmd)), extra_settings: Optional[Dict[str, Any]] = None) -> int:
+    """Returns the exit code of the first campaign that did not finish (or 0)."""
+    unknown = [c for c in campaigns if c not in ("gate-stream", "gate-stream-kafka")]
+    if unknown:
+        raise ValueError(f"unknown gate-stream campaign(s) {unknown}; use 'gate-stream' and/or 'gate-stream-kafka'")
+    work, saves = Path(work), Path(saves)
+    saves.mkdir(parents=True, exist_ok=True)
+    base = list(base_cmd or [sys.executable, "-m", "infinitune.streaming.experiment"])
+    zip_in = CR.newest_progress_zip(list(search_zips))
+    if (work / "stages").is_dir() and any((work / "stages").iterdir()):
+        _say(f"[resume] {work} already holds progress from this session; continuing it" + (f" (the zip {zip_in.name} in /content is not used)" if zip_in else ""))
+    elif zip_in is not None:
+        CR.restore_progress_zip(zip_in, work, log=_say)
+    else:
+        _say("[resume] no progress zip found in /content: starting from the beginning")
+    work.mkdir(parents=True, exist_ok=True)
+    settings = {"seeds": list(seeds), **(extra_settings or {})}
+    sj = work / "settings_notebook.json"
+    sj.write_text(json.dumps(settings), encoding="utf-8")
+    env = {**os.environ, "PYTHONUNBUFFERED": "1", "TOKENIZERS_PARALLELISM": "false"}
+    code = 0
+    for camp in campaigns:
+        common = ["--workdir", str(work), "--settings-json", str(sj)]
+        if camp == "gate-stream":
+            cmd = base + ["all"] + common
+            if not (work / "stages" / "prepare.done").is_file():
+                info = fetch(work / "raw", log=_say)
+                cmd += ["--raw", info["path"]]
+        else:
+            if not (work / "prereg.json").is_file():
+                raise RuntimeError("the Kafka run needs the in-process campaign to have finished first (no prereg.json in the work folder). "
+                                   "Run 'gate-stream' first, or drop its progress zip into /content and run this again.")
+            ensure_java(java)
+            cmd = base + ["kafka"] + common + ["--seed", str(seeds[0]), "--kafka-port", "9092"]
+        _say(f"\n===== {camp}: {' '.join(cmd[len(base):][:1])} =====")
+        t0 = time.time()
+        code = runner(cmd, work, log_file=work / f"{camp}.log", save_dir=saves, save_every_s=save_every_min * 60, download_every_s=download_every_min * 60,
+                      download=download, env=env, cwd=repo_dir)
+        _say(f"\n===== {camp}: exit code {code} after {(time.time() - t0) / 60:.1f} min: {EXIT_TEXT.get(code, 'FAILED (see the red text above)')} =====")
+        if code != 0:
+            break
+    z, size, n = CR.make_progress_zip(work, results_dir, "gate_stream_results.zip", results_only=True)
+    _say(f"\nresults zip for sending back: {z} ({size / 1e6:.1f} MB, {n} files)")
+    if download is not None:
+        try:
+            download(z)
+        except Exception as exc:     # reported, never hidden: the zip is in the Files panel either way
+            _say(f"could not start the download automatically ({type(exc).__name__}: {exc}); right-click {z.name} in the Files panel and choose Download")
+    for name in ("results/RESULTS.md", "kafka/seed_%d/LIVE_REPORT.md" % seeds[0]):
+        f = work / name
+        if f.is_file():
+            _say("\n" + "=" * 100 + f"\n{name}\n" + "=" * 100 + "\n" + f.read_text(encoding="utf-8"))
+    return code

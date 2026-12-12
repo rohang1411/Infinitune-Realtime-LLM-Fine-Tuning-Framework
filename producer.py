@@ -96,10 +96,18 @@ def generate_training_examples(config):
 
         target_val = str(target_val)
 
-        yield {
+        record = {
             "input": input_val,
             "target": target_val,
         }
+        # Optional extra columns carried through unchanged (e.g. the stream's date and row id, which the promotion gate needs).
+        # The Hugging Face JSON loader turns date-like strings into datetime objects, which the JSON serializer cannot send: write them back as ISO dates.
+        for col in dataset_cfg.get('passthrough_columns') or []:
+            val = example[col]
+            if hasattr(val, 'isoformat'):
+                val = val.date().isoformat() if hasattr(val, 'date') else val.isoformat()
+            record[col] = val
+        yield record
 
 def clear_kafka_topic(kafka_cfg, topic):
     """

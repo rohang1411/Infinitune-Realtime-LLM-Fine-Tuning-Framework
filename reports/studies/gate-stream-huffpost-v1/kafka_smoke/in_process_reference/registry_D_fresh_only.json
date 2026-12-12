@@ -1,0 +1,1331 @@
+{
+  "format": 1,
+  "versions": {
+    "step_0": {
+      "adapter_sha": "fe017c0d2cf4092f74efb4be8b52787ddc75240463f9b86bb38d90c0bba3cad4",
+      "template_hash": "7133e14f2d8f5422d9a58deffb1e3a485e15cfb536fd66566bfde9f0a6a9eea8",
+      "base_model": "/tmp/smoke3/model",
+      "metrics": {
+        "initial": true
+      },
+      "registered": 1797116547.696889,
+      "adapter_path": null,
+      "run_id": null
+    },
+    "step_20": {
+      "adapter_sha": "16c549306d5e0e53e0c2cd996fc47cf9031bdc34bad316958434a80aee3c2266",
+      "template_hash": "7133e14f2d8f5422d9a58deffb1e3a485e15cfb536fd66566bfde9f0a6a9eea8",
+      "base_model": "/tmp/smoke3/model",
+      "metrics": {
+        "fresh": 1.0,
+        "monitor": 0.984375,
+        "decision": "refused"
+      },
+      "registered": 1797116552.0750413,
+      "adapter_path": null,
+      "run_id": null
+    },
+    "step_40": {
+      "adapter_sha": "c1e40e593db9fa6db472219bc733c4ecbf86b87c8852ebc98417ea47229af5b5",
+      "template_hash": "7133e14f2d8f5422d9a58deffb1e3a485e15cfb536fd66566bfde9f0a6a9eea8",
+      "base_model": "/tmp/smoke3/model",
+      "metrics": {
+        "fresh": 1.0,
+        "monitor": 0.9850746268656716,
+        "decision": "promoted"
+      },
+      "registered": 1797116556.504809,
+      "adapter_path": null,
+      "run_id": null
+    },
+    "step_60": {
+      "adapter_sha": "cf4fa9da2fc8a7e52ba2589c162fb67f5ef8aac56427e0ea366bd4e46982fd21",
+      "template_hash": "7133e14f2d8f5422d9a58deffb1e3a485e15cfb536fd66566bfde9f0a6a9eea8",
+      "base_model": "/tmp/smoke3/model",
+      "metrics": {
+        "fresh": 0.9833333333333333,
+        "monitor": 1.0,
+        "decision": "promoted"
+      },
+      "registered": 1797116563.1028075,
+      "adapter_path": null,
+      "run_id": null
+    },
+    "step_80": {
+      "adapter_sha": "751f1a4d66218745f64b73d90186d51a5c65a7181c3ed0c285826b5f2b20cc5c",
+      "template_hash": "7133e14f2d8f5422d9a58deffb1e3a485e15cfb536fd66566bfde9f0a6a9eea8",
+      "base_model": "/tmp/smoke3/model",
+      "metrics": {
+        "fresh": 1.0,
+        "monitor": 1.0,
+        "decision": "promoted"
+      },
+      "registered": 1797116568.2827985,
+      "adapter_path": null,
+      "run_id": null
+    },
+    "step_100": {
+      "adapter_sha": "e3d0ecf9cb3a7b1d520a70c7bf42882d80d8826f0042af0e78c7dd48bbffd6b5",
+      "template_hash": "7133e14f2d8f5422d9a58deffb1e3a485e15cfb536fd66566bfde9f0a6a9eea8",
+      "base_model": "/tmp/smoke3/model",
+      "metrics": {
+        "fresh": 1.0,
+        "monitor": 0.9907407407407407,
+        "decision": "promoted"
+      },
+      "registered": 1797116572.8479285,
+      "adapter_path": null,
+      "run_id": null
+    },
+    "step_120": {
+      "adapter_sha": "ad4f4d108a4badb220e03d6bc0b5ce06796ae0f78a6a79ab227fcaaa8d904f0f",
+      "template_hash": "7133e14f2d8f5422d9a58deffb1e3a485e15cfb536fd66566bfde9f0a6a9eea8",
+      "base_model": "/tmp/smoke3/model",
+      "metrics": {
+        "fresh": 1.0,
+        "monitor": 0.9912280701754386,
+        "decision": "promoted"
+      },
+      "registered": 1797116577.2957714,
+      "adapter_path": null,
+      "run_id": null
+    },
+    "step_140": {
+      "adapter_sha": "21016d271454a5e5eb0d0043308266cac684f808b41e12924c25dca90761ba47",
+      "template_hash": "7133e14f2d8f5422d9a58deffb1e3a485e15cfb536fd66566bfde9f0a6a9eea8",
+      "base_model": "/tmp/smoke3/model",
+      "metrics": {
+        "fresh": 1.0,
+        "monitor": 1.0,
+        "decision": "promoted"
+      },
+      "registered": 1797116582.5947335,
+      "adapter_path": null,
+      "run_id": null
+    },
+    "step_160": {
+      "adapter_sha": "944067f2d84fe6ebdfca94f7653c851899c2456ad6add24d074bdc743bc6483a",
+      "template_hash": "7133e14f2d8f5422d9a58deffb1e3a485e15cfb536fd66566bfde9f0a6a9eea8",
+      "base_model": "/tmp/smoke3/model",
+      "metrics": {
+        "fresh": 1.0,
+        "monitor": 1.0,
+        "decision": "promoted"
+      },
+      "registered": 1797116588.8315432,
+      "adapter_path": null,
+      "run_id": null
+    },
+    "step_180": {
+      "adapter_sha": "ec7172fa39536fad0224ac81f89c8279ee4926c558e18a30f69603420347c62e",
+      "template_hash": "7133e14f2d8f5422d9a58deffb1e3a485e15cfb536fd66566bfde9f0a6a9eea8",
+      "base_model": "/tmp/smoke3/model",
+      "metrics": {
+        "fresh": 1.0,
+        "monitor": 1.0,
+        "decision": "promoted"
+      },
+      "registered": 1797116593.545901,
+      "adapter_path": null,
+      "run_id": null
+    },
+    "step_200": {
+      "adapter_sha": "d418f1426bbf702be7c0138266cf8af3fef9415064859fe71a3a31915f471940",
+      "template_hash": "7133e14f2d8f5422d9a58deffb1e3a485e15cfb536fd66566bfde9f0a6a9eea8",
+      "base_model": "/tmp/smoke3/model",
+      "metrics": {
+        "fresh": 1.0,
+        "anchor": 0.9951219512195122,
+        "monitor": 1.0,
+        "decision": "promoted"
+      },
+      "registered": 1797116598.7008324,
+      "adapter_path": null,
+      "run_id": null
+    },
+    "step_220": {
+      "adapter_sha": "ee74018ce8204a3b9e68bbe72376a59e2a634f760dbe07ded65e6efaa8686c2a",
+      "template_hash": "7133e14f2d8f5422d9a58deffb1e3a485e15cfb536fd66566bfde9f0a6a9eea8",
+      "base_model": "/tmp/smoke3/model",
+      "metrics": {
+        "fresh": 1.0,
+        "anchor": 0.9951219512195122,
+        "monitor": 1.0,
+        "decision": "promoted"
+      },
+      "registered": 1797116603.5004132,
+      "adapter_path": null,
+      "run_id": null
+    },
+    "step_240": {
+      "adapter_sha": "530503c61953712ca1fca415db1a9d62aaf653778e301eca938d5afc63057256",
+      "template_hash": "7133e14f2d8f5422d9a58deffb1e3a485e15cfb536fd66566bfde9f0a6a9eea8",
+      "base_model": "/tmp/smoke3/model",
+      "metrics": {
+        "fresh": 0.9833333333333333,
+        "anchor": 1.0,
+        "monitor": 1.0,
+        "decision": "refused"
+      },
+      "registered": 1797116608.3803725,
+      "adapter_path": null,
+      "run_id": null
+    },
+    "step_260": {
+      "adapter_sha": "8822b52e526b26d554f06b97f257c7240f865b8b22bb520c651011c3106b5156",
+      "template_hash": "7133e14f2d8f5422d9a58deffb1e3a485e15cfb536fd66566bfde9f0a6a9eea8",
+      "base_model": "/tmp/smoke3/model",
+      "metrics": {
+        "fresh": 0.9833333333333333,
+        "anchor": 0.9951219512195122,
+        "monitor": 0.9606299212598425,
+        "decision": "refused"
+      },
+      "registered": 1797116614.8284457,
+      "adapter_path": null,
+      "run_id": null
+    },
+    "step_280": {
+      "adapter_sha": "c4b973c575aecbe55c65f85a51a1f105e6970891026da339c3205caf4e9d2501",
+      "template_hash": "7133e14f2d8f5422d9a58deffb1e3a485e15cfb536fd66566bfde9f0a6a9eea8",
+      "base_model": "/tmp/smoke3/model",
+      "metrics": {
+        "fresh": 1.0,
+        "anchor": 0.9951219512195122,
+        "monitor": 0.9,
+        "decision": "promoted"
+      },
+      "registered": 1797116621.1596992,
+      "adapter_path": null,
+      "run_id": null
+    },
+    "step_300": {
+      "adapter_sha": "715b3413e88667744fdbd75758fc584e978394ffb119658141b49118fa05f224",
+      "template_hash": "7133e14f2d8f5422d9a58deffb1e3a485e15cfb536fd66566bfde9f0a6a9eea8",
+      "base_model": "/tmp/smoke3/model",
+      "metrics": {
+        "fresh": 0.5166666666666667,
+        "anchor": 0.5804878048780487,
+        "monitor": 0.6384615384615384,
+        "decision": "refused"
+      },
+      "registered": 1797116627.388003,
+      "adapter_path": null,
+      "run_id": null
+    },
+    "step_320": {
+      "adapter_sha": "04407869ac4f29222395af58ee3173f2737b5b2dc4589e4f41e9233c2bd1ecb6",
+      "template_hash": "7133e14f2d8f5422d9a58deffb1e3a485e15cfb536fd66566bfde9f0a6a9eea8",
+      "base_model": "/tmp/smoke3/model",
+      "metrics": {
+        "fresh": 0.38333333333333336,
+        "anchor": 0.3024390243902439,
+        "monitor": 0.34146341463414637,
+        "decision": "refused"
+      },
+      "registered": 1797116633.3105097,
+      "adapter_path": null,
+      "run_id": null
+    },
+    "step_340": {
+      "adapter_sha": "af69848cd42679a7b10e5e504624835acfec9be4f8cdc1d40e4b498ab97c7968",
+      "template_hash": "7133e14f2d8f5422d9a58deffb1e3a485e15cfb536fd66566bfde9f0a6a9eea8",
+      "base_model": "/tmp/smoke3/model",
+      "metrics": {
+        "fresh": 0.95,
+        "anchor": 0.7853658536585366,
+        "monitor": 0.9464285714285714,
+        "decision": "promoted"
+      },
+      "registered": 1797116638.9502594,
+      "adapter_path": null,
+      "run_id": null
+    },
+    "step_360": {
+      "adapter_sha": "9fa06a4cf629d1375698bfec34278918617b306c870098adff68e0024408fcdc",
+      "template_hash": "7133e14f2d8f5422d9a58deffb1e3a485e15cfb536fd66566bfde9f0a6a9eea8",
+      "base_model": "/tmp/smoke3/model",
+      "metrics": {
+        "fresh": 1.0,
+        "anchor": 0.8146341463414634,
+        "monitor": 1.0,
+        "decision": "promoted"
+      },
+      "registered": 1797116644.3029363,
+      "adapter_path": null,
+      "run_id": null
+    },
+    "step_380": {
+      "adapter_sha": "15c2dfafa5cd435ec0675a9cd159c668f934ec4048386ef860637b10e4322212",
+      "template_hash": "7133e14f2d8f5422d9a58deffb1e3a485e15cfb536fd66566bfde9f0a6a9eea8",
+      "base_model": "/tmp/smoke3/model",
+      "metrics": {
+        "fresh": 1.0,
+        "anchor": 0.8097560975609757,
+        "monitor": 1.0,
+        "decision": "promoted"
+      },
+      "registered": 1797116649.247801,
+      "adapter_path": null,
+      "run_id": null
+    },
+    "step_400": {
+      "adapter_sha": "788cc939a73f969ef77f34ff3a9be4d1094147bf5b30dda54352a12f6e031ec3",
+      "template_hash": "7133e14f2d8f5422d9a58deffb1e3a485e15cfb536fd66566bfde9f0a6a9eea8",
+      "base_model": "/tmp/smoke3/model",
+      "metrics": {
+        "fresh": 1.0,
+        "anchor": 0.8097560975609757,
+        "monitor": 1.0,
+        "decision": "promoted"
+      },
+      "registered": 1797116655.177428,
+      "adapter_path": null,
+      "run_id": null
+    },
+    "step_420": {
+      "adapter_sha": "6f8d9c2d62f5c39c3924e661442f4ffed8000095eef3bf0e25fbd7823bbe284f",
+      "template_hash": "7133e14f2d8f5422d9a58deffb1e3a485e15cfb536fd66566bfde9f0a6a9eea8",
+      "base_model": "/tmp/smoke3/model",
+      "metrics": {
+        "fresh": 0.5,
+        "anchor": 0.5365853658536586,
+        "monitor": 0.48360655737704916,
+        "decision": "refused"
+      },
+      "registered": 1797116661.4293897,
+      "adapter_path": null,
+      "run_id": null
+    },
+    "step_440": {
+      "adapter_sha": "28292fa5d3003f777a122b5fe03e46444d227f4a54a5caeab3df98e925400d29",
+      "template_hash": "7133e14f2d8f5422d9a58deffb1e3a485e15cfb536fd66566bfde9f0a6a9eea8",
+      "base_model": "/tmp/smoke3/model",
+      "metrics": {
+        "fresh": 0.48333333333333334,
+        "anchor": 0.4682926829268293,
+        "monitor": 0.44144144144144143,
+        "decision": "refused"
+      },
+      "registered": 1797116667.2465272,
+      "adapter_path": null,
+      "run_id": null
+    },
+    "step_460": {
+      "adapter_sha": "c3fdbe18e0bb0ab9e0c0d1c01b47c57d5b08ca0e70df9ba274269f5c7fe32aa4",
+      "template_hash": "7133e14f2d8f5422d9a58deffb1e3a485e15cfb536fd66566bfde9f0a6a9eea8",
+      "base_model": "/tmp/smoke3/model",
+      "metrics": {
+        "fresh": 0.8166666666666667,
+        "anchor": 0.7024390243902439,
+        "monitor": 0.8807339449541285,
+        "decision": "refused"
+      },
+      "registered": 1797116671.8261168,
+      "adapter_path": null,
+      "run_id": null
+    },
+    "step_480": {
+      "adapter_sha": "00a6d5bc47776a6b52945c494df2493a9d9e0bdfad014075ab6ac239dff57db0",
+      "template_hash": "7133e14f2d8f5422d9a58deffb1e3a485e15cfb536fd66566bfde9f0a6a9eea8",
+      "base_model": "/tmp/smoke3/model",
+      "metrics": {
+        "fresh": 1.0,
+        "anchor": 0.8097560975609757,
+        "monitor": 1.0,
+        "decision": "promoted"
+      },
+      "registered": 1797116675.9950035,
+      "adapter_path": null,
+      "run_id": null
+    },
+    "step_500": {
+      "adapter_sha": "11ffc8e295b2ff0a476d06eb074cc27a5c4ebd551c7e56e33c93499db662bea2",
+      "template_hash": "7133e14f2d8f5422d9a58deffb1e3a485e15cfb536fd66566bfde9f0a6a9eea8",
+      "base_model": "/tmp/smoke3/model",
+      "metrics": {
+        "fresh": 1.0,
+        "anchor": 0.8097560975609757,
+        "monitor": 1.0,
+        "decision": "promoted"
+      },
+      "registered": 1797116680.1127121,
+      "adapter_path": null,
+      "run_id": null
+    },
+    "step_520": {
+      "adapter_sha": "163bf9d343f1721107de2d21a4261d7bf395a841a1e7fbb5633865a0ad3242cf",
+      "template_hash": "7133e14f2d8f5422d9a58deffb1e3a485e15cfb536fd66566bfde9f0a6a9eea8",
+      "base_model": "/tmp/smoke3/model",
+      "metrics": {
+        "fresh": 0.35,
+        "anchor": 0.2146341463414634,
+        "monitor": 0.36752136752136755,
+        "decision": "refused"
+      },
+      "registered": 1797116684.2347884,
+      "adapter_path": null,
+      "run_id": null
+    },
+    "step_540": {
+      "adapter_sha": "2e3750c16dafbbb7daa661365eb498e33095cc46cdd18335c9e1a4d7679af856",
+      "template_hash": "7133e14f2d8f5422d9a58deffb1e3a485e15cfb536fd66566bfde9f0a6a9eea8",
+      "base_model": "/tmp/smoke3/model",
+      "metrics": {
+        "fresh": 0.5166666666666667,
+        "anchor": 0.35609756097560974,
+        "monitor": 0.47580645161290325,
+        "decision": "refused"
+      },
+      "registered": 1797116688.4817572,
+      "adapter_path": null,
+      "run_id": null
+    },
+    "step_560": {
+      "adapter_sha": "134fcd50b3521bb13678ebaa07b332dfefa089d260550600771fa2c7609ba6d1",
+      "template_hash": "7133e14f2d8f5422d9a58deffb1e3a485e15cfb536fd66566bfde9f0a6a9eea8",
+      "base_model": "/tmp/smoke3/model",
+      "metrics": {
+        "fresh": 0.9833333333333333,
+        "anchor": 0.8097560975609757,
+        "monitor": 1.0,
+        "decision": "refused"
+      },
+      "registered": 1797116693.374627,
+      "adapter_path": null,
+      "run_id": null
+    },
+    "step_580": {
+      "adapter_sha": "bdee04b4ce760e5a9727d64428cde034771234db012ee36608bfb0624438659a",
+      "template_hash": "7133e14f2d8f5422d9a58deffb1e3a485e15cfb536fd66566bfde9f0a6a9eea8",
+      "base_model": "/tmp/smoke3/model",
+      "metrics": {
+        "fresh": 1.0,
+        "anchor": 0.8097560975609757,
+        "monitor": 1.0,
+        "decision": "promoted"
+      },
+      "registered": 1797116699.5563416,
+      "adapter_path": null,
+      "run_id": null
+    },
+    "step_590": {
+      "adapter_sha": "c9f2317d870ff94ba5607ce4fc6b7ebe41ce35cc7e53780ce9ebfa1b5b65f460",
+      "template_hash": "7133e14f2d8f5422d9a58deffb1e3a485e15cfb536fd66566bfde9f0a6a9eea8",
+      "base_model": "/tmp/smoke3/model",
+      "metrics": {
+        "fresh": 1.0,
+        "anchor": 0.8097560975609757,
+        "decision": "promoted"
+      },
+      "registered": 1797116702.3742342,
+      "adapter_path": null,
+      "run_id": null
+    }
+  },
+  "history": [
+    {
+      "ts": 1797116547.6968894,
+      "action": "promote",
+      "version": "step_0",
+      "previous": null,
+      "manual": true,
+      "actor": "init",
+      "decision": null
+    },
+    {
+      "ts": 1797116556.5048108,
+      "action": "promote",
+      "version": "step_40",
+      "previous": "step_0",
+      "manual": false,
+      "actor": "gate",
+      "decision": {
+        "promote": true,
+        "reasons": [
+          "fresh: delta +0.0000 (95% CI [+0.0000, +0.0000], n=60), one-sided p=0.0033 (adjusted 0.0033, holm), margin 0.01: non-inferior"
+        ],
+        "checks": [
+          {
+            "n": 60,
+            "delta": 0.0,
+            "ci95": [
+              0.0,
+              0.0
+            ],
+            "p_raw": 0.0033222591362126247,
+            "test": "paired bootstrap",
+            "p_bootstrap": 0.0033222591362126247,
+            "mcnemar_p_superiority": 1.0,
+            "candidate_only_correct": 0,
+            "incumbent_only_correct": 0,
+            "check": "fresh",
+            "margin": 0.01,
+            "eval_sha": "56436dbf1f246a98f3598ef35dcfeeff06599c7605ab2f8922b81366f02cdf27",
+            "null": "drop >= 0.01",
+            "p_adjusted": 0.0033222591362126247,
+            "passed": true
+          }
+        ],
+        "n": 60,
+        "delta": 0.0,
+        "ci95": [
+          0.0,
+          0.0
+        ],
+        "p_value": 0.0033222591362126247,
+        "status": "promoted",
+        "reason_codes": [
+          "ok"
+        ]
+      }
+    },
+    {
+      "ts": 1797116563.1028101,
+      "action": "promote",
+      "version": "step_60",
+      "previous": "step_40",
+      "manual": false,
+      "actor": "gate",
+      "decision": {
+        "promote": true,
+        "reasons": [
+          "fresh: delta +0.0000 (95% CI [+0.0000, +0.0000], n=60), one-sided p=0.0033 (adjusted 0.0033, holm), margin 0.01: non-inferior"
+        ],
+        "checks": [
+          {
+            "n": 60,
+            "delta": 0.0,
+            "ci95": [
+              0.0,
+              0.0
+            ],
+            "p_raw": 0.0033222591362126247,
+            "test": "paired bootstrap",
+            "p_bootstrap": 0.0033222591362126247,
+            "mcnemar_p_superiority": 1.0,
+            "candidate_only_correct": 0,
+            "incumbent_only_correct": 0,
+            "check": "fresh",
+            "margin": 0.01,
+            "eval_sha": "b0e6cce12ede4aaecff7f90d932e83c08f434fbcd6080bc66c36e5779cd6963c",
+            "null": "drop >= 0.01",
+            "p_adjusted": 0.0033222591362126247,
+            "passed": true
+          }
+        ],
+        "n": 60,
+        "delta": 0.0,
+        "ci95": [
+          0.0,
+          0.0
+        ],
+        "p_value": 0.0033222591362126247,
+        "status": "promoted",
+        "reason_codes": [
+          "ok"
+        ]
+      }
+    },
+    {
+      "ts": 1797116568.2828004,
+      "action": "promote",
+      "version": "step_80",
+      "previous": "step_60",
+      "manual": false,
+      "actor": "gate",
+      "decision": {
+        "promote": true,
+        "reasons": [
+          "fresh: delta +0.0000 (95% CI [+0.0000, +0.0000], n=60), one-sided p=0.0033 (adjusted 0.0033, holm), margin 0.01: non-inferior"
+        ],
+        "checks": [
+          {
+            "n": 60,
+            "delta": 0.0,
+            "ci95": [
+              0.0,
+              0.0
+            ],
+            "p_raw": 0.0033222591362126247,
+            "test": "paired bootstrap",
+            "p_bootstrap": 0.0033222591362126247,
+            "mcnemar_p_superiority": 1.0,
+            "candidate_only_correct": 0,
+            "incumbent_only_correct": 0,
+            "check": "fresh",
+            "margin": 0.01,
+            "eval_sha": "ca53cacbc85f92293dcd65e999da66fe5e7fd1a618820c47a4c19d584bfd523a",
+            "null": "drop >= 0.01",
+            "p_adjusted": 0.0033222591362126247,
+            "passed": true
+          }
+        ],
+        "n": 60,
+        "delta": 0.0,
+        "ci95": [
+          0.0,
+          0.0
+        ],
+        "p_value": 0.0033222591362126247,
+        "status": "promoted",
+        "reason_codes": [
+          "ok"
+        ]
+      }
+    },
+    {
+      "ts": 1797116572.8479307,
+      "action": "promote",
+      "version": "step_100",
+      "previous": "step_80",
+      "manual": false,
+      "actor": "gate",
+      "decision": {
+        "promote": true,
+        "reasons": [
+          "fresh: delta +0.0000 (95% CI [+0.0000, +0.0000], n=60), one-sided p=0.0033 (adjusted 0.0033, holm), margin 0.01: non-inferior"
+        ],
+        "checks": [
+          {
+            "n": 60,
+            "delta": 0.0,
+            "ci95": [
+              0.0,
+              0.0
+            ],
+            "p_raw": 0.0033222591362126247,
+            "test": "paired bootstrap",
+            "p_bootstrap": 0.0033222591362126247,
+            "mcnemar_p_superiority": 1.0,
+            "candidate_only_correct": 0,
+            "incumbent_only_correct": 0,
+            "check": "fresh",
+            "margin": 0.01,
+            "eval_sha": "3ca50e3d21a67a5c98ca769aefc71f4269387935e38ee42a948aa98e4779ae61",
+            "null": "drop >= 0.01",
+            "p_adjusted": 0.0033222591362126247,
+            "passed": true
+          }
+        ],
+        "n": 60,
+        "delta": 0.0,
+        "ci95": [
+          0.0,
+          0.0
+        ],
+        "p_value": 0.0033222591362126247,
+        "status": "promoted",
+        "reason_codes": [
+          "ok"
+        ]
+      }
+    },
+    {
+      "ts": 1797116577.2957737,
+      "action": "promote",
+      "version": "step_120",
+      "previous": "step_100",
+      "manual": false,
+      "actor": "gate",
+      "decision": {
+        "promote": true,
+        "reasons": [
+          "fresh: delta +0.0000 (95% CI [+0.0000, +0.0000], n=60), one-sided p=0.0033 (adjusted 0.0033, holm), margin 0.01: non-inferior"
+        ],
+        "checks": [
+          {
+            "n": 60,
+            "delta": 0.0,
+            "ci95": [
+              0.0,
+              0.0
+            ],
+            "p_raw": 0.0033222591362126247,
+            "test": "paired bootstrap",
+            "p_bootstrap": 0.0033222591362126247,
+            "mcnemar_p_superiority": 1.0,
+            "candidate_only_correct": 0,
+            "incumbent_only_correct": 0,
+            "check": "fresh",
+            "margin": 0.01,
+            "eval_sha": "920d979cfc6a9ad641942fe460393993998541e90c0ab081ff0b516bd73b0004",
+            "null": "drop >= 0.01",
+            "p_adjusted": 0.0033222591362126247,
+            "passed": true
+          }
+        ],
+        "n": 60,
+        "delta": 0.0,
+        "ci95": [
+          0.0,
+          0.0
+        ],
+        "p_value": 0.0033222591362126247,
+        "status": "promoted",
+        "reason_codes": [
+          "ok"
+        ]
+      }
+    },
+    {
+      "ts": 1797116582.5947359,
+      "action": "promote",
+      "version": "step_140",
+      "previous": "step_120",
+      "manual": false,
+      "actor": "gate",
+      "decision": {
+        "promote": true,
+        "reasons": [
+          "fresh: delta +0.0000 (95% CI [+0.0000, +0.0000], n=60), one-sided p=0.0033 (adjusted 0.0033, holm), margin 0.01: non-inferior"
+        ],
+        "checks": [
+          {
+            "n": 60,
+            "delta": 0.0,
+            "ci95": [
+              0.0,
+              0.0
+            ],
+            "p_raw": 0.0033222591362126247,
+            "test": "paired bootstrap",
+            "p_bootstrap": 0.0033222591362126247,
+            "mcnemar_p_superiority": 1.0,
+            "candidate_only_correct": 0,
+            "incumbent_only_correct": 0,
+            "check": "fresh",
+            "margin": 0.01,
+            "eval_sha": "b7476b6af0f167f8be5ef25b7021f1b91406821365298ebc0e8f14ac6b00fb9c",
+            "null": "drop >= 0.01",
+            "p_adjusted": 0.0033222591362126247,
+            "passed": true
+          }
+        ],
+        "n": 60,
+        "delta": 0.0,
+        "ci95": [
+          0.0,
+          0.0
+        ],
+        "p_value": 0.0033222591362126247,
+        "status": "promoted",
+        "reason_codes": [
+          "ok"
+        ]
+      }
+    },
+    {
+      "ts": 1797116588.831546,
+      "action": "promote",
+      "version": "step_160",
+      "previous": "step_140",
+      "manual": false,
+      "actor": "gate",
+      "decision": {
+        "promote": true,
+        "reasons": [
+          "fresh: delta +0.0000 (95% CI [+0.0000, +0.0000], n=60), one-sided p=0.0033 (adjusted 0.0033, holm), margin 0.01: non-inferior"
+        ],
+        "checks": [
+          {
+            "n": 60,
+            "delta": 0.0,
+            "ci95": [
+              0.0,
+              0.0
+            ],
+            "p_raw": 0.0033222591362126247,
+            "test": "paired bootstrap",
+            "p_bootstrap": 0.0033222591362126247,
+            "mcnemar_p_superiority": 1.0,
+            "candidate_only_correct": 0,
+            "incumbent_only_correct": 0,
+            "check": "fresh",
+            "margin": 0.01,
+            "eval_sha": "1d5f05793a520f640eef18e380394c7be9c3bb5bb559b3761f37d02aceae8d66",
+            "null": "drop >= 0.01",
+            "p_adjusted": 0.0033222591362126247,
+            "passed": true
+          }
+        ],
+        "n": 60,
+        "delta": 0.0,
+        "ci95": [
+          0.0,
+          0.0
+        ],
+        "p_value": 0.0033222591362126247,
+        "status": "promoted",
+        "reason_codes": [
+          "ok"
+        ]
+      }
+    },
+    {
+      "ts": 1797116593.5459027,
+      "action": "promote",
+      "version": "step_180",
+      "previous": "step_160",
+      "manual": false,
+      "actor": "gate",
+      "decision": {
+        "promote": true,
+        "reasons": [
+          "fresh: delta +0.0000 (95% CI [+0.0000, +0.0000], n=60), one-sided p=0.0033 (adjusted 0.0033, holm), margin 0.01: non-inferior"
+        ],
+        "checks": [
+          {
+            "n": 60,
+            "delta": 0.0,
+            "ci95": [
+              0.0,
+              0.0
+            ],
+            "p_raw": 0.0033222591362126247,
+            "test": "paired bootstrap",
+            "p_bootstrap": 0.0033222591362126247,
+            "mcnemar_p_superiority": 1.0,
+            "candidate_only_correct": 0,
+            "incumbent_only_correct": 0,
+            "check": "fresh",
+            "margin": 0.01,
+            "eval_sha": "d331e4579aebc59c0b6f3185d7db21084aa23bd640513c19cbd8831f7fd49e85",
+            "null": "drop >= 0.01",
+            "p_adjusted": 0.0033222591362126247,
+            "passed": true
+          }
+        ],
+        "n": 60,
+        "delta": 0.0,
+        "ci95": [
+          0.0,
+          0.0
+        ],
+        "p_value": 0.0033222591362126247,
+        "status": "promoted",
+        "reason_codes": [
+          "ok"
+        ]
+      }
+    },
+    {
+      "ts": 1797116598.7008343,
+      "action": "promote",
+      "version": "step_200",
+      "previous": "step_180",
+      "manual": false,
+      "actor": "gate",
+      "decision": {
+        "promote": true,
+        "reasons": [
+          "fresh: delta +0.0000 (95% CI [+0.0000, +0.0000], n=60), one-sided p=0.0033 (adjusted 0.0033, holm), margin 0.01: non-inferior"
+        ],
+        "checks": [
+          {
+            "n": 60,
+            "delta": 0.0,
+            "ci95": [
+              0.0,
+              0.0
+            ],
+            "p_raw": 0.0033222591362126247,
+            "test": "paired bootstrap",
+            "p_bootstrap": 0.0033222591362126247,
+            "mcnemar_p_superiority": 1.0,
+            "candidate_only_correct": 0,
+            "incumbent_only_correct": 0,
+            "check": "fresh",
+            "margin": 0.01,
+            "eval_sha": "41b8c6d4f0981a87783bceb9cf22c7e98ae0ae341eb0bc0b660c2214377835f6",
+            "null": "drop >= 0.01",
+            "p_adjusted": 0.0033222591362126247,
+            "passed": true
+          }
+        ],
+        "n": 60,
+        "delta": 0.0,
+        "ci95": [
+          0.0,
+          0.0
+        ],
+        "p_value": 0.0033222591362126247,
+        "status": "promoted",
+        "reason_codes": [
+          "ok"
+        ]
+      }
+    },
+    {
+      "ts": 1797116603.500415,
+      "action": "promote",
+      "version": "step_220",
+      "previous": "step_200",
+      "manual": false,
+      "actor": "gate",
+      "decision": {
+        "promote": true,
+        "reasons": [
+          "fresh: delta +0.0000 (95% CI [+0.0000, +0.0000], n=60), one-sided p=0.0033 (adjusted 0.0033, holm), margin 0.01: non-inferior"
+        ],
+        "checks": [
+          {
+            "n": 60,
+            "delta": 0.0,
+            "ci95": [
+              0.0,
+              0.0
+            ],
+            "p_raw": 0.0033222591362126247,
+            "test": "paired bootstrap",
+            "p_bootstrap": 0.0033222591362126247,
+            "mcnemar_p_superiority": 1.0,
+            "candidate_only_correct": 0,
+            "incumbent_only_correct": 0,
+            "check": "fresh",
+            "margin": 0.01,
+            "eval_sha": "cdef041f4f1352e473dabc73f15e2af3aed623b6f85bad0a8087a9cdec060e51",
+            "null": "drop >= 0.01",
+            "p_adjusted": 0.0033222591362126247,
+            "passed": true
+          }
+        ],
+        "n": 60,
+        "delta": 0.0,
+        "ci95": [
+          0.0,
+          0.0
+        ],
+        "p_value": 0.0033222591362126247,
+        "status": "promoted",
+        "reason_codes": [
+          "ok"
+        ]
+      }
+    },
+    {
+      "ts": 1797116621.1597018,
+      "action": "promote",
+      "version": "step_280",
+      "previous": "step_220",
+      "manual": false,
+      "actor": "gate",
+      "decision": {
+        "promote": true,
+        "reasons": [
+          "fresh: delta +0.0000 (95% CI [+0.0000, +0.0000], n=60), one-sided p=0.0033 (adjusted 0.0033, holm), margin 0.01: non-inferior"
+        ],
+        "checks": [
+          {
+            "n": 60,
+            "delta": 0.0,
+            "ci95": [
+              0.0,
+              0.0
+            ],
+            "p_raw": 0.0033222591362126247,
+            "test": "paired bootstrap",
+            "p_bootstrap": 0.0033222591362126247,
+            "mcnemar_p_superiority": 1.0,
+            "candidate_only_correct": 0,
+            "incumbent_only_correct": 0,
+            "check": "fresh",
+            "margin": 0.01,
+            "eval_sha": "81b17cd9dbd669a00c8adf190d92d312a299037aec622181d25983121399cc0a",
+            "null": "drop >= 0.01",
+            "p_adjusted": 0.0033222591362126247,
+            "passed": true
+          }
+        ],
+        "n": 60,
+        "delta": 0.0,
+        "ci95": [
+          0.0,
+          0.0
+        ],
+        "p_value": 0.0033222591362126247,
+        "status": "promoted",
+        "reason_codes": [
+          "ok"
+        ]
+      }
+    },
+    {
+      "ts": 1797116638.9502618,
+      "action": "promote",
+      "version": "step_340",
+      "previous": "step_280",
+      "manual": false,
+      "actor": "gate",
+      "decision": {
+        "promote": true,
+        "reasons": [
+          "fresh: delta +0.2500 (95% CI [+0.1246, +0.3587], n=60), one-sided p=0.0033 (adjusted 0.0033, holm), margin 0.01: non-inferior"
+        ],
+        "checks": [
+          {
+            "n": 60,
+            "delta": 0.25,
+            "ci95": [
+              0.12458333333333334,
+              0.35874999999999957
+            ],
+            "p_raw": 0.0033222591362126247,
+            "test": "paired bootstrap",
+            "p_bootstrap": 0.0033222591362126247,
+            "mcnemar_p_superiority": 0.0001373291015625,
+            "candidate_only_correct": 16,
+            "incumbent_only_correct": 1,
+            "check": "fresh",
+            "margin": 0.01,
+            "eval_sha": "75ec23bba06a5d4c1e58153f5fc6a319683edf747f63dd4014e648984991f53d",
+            "null": "drop >= 0.01",
+            "p_adjusted": 0.0033222591362126247,
+            "passed": true
+          }
+        ],
+        "n": 60,
+        "delta": 0.25,
+        "ci95": [
+          0.12458333333333334,
+          0.35874999999999957
+        ],
+        "p_value": 0.0033222591362126247,
+        "status": "promoted",
+        "reason_codes": [
+          "ok"
+        ]
+      }
+    },
+    {
+      "ts": 1797116644.3029382,
+      "action": "promote",
+      "version": "step_360",
+      "previous": "step_340",
+      "manual": false,
+      "actor": "gate",
+      "decision": {
+        "promote": true,
+        "reasons": [
+          "fresh: delta +0.0167 (95% CI [+0.0000, +0.0500], n=60), one-sided p=0.0033 (adjusted 0.0033, holm), margin 0.01: non-inferior"
+        ],
+        "checks": [
+          {
+            "n": 60,
+            "delta": 0.016666666666666666,
+            "ci95": [
+              0.0,
+              0.05
+            ],
+            "p_raw": 0.0033222591362126247,
+            "test": "paired bootstrap",
+            "p_bootstrap": 0.0033222591362126247,
+            "mcnemar_p_superiority": 0.5,
+            "candidate_only_correct": 1,
+            "incumbent_only_correct": 0,
+            "check": "fresh",
+            "margin": 0.01,
+            "eval_sha": "cb84b8589125477e1b15c099069596924f5e2b2f1455fe896fde363af0da1f4f",
+            "null": "drop >= 0.01",
+            "p_adjusted": 0.0033222591362126247,
+            "passed": true
+          }
+        ],
+        "n": 60,
+        "delta": 0.016666666666666666,
+        "ci95": [
+          0.0,
+          0.05
+        ],
+        "p_value": 0.0033222591362126247,
+        "status": "promoted",
+        "reason_codes": [
+          "ok"
+        ]
+      }
+    },
+    {
+      "ts": 1797116649.2478027,
+      "action": "promote",
+      "version": "step_380",
+      "previous": "step_360",
+      "manual": false,
+      "actor": "gate",
+      "decision": {
+        "promote": true,
+        "reasons": [
+          "fresh: delta +0.0000 (95% CI [+0.0000, +0.0000], n=60), one-sided p=0.0033 (adjusted 0.0033, holm), margin 0.01: non-inferior"
+        ],
+        "checks": [
+          {
+            "n": 60,
+            "delta": 0.0,
+            "ci95": [
+              0.0,
+              0.0
+            ],
+            "p_raw": 0.0033222591362126247,
+            "test": "paired bootstrap",
+            "p_bootstrap": 0.0033222591362126247,
+            "mcnemar_p_superiority": 1.0,
+            "candidate_only_correct": 0,
+            "incumbent_only_correct": 0,
+            "check": "fresh",
+            "margin": 0.01,
+            "eval_sha": "8090f0b6833b9eb56ab935942f136c21d12a7b257ce1022a1bbab99a780e1430",
+            "null": "drop >= 0.01",
+            "p_adjusted": 0.0033222591362126247,
+            "passed": true
+          }
+        ],
+        "n": 60,
+        "delta": 0.0,
+        "ci95": [
+          0.0,
+          0.0
+        ],
+        "p_value": 0.0033222591362126247,
+        "status": "promoted",
+        "reason_codes": [
+          "ok"
+        ]
+      }
+    },
+    {
+      "ts": 1797116655.1774306,
+      "action": "promote",
+      "version": "step_400",
+      "previous": "step_380",
+      "manual": false,
+      "actor": "gate",
+      "decision": {
+        "promote": true,
+        "reasons": [
+          "fresh: delta +0.0000 (95% CI [+0.0000, +0.0000], n=60), one-sided p=0.0033 (adjusted 0.0033, holm), margin 0.01: non-inferior"
+        ],
+        "checks": [
+          {
+            "n": 60,
+            "delta": 0.0,
+            "ci95": [
+              0.0,
+              0.0
+            ],
+            "p_raw": 0.0033222591362126247,
+            "test": "paired bootstrap",
+            "p_bootstrap": 0.0033222591362126247,
+            "mcnemar_p_superiority": 1.0,
+            "candidate_only_correct": 0,
+            "incumbent_only_correct": 0,
+            "check": "fresh",
+            "margin": 0.01,
+            "eval_sha": "d9e1440eeb9e7fabdeea86042c52186ae19cb001cd92f5a91683d78a63b50fd0",
+            "null": "drop >= 0.01",
+            "p_adjusted": 0.0033222591362126247,
+            "passed": true
+          }
+        ],
+        "n": 60,
+        "delta": 0.0,
+        "ci95": [
+          0.0,
+          0.0
+        ],
+        "p_value": 0.0033222591362126247,
+        "status": "promoted",
+        "reason_codes": [
+          "ok"
+        ]
+      }
+    },
+    {
+      "ts": 1797116675.9950051,
+      "action": "promote",
+      "version": "step_480",
+      "previous": "step_400",
+      "manual": false,
+      "actor": "gate",
+      "decision": {
+        "promote": true,
+        "reasons": [
+          "fresh: delta +0.0000 (95% CI [+0.0000, +0.0000], n=60), one-sided p=0.0033 (adjusted 0.0033, holm), margin 0.01: non-inferior"
+        ],
+        "checks": [
+          {
+            "n": 60,
+            "delta": 0.0,
+            "ci95": [
+              0.0,
+              0.0
+            ],
+            "p_raw": 0.0033222591362126247,
+            "test": "paired bootstrap",
+            "p_bootstrap": 0.0033222591362126247,
+            "mcnemar_p_superiority": 1.0,
+            "candidate_only_correct": 0,
+            "incumbent_only_correct": 0,
+            "check": "fresh",
+            "margin": 0.01,
+            "eval_sha": "1a3ccce4341c95271f379d92db1bbd191deb09ae54883a1f22be63155f010a07",
+            "null": "drop >= 0.01",
+            "p_adjusted": 0.0033222591362126247,
+            "passed": true
+          }
+        ],
+        "n": 60,
+        "delta": 0.0,
+        "ci95": [
+          0.0,
+          0.0
+        ],
+        "p_value": 0.0033222591362126247,
+        "status": "promoted",
+        "reason_codes": [
+          "ok"
+        ]
+      }
+    },
+    {
+      "ts": 1797116680.112714,
+      "action": "promote",
+      "version": "step_500",
+      "previous": "step_480",
+      "manual": false,
+      "actor": "gate",
+      "decision": {
+        "promote": true,
+        "reasons": [
+          "fresh: delta +0.0000 (95% CI [+0.0000, +0.0000], n=60), one-sided p=0.0033 (adjusted 0.0033, holm), margin 0.01: non-inferior"
+        ],
+        "checks": [
+          {
+            "n": 60,
+            "delta": 0.0,
+            "ci95": [
+              0.0,
+              0.0
+            ],
+            "p_raw": 0.0033222591362126247,
+            "test": "paired bootstrap",
+            "p_bootstrap": 0.0033222591362126247,
+            "mcnemar_p_superiority": 1.0,
+            "candidate_only_correct": 0,
+            "incumbent_only_correct": 0,
+            "check": "fresh",
+            "margin": 0.01,
+            "eval_sha": "4087701c31dd1c75c33fa734ab8a89a5eef3c9bb4d4d11192018127a3e03cdad",
+            "null": "drop >= 0.01",
+            "p_adjusted": 0.0033222591362126247,
+            "passed": true
+          }
+        ],
+        "n": 60,
+        "delta": 0.0,
+        "ci95": [
+          0.0,
+          0.0
+        ],
+        "p_value": 0.0033222591362126247,
+        "status": "promoted",
+        "reason_codes": [
+          "ok"
+        ]
+      }
+    },
+    {
+      "ts": 1797116699.5563445,
+      "action": "promote",
+      "version": "step_580",
+      "previous": "step_500",
+      "manual": false,
+      "actor": "gate",
+      "decision": {
+        "promote": true,
+        "reasons": [
+          "fresh: delta +0.0000 (95% CI [+0.0000, +0.0000], n=60), one-sided p=0.0033 (adjusted 0.0033, holm), margin 0.01: non-inferior"
+        ],
+        "checks": [
+          {
+            "n": 60,
+            "delta": 0.0,
+            "ci95": [
+              0.0,
+              0.0
+            ],
+            "p_raw": 0.0033222591362126247,
+            "test": "paired bootstrap",
+            "p_bootstrap": 0.0033222591362126247,
+            "mcnemar_p_superiority": 1.0,
+            "candidate_only_correct": 0,
+            "incumbent_only_correct": 0,
+            "check": "fresh",
+            "margin": 0.01,
+            "eval_sha": "e157d74161a5c73e2f876c58cfdfa2700bf165cfed25b82881015d26fe094b3c",
+            "null": "drop >= 0.01",
+            "p_adjusted": 0.0033222591362126247,
+            "passed": true
+          }
+        ],
+        "n": 60,
+        "delta": 0.0,
+        "ci95": [
+          0.0,
+          0.0
+        ],
+        "p_value": 0.0033222591362126247,
+        "status": "promoted",
+        "reason_codes": [
+          "ok"
+        ]
+      }
+    },
+    {
+      "ts": 1797116702.374236,
+      "action": "promote",
+      "version": "step_590",
+      "previous": "step_580",
+      "manual": false,
+      "actor": "gate",
+      "decision": {
+        "promote": true,
+        "reasons": [
+          "fresh: delta +0.0000 (95% CI [+0.0000, +0.0000], n=60), one-sided p=0.0033 (adjusted 0.0033, holm), margin 0.01: non-inferior"
+        ],
+        "checks": [
+          {
+            "n": 60,
+            "delta": 0.0,
+            "ci95": [
+              0.0,
+              0.0
+            ],
+            "p_raw": 0.0033222591362126247,
+            "test": "paired bootstrap",
+            "p_bootstrap": 0.0033222591362126247,
+            "mcnemar_p_superiority": 1.0,
+            "candidate_only_correct": 0,
+            "incumbent_only_correct": 0,
+            "check": "fresh",
+            "margin": 0.01,
+            "eval_sha": "0f5d71ce62d3d609d9c2c2e74216fdff6ec93d8640270aec2ebc25b761e56c5c",
+            "null": "drop >= 0.01",
+            "p_adjusted": 0.0033222591362126247,
+            "passed": true
+          }
+        ],
+        "n": 60,
+        "delta": 0.0,
+        "ci95": [
+          0.0,
+          0.0
+        ],
+        "p_value": 0.0033222591362126247,
+        "status": "promoted",
+        "reason_codes": [
+          "ok"
+        ]
+      }
+    }
+  ],
+  "promoted": "step_590"
+}

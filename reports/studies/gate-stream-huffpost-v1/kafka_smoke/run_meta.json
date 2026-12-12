@@ -1,0 +1,224 @@
+{
+  "config": {
+    "dataset": {
+      "column_mapping": {
+        "input_col": "input",
+        "target_col": "target"
+      },
+      "data_files": "/tmp/smoke3/data/streams/main_seed7.jsonl",
+      "label_map": null,
+      "name": "json",
+      "passthrough_columns": [
+        "id",
+        "date"
+      ],
+      "shuffle": false,
+      "split": "train"
+    },
+    "evaluation": {},
+    "gate": {
+      "alpha": 0.05,
+      "batch_size": 16,
+      "draws": 300,
+      "enabled": true,
+      "eval_sets_dir": "/tmp/smoke3/data/eval_sets",
+      "every_k_steps": 20,
+      "max_staleness_steps": 10000,
+      "multiplicity": "holm",
+      "n_anchor": 40,
+      "n_fresh": 40,
+      "n_fresh_max": 60,
+      "out_dir": "/tmp/smoke3/kafka/seed_7/gate",
+      "policies": [
+        {
+          "name": "A_no_gate",
+          "publish": false,
+          "type": "publish_all"
+        },
+        {
+          "m_a": 0.01,
+          "m_f": 0.01,
+          "name": "B_anchor_only",
+          "publish": false,
+          "type": "anchor_only"
+        },
+        {
+          "m_a": 0.01,
+          "m_f": 0.01,
+          "name": "C_two_set",
+          "publish": true,
+          "type": "two_set"
+        },
+        {
+          "m_a": 0.01,
+          "m_f": 0.01,
+          "name": "D_fresh_only",
+          "publish": false,
+          "type": "fresh_only"
+        }
+      ],
+      "resume": false,
+      "save_run_state": false
+    },
+    "inference": {
+      "auto_load_latest_checkpoint": false,
+      "do_sample": false,
+      "host": "127.0.0.1",
+      "max_new_tokens": 8,
+      "port": 18000
+    },
+    "kafka": {
+      "bootstrap_servers": "127.0.0.1:19092",
+      "client": {
+        "max_partition_fetch_bytes": 8388608,
+        "max_request_size": 8388608
+      },
+      "consumer_group_inference": "gate-infer-20261212230504-3e1b4c",
+      "consumer_group_trainer": "gate-trainer-20261212230504-3e1b4c",
+      "enable_lora_streaming": true,
+      "integrity": "sha256",
+      "lora_updates_topic": "gate-lora-20261212230504-3e1b4c",
+      "poll_timeout_ms": 500,
+      "producer_send_interval": 0,
+      "require_gate": true,
+      "training_topic": "gate-train-20261212230504-3e1b4c"
+    },
+    "lora": {
+      "alpha": 32,
+      "dropout": 0.05,
+      "r": 16,
+      "target_modules": [
+        "c_attn",
+        "c_proj",
+        "c_fc"
+      ]
+    },
+    "model": {
+      "device": "cpu",
+      "max_seq_length": 96,
+      "name": "/tmp/smoke3/model",
+      "precision": "fp32"
+    },
+    "preprocessing": {
+      "prompt_template": "Headline: {{ input }}\nCategory:",
+      "response_template": " {{ target }}"
+    },
+    "project": {
+      "name": "gate_stream",
+      "output_dir": "/tmp/smoke3/kafka/seed_7/trainer_out"
+    },
+    "training": {
+      "batch_size": 4,
+      "eof_empty_polls": 2,
+      "gradient_accumulation_steps": 4,
+      "gradient_checkpointing": false,
+      "learning_rate": 0.005,
+      "logging_steps": 25,
+      "lr_scheduler": {
+        "type": "constant_with_warmup",
+        "warmup_steps": 3
+      },
+      "max_steps": 1000000000,
+      "save_checkpoints": {
+        "enabled": false
+      },
+      "seed": 7,
+      "stream_source": "kafka",
+      "test_mode": true,
+      "weight_push_interval": 1000000000
+    }
+  },
+  "data_fingerprint": {
+    "prep_manifest_sha256": "4477f793521b2fa7896fa7d43678f63ae0e4525851d0e698eac61590163678e2",
+    "raw_sha256": "bbaac1266e14951193d742489dd95d4c2d278435f5b7a673ec706ff0026f8367",
+    "stream": "main_seed7",
+    "stream_sha256": "7c0050ff8aab633a1dbd0713356c095d25f69dd462b1b8a25b7bb73738b6c525"
+  },
+  "environment": {
+    "cuda_available": false,
+    "datasets": "4.8.2",
+    "kafka": "3.0.13",
+    "peft": "0.18.1",
+    "platform": "Linux-6.18.44-fc-v1607-x86_64-with-glibc2.39",
+    "python": "3.13.18",
+    "torch": "2.15.0+cu132",
+    "transformers": "5.3.0"
+  },
+  "git_commit": "c5ef967f3f5a7638172635eec57c94e564d356d7",
+  "live": {
+    "archived_attempt": null,
+    "bootstrap": "127.0.0.1:19092",
+    "broker_owned": true,
+    "client_errors": 0,
+    "client_requests": 313,
+    "config_path": "/tmp/smoke3/kafka/seed_7/live/live_config.yaml",
+    "exit_codes": {
+      "producer": 0,
+      "trainer": 0
+    },
+    "rid": "20261212230504-3e1b4c",
+    "server_url": "http://127.0.0.1:18000",
+    "topics": [
+      "gate-train-20261212230504-3e1b4c",
+      "gate-lora-20261212230504-3e1b4c"
+    ],
+    "train_wall_s": 178.03850317001343,
+    "training_topic_records": 9442,
+    "wall_s": 185.42461276054382
+  },
+  "prereg_sha256": "48b3821cb84af81eaf5f4c5b71413d4edb35dc4e7c56dc687aa632ec53764cb4",
+  "publisher": "C_two_set",
+  "seed": 7,
+  "segments": [
+    {
+      "finished": "2026-12-12 23:08:22",
+      "wall_s": 185.42461276054382
+    }
+  ],
+  "settings": {
+    "ablation_d": true,
+    "accum": 4,
+    "alpha": 0.05,
+    "batch_size": 4,
+    "device": "cpu",
+    "draws": 300,
+    "eof_empty_polls": 2,
+    "every_k_steps": 20,
+    "gate_batch_size": 16,
+    "gradient_checkpointing": false,
+    "lora_alpha": 32,
+    "lora_dropout": 0.05,
+    "lora_r": 16,
+    "lr": 0.005,
+    "max_gpu_hours": 4.0,
+    "max_seq_length": 96,
+    "max_staleness_steps": 10000,
+    "min_anchor_rows": 1,
+    "min_fresh_rows": 1,
+    "model": "/tmp/smoke3/model",
+    "multiplicity": "holm",
+    "n_anchor": 40,
+    "n_fresh": 40,
+    "n_fresh_max": 60,
+    "precision": "fp32",
+    "probe_eval_rows": 120,
+    "probe_max_rows": 2000,
+    "prompt_template": "Headline: {{ input }}\nCategory:",
+    "response_template": " {{ target }}",
+    "seeds": [
+      7
+    ],
+    "target_modules": [
+      "c_attn",
+      "c_proj",
+      "c_fc"
+    ],
+    "warmup_steps": 3
+  },
+  "started": "2026-12-12 23:05:04",
+  "status": "done",
+  "total_wall_s": 185.42461276054382,
+  "train_wall_s": 178.03850317001343,
+  "transport": "kafka",
+  "verification_passed": true
+}

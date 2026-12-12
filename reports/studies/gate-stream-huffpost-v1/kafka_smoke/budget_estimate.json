@@ -1,0 +1,13 @@
+{
+  "kafka_run_allowance_h": 0.047096081827559165,
+  "spent_h": 0.02707579539881812,
+  "remaining_main_h": 0.042814619843235605,
+  "predicted_total_h": 0.1169864970696129,
+  "per_seed_h": [
+    0.042814619843235605
+  ],
+  "train_s_per_step": 0.2284310681510138,
+  "gate_s_per_check": 0.5047796930000004,
+  "ceiling_h": 4.0,
+  "within_ceiling": true
+}
