@@ -36,6 +36,8 @@ from infinitune.streaming import probe as PR
 EXPERIMENT_ID = "gate-stream-huffpost-v1"
 STATIC_PREREG = "docs/ImplementationPlan/PREREG-gate-stream.md"
 STOPPED = 3
+STOPPED_BUDGET = 6
+FAILED_PREFLIGHT = 7
 ALL_LINEAR = ["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"]
 
 
@@ -72,6 +74,7 @@ class Settings:
     response_template: str = " {{ target }}"
     min_anchor_rows: int = 600
     min_fresh_rows: int = 600
+    max_gpu_hours: float = 4.0         # the approved ceiling: if the measured speed predicts more, the run stops and asks instead of spending it
 
     @property
     def records_per_step(self) -> int:
@@ -207,7 +210,72 @@ def _eval_helper(s: Settings, labels: Sequence[str]):
     return S.EvalModel(base, cfg, tok, spec, dev)
 
 
+def stage_preflight(work: Path, s: Settings, log=print) -> Dict[str, Any]:
+    """A few minutes on the real model, before any long run: do the labels tokenize cleanly, does the real trainer take real steps (fp16 on a T4 included),
+    does the evaluation model load the adapter it is given, and do the fast and the naive scorer agree on this hardware? A failure here costs minutes, not hours."""
+    from infinitune.streaming import scoring as S
+    t0 = time.time()
+    man = _prep(work)
+    labels = man["labels"]
+    from transformers import AutoTokenizer
+    tok = AutoTokenizer.from_pretrained(s.model)
+    tok.pad_token = tok.eos_token
+    spec = S.ScorerSpec(labels=list(labels), prompt_template=s.prompt_template, response_template=s.response_template, max_seq_length=s.max_seq_length)
+    checks: List[Dict[str, Any]] = []
+
+    def add(name: str, ok: bool, detail: str) -> None:
+        checks.append({"check": name, "ok": bool(ok), "detail": detail})
+        log(f"[preflight] {'ok  ' if ok else 'FAIL'} {name}: {detail}")
+
+    ids = S.label_token_ids(tok, spec)
+    add("labels tokenize", len({tuple(t) for t in ids}) == len(labels), f"{len(labels)} labels, {min(map(len, ids))} to {max(map(len, ids))} tokens each (EOS included)")
+    import trainer as _trainer
+    sample_text = P.read_jsonl(work / "data" / "eval_sets" / "monitor.jsonl")[0]["input"]
+    mismatched = []
+    for lab, want in zip(labels, ids):
+        tr = _trainer.tokenize_with_label_masking(tok, spec.render_prompt(sample_text), spec.render_label(lab), s.max_seq_length)
+        got = [t for t in tr["labels"] if t != -100]
+        if got != want:
+            mismatched.append(lab)
+    add("scorer scores exactly what training teaches", not mismatched, "the label tokens (end-of-sequence included) the trainer learns equal the ones the scorer compares" if not mismatched
+        else f"MISMATCH for {mismatched[:5]}: the metric would not measure what is trained")
+    train = P.read_jsonl(work / "data" / "streams" / "train_clean.jsonl")
+    sample = train[:: max(1, len(train) // 2000)][:2000]
+    room = s.max_seq_length - max(map(len, ids))
+    over = sum(1 for r in sample if len(tok.encode(spec.render_prompt(r["input"]), add_special_tokens=True)) > room)
+    add("prompts fit", over / max(len(sample), 1) < 0.02, f"{over} of {len(sample)} sampled headlines exceed the {room}-token prompt room (left-truncated if so)")
+    import torch
+    cuda = torch.cuda.is_available()
+    add("device", True, f"cuda={cuda}" + (f" ({torch.cuda.get_device_name(0)}, {torch.cuda.get_device_properties(0).total_memory / 2 ** 30:.1f} GB)" if cuda else " (CPU: very slow for the real model)"))
+    # the real trainer, 6 optimizer steps, no gate
+    n_rows = 6 * s.records_per_step
+    run = work / "preflight" / "train"
+    stream = run / "stream.jsonl"
+    P.write_jsonl(stream, train[:n_rows])
+    cap = PR.CaptureProducer()
+    t_train = _train(trainer_config(s, work, stream, run_dir=run, seed=42), cap)
+    add("trainer takes real steps", cap.last is not None and len(cap.last) > 0, f"6 optimizer steps in {t_train:.0f} s ({t_train / 6:.1f} s/step including model load), {len(cap.last or {})} adapter tensors captured, "
+        f"peak GPU {_peak_gpu_gb()} GB")
+    ev = _eval_helper(s, labels)
+    digest = ev.load_adapter(cap.last)
+    add("evaluation model holds the adapter", digest == S.adapter_digest(cap.last), f"digest {digest[:12]}")
+    rows = P.read_jsonl(work / "data" / "eval_sets" / "monitor.jsonl")[:48]
+    t1 = time.time()
+    fast = ev.score(rows, batch_size=s.gate_batch_size)
+    t_fast = time.time() - t1
+    naive = S.score_rows_naive(ev.model, ev.tokenizer, rows, spec, ev.device)
+    agree = float((fast.pred == naive.pred).mean())
+    add("fast and naive scorer agree", agree >= 0.9, f"{agree:.0%} of {len(rows)} predictions identical (accuracy fast {fast.accuracy:.3f}, naive {naive.accuracy:.3f}); {t_fast:.1f} s for {len(rows)} rows")
+    res = {"ok": all(c["ok"] for c in checks), "checks": checks, "wall_s": time.time() - t0, "model": s.model}
+    (work / "preflight").mkdir(parents=True, exist_ok=True)
+    (work / "preflight" / "preflight.json").write_text(json.dumps(res, indent=2), encoding="utf-8")
+    if res["ok"]:
+        _mark(work, "preflight", {"wall_s": res["wall_s"]})
+    return res
+
+
 def stage_probe(work: Path, s: Settings, log=print) -> Dict[str, Any]:
+    t_probe = time.time()
     man = _prep(work)
     ev = _eval_helper(s, man["labels"])
 
@@ -226,7 +294,7 @@ def stage_probe(work: Path, s: Settings, log=print) -> Dict[str, Any]:
         return ev.score(rows, batch_size=s.gate_batch_size).accuracy
 
     res = PR.run_probe(work / "data", work / "probe", s, train_fn=train_fn, eval_fn=eval_fn, per_year_eval=s.probe_eval_rows, log=log)
-    _mark(work, "probe", {"continue": res["continue"]})
+    _mark(work, "probe", {"continue": res["continue"], "wall_s": time.time() - t_probe})
     return res
 
 
@@ -450,6 +518,33 @@ def render_results(work: Path, pre: Dict[str, Any], res: Dict[str, Any], table: 
     return "\n".join(L)
 
 
+def estimate_hours(work: Path, s: Settings) -> Dict[str, Any]:
+    """Predict the GPU time of the main runs from the measured speed of the calibration run (same model, same settings): per-step training time and per-check gate time.
+    Spent so far = probe + calibration. The gate cost of the main runs is taken 30% above the calibration's (four policies keep four incumbents to score)."""
+    man = _prep(work)
+    cal = work / "calibration"
+    meta = json.loads((cal / "run_meta.json").read_text())
+    checks = A._jsonl(cal / "gate" / "checks.jsonl")
+    steps_cal = max((c["step"] for c in checks), default=0)
+    if steps_cal <= 0 or not checks:
+        raise RuntimeError("the calibration run has no gate checks, so no speed has been measured")
+    gate_per_check = meta["gate_wall_s"] / len(checks)
+    train_per_step = meta["train_wall_s"] / steps_cal
+    per_seed = []
+    for seed in s.seeds:
+        rows = man["files"][f"streams/main_seed{seed}.jsonl"]["rows"]
+        steps = rows / s.records_per_step
+        per_seed.append(steps * train_per_step + (steps / s.every_k_steps) * gate_per_check * 1.3)
+    probe_p = work / "stages" / "probe.done"
+    probe_wall = json.loads(probe_p.read_text()).get("wall_s", 0.0) if probe_p.is_file() else 0.0
+    spent = probe_wall + meta["total_wall_s"]
+    remaining = sum(w for seed, w in zip(s.seeds, per_seed) if not _stage_done(work, f"main_seed{seed}"))
+    kafka_run = per_seed[0] * 1.1 if per_seed else 0.0           # the optional live run through a broker takes about one more seed
+    total = (spent + remaining + kafka_run) / 3600.0
+    return {"kafka_run_allowance_h": kafka_run / 3600.0, "spent_h": spent / 3600.0, "remaining_main_h": remaining / 3600.0, "predicted_total_h": total, "per_seed_h": [w / 3600.0 for w in per_seed],
+            "train_s_per_step": train_per_step, "gate_s_per_check": gate_per_check, "ceiling_h": s.max_gpu_hours, "within_ceiling": total <= s.max_gpu_hours}
+
+
 def stage_all(work: Path, raw: Optional[Path], s: Settings, log=print) -> int:
     work.mkdir(parents=True, exist_ok=True)
     if not _stage_done(work, "prepare"):
@@ -457,6 +552,11 @@ def stage_all(work: Path, raw: Optional[Path], s: Settings, log=print) -> int:
             raise SystemExit("--raw is required for the first run (the downloaded HuffPost file)")
         stage_prepare(work, raw, s, log)
         _mark(work, "prepare")
+    if not _stage_done(work, "preflight"):
+        pf = stage_preflight(work, s, log)
+        if not pf["ok"]:
+            log("[all] STOPPED by the preflight: " + "; ".join(f"{c['check']}: {c['detail']}" for c in pf["checks"] if not c["ok"]))
+            return FAILED_PREFLIGHT
     if not _stage_done(work, "probe"):
         res = stage_probe(work, s, log)
     else:
@@ -469,6 +569,14 @@ def stage_all(work: Path, raw: Optional[Path], s: Settings, log=print) -> int:
         stage_calibrate(work, s, log)
     if not _stage_done(work, "freeze"):
         stage_freeze(work, s, log)
+    est = estimate_hours(work, s)
+    (work / "budget_estimate.json").write_text(json.dumps(est, indent=2), encoding="utf-8")
+    log(f"[all] measured speed: {est['train_s_per_step']:.2f} s/step training, {est['gate_s_per_check']:.1f} s/gate check. Predicted total {est['predicted_total_h']:.2f} h incl. {est['kafka_run_allowance_h']:.2f} h for the live Kafka run "
+        f"(spent {est['spent_h']:.2f} h, main runs {est['remaining_main_h']:.2f} h still to run), ceiling {s.max_gpu_hours} h.")
+    if not est["within_ceiling"] and not os.environ.get("INFINITUNE_BUDGET_APPROVED"):
+        log("[all] STOPPED: the predicted GPU time is above the approved ceiling. Report these numbers to the requester; to go on after approval set INFINITUNE_BUDGET_APPROVED=1.")
+        (work / "STOPPED_BUDGET.txt").write_text(json.dumps(est, indent=2), encoding="utf-8")
+        return STOPPED_BUDGET
     for seed in s.seeds:
         if not _stage_done(work, f"main_seed{seed}"):
             stage_main(work, s, seed, log)
@@ -478,7 +586,7 @@ def stage_all(work: Path, raw: Optional[Path], s: Settings, log=print) -> int:
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("stage", choices=["prepare", "probe", "calibrate", "freeze", "main", "analyze", "all", "kafka"])
+    ap.add_argument("stage", choices=["prepare", "preflight", "probe", "calibrate", "freeze", "main", "analyze", "all", "kafka"])
     ap.add_argument("--workdir", required=True)
     ap.add_argument("--raw")
     ap.add_argument("--seed", type=int)
@@ -500,6 +608,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     if a.stage == "prepare":
         stage_prepare(work, Path(a.raw), s)
         _mark(work, "prepare")
+    elif a.stage == "preflight":
+        return 0 if stage_preflight(work, s)["ok"] else FAILED_PREFLIGHT
     elif a.stage == "probe":
         stage_probe(work, s)
     elif a.stage == "calibrate":

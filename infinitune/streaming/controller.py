@@ -425,7 +425,17 @@ class GateController:
             path = self.out / name
             if not path.is_file():
                 continue
-            kept = [ln for ln in path.read_text(encoding="utf-8").splitlines() if ln.strip() and json.loads(ln).get("step", 0) <= step]
+            lines = [ln for ln in path.read_text(encoding="utf-8").splitlines() if ln.strip()]
+            kept = []
+            for i, ln in enumerate(lines):
+                try:
+                    row = json.loads(ln)
+                except ValueError:
+                    if i == len(lines) - 1:      # the unfinished last line of a copy taken while the run was writing it: it is past the saved boundary anyway
+                        continue
+                    raise ValueError(f"{path}: line {i + 1} is damaged and is not the last line; this progress copy cannot be resumed")
+                if row.get("step", 0) <= step:
+                    kept.append(ln)
             path.write_text("".join(ln + "\n" for ln in kept), encoding="utf-8")
         for f in (self.out / "scores").glob("check_*.npz"):
             if int(f.stem.split("_")[1]) > step:

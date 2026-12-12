@@ -33,6 +33,8 @@ def test_pipeline_end_to_end_and_every_number_comes_from_a_file(world):
     s, work = _settings(model), d / "work"
     E.stage_prepare(work, raw, s, log=lambda *_: None)
     E._mark(work, "prepare")
+    pf = E.stage_preflight(work, s, log=lambda *_: None)
+    assert pf["ok"] and {c["check"] for c in pf["checks"]} >= {"labels tokenize", "trainer takes real steps", "evaluation model holds the adapter", "fast and naive scorer agree"}
     probe = E.stage_probe(work, s, log=lambda *_: None)
     assert (work / "probe" / "probe_summary.json").is_file() and (work / "probe" / "PROBE_REPORT.md").is_file() and "continue" in probe
     cal = E.stage_calibrate(work, s, log=lambda *_: None)
