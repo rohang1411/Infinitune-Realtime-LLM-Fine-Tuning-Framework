@@ -91,7 +91,7 @@ def test_the_notebook_routes_gate_stream_campaigns_to_their_own_cell_and_skips_t
     exec(settings.replace('CAMPAIGNS = ["core"]', 'CAMPAIGNS = ["gate-stream"]', 1), ns)           # noqa: S102 - our own notebook
     exec(derived[derived.index("BENCH_NEEDED = "):], ns)                                              # noqa: S102
     assert ns["BENCH_NEEDED"] == [] and ns["GATE_STREAM_NEEDED"] == ["gate-stream"] and ns["USE_DRIVE"] is False
-    assert ns["GATE_STREAM_SEEDS"] == [42, 43, 44] and ns["REPO_BRANCH"]
+    assert ns["GATE_STREAM_SEEDS"] == [42, 43, 44] and ns["REPO_BRANCH"] == "main"
     preflight = next(c for c in cells if c.startswith("# Preflight"))
     assert preflight.index("if BENCH_NEEDED:") < preflight.index("bench\", \"check\"")           # the benchmark preflight is skipped for gate-stream only
     gs = next(c for c in cells if "run_gate_stream(" in c)
