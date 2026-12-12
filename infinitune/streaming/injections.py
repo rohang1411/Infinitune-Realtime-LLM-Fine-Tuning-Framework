@@ -3,7 +3,7 @@
 Two kinds (a uniform random flip would barely hurt an 11-class argmax: the true class stays the plurality, so it is not used):
 
     rotate60         60% of rows in the window get a consistent wrong label (label index + 1, mod #labels)
-    single_shuffled  every row in the window is replaced by a row of ONE category with a label drawn at random
+    single_shuffled  every row in the window is replaced by a row of ONE category (one of the three most frequent, chosen by the seed) with a label drawn at random
 
 Held-out pools are never passed in here, so they cannot be altered. The stream keeps its length, order and dates; only
 ``input``/``target`` of affected rows change.
@@ -78,7 +78,9 @@ def apply_injections(records: Sequence[Dict[str, Any]], specs: Sequence[Injectio
                 out[i]["target"] = labels[(labels.index(orig) + 1) % len(labels)]
                 changed.append({"index": i, "id": out[i]["id"], "orig_target": orig, "new_target": out[i]["target"]})
         else:
-            cat = labels[int(rng.integers(0, len(labels)))]
+            # One of the three most frequent categories (seeded): damage to a rare category could never move overall accuracy by 3 points.
+            freq = sorted(labels, key=lambda l: (-sum(1 for r in records if r["target"] == l), l))[:3]
+            cat = freq[int(rng.integers(0, len(freq)))]
             pool = [r for r in records if r["target"] == cat]
             if not pool:
                 raise ValueError(f"no training rows of category {cat!r} to build a single_shuffled window")
