@@ -257,3 +257,48 @@ def test_size_guard_raises_before_any_send(monkeypatch):
 
     # Size guard must fail closed before sending ANY message to Kafka
     assert mock_producer.send.call_count == 0
+
+
+# ---------------------------------------------------------------------------
+# The trainer's real publish path, end to end through the receiver.
+# (A missing `import hashlib` once made every real send_weights call raise NameError; the size-guard test above
+# stops before the hash line, so nothing caught it.)
+# ---------------------------------------------------------------------------
+def _recording_producer(monkeypatch, **kafka_overrides):
+    mock_producer = MagicMock()
+    monkeypatch.setattr("trainer.KafkaProducer", MagicMock(return_value=mock_producer))
+    kafka = {"lora_updates_topic": "t", "bootstrap_servers": ["localhost:9092"], "integrity": "sha256"}
+    kafka.update(kafka_overrides)
+    return LoRAProducer({"kafka": kafka}), mock_producer
+
+
+def _replay_sent_frames(mock_producer, assembler):
+    """Feed every frame the producer 'sent' into a receiver, in order; return the committed snapshots."""
+    committed = []
+    for call in mock_producer.send.call_args_list:
+        key = call.kwargs["key"].decode("utf-8")
+        res = assembler.add(key, call.kwargs["value"])
+        if res is not None:
+            committed.append(res)
+    return committed
+
+
+def test_send_weights_roundtrip_through_assembler(monkeypatch):
+    producer, mock_producer = _recording_producer(monkeypatch)
+    weights = {"a.lora_A.weight": torch.randn(3, 5), "a.lora_B.weight": torch.randn(5, 3)}
+    producer.send_weights(weights, step_id=10, run_id="run_x", seq=10)
+    committed = _replay_sent_frames(mock_producer, SnapshotAssembler())
+    assert len(committed) == 1
+    step, batch = committed[0]
+    assert step == "10"
+    assert set(batch) == set(weights)
+    for name, tensor in weights.items():
+        assert torch.equal(batch[name], tensor)
+
+
+def test_send_weights_roundtrip_with_hmac(monkeypatch):
+    monkeypatch.setenv("INFINITUNE_ADAPTER_HMAC_KEY", "k" * 16)
+    producer, mock_producer = _recording_producer(monkeypatch, integrity="hmac")
+    producer.send_weights({"w": torch.ones(2, 2)}, step_id=3, run_id="run_h", seq=3)
+    committed = _replay_sent_frames(mock_producer, SnapshotAssembler(integrity="hmac", hmac_key="k" * 16))
+    assert len(committed) == 1
