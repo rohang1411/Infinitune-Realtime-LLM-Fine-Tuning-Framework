@@ -453,3 +453,41 @@ def plot_served(res: Dict[str, Any], path: Any, sidecars: Dict[int, Dict[str, An
     fig.savefig(path, dpi=150)
     plt.close(fig)
     return str(path)
+
+
+def pair_sensitivity(run: GateRun, prereg: Dict[str, Any], grid: Sequence[float] = GRID, min_monitor: int = 100) -> Dict[str, Any]:
+    """Secondary analysis from saved per-example scores. For every (candidate, incumbent) pair some arm actually decided, re-decide it with B's rule at each
+    margin, and with C's rule under Holm and under no correction (margins as pre-registered). Reports promotions among harmful / improving pairs.
+    This is pair-level sensitivity, NOT a counterfactual path (a different margin would have had different incumbents)."""
+    seen, pairs = set(), []
+    for d in run.decisions:
+        if d.get("policy") not in ARMS or d.get("status") == "error":
+            continue
+        key = (d["step"], d["version"], d["live_before"])
+        if key in seen or d["live_before"] == d["version"]:
+            continue
+        seen.add(key)
+        z = run.scores(d["step"])
+        sets = {}
+        for name in ("fresh", "anchor", "monitor"):
+            kc, ki = f"{d['version']}|{name}|pred", f"{d['live_before']}|{name}|pred"
+            if kc in z.files and ki in z.files:
+                sets[name] = ((z[kc] == z[f"{d['version']}|{name}|true"]).astype(float), (z[ki] == z[f"{d['live_before']}|{name}|true"]).astype(float))
+        if "monitor" not in sets or sets["monitor"][0].size < min_monitor or "anchor" not in sets:
+            continue
+        info = d.get("info", {}).get("fresh_window", {})
+        pairs.append({"sets": sets, "delta_E": float(sets["monitor"][0].mean() - sets["monitor"][1].mean()), "fresh_ok": bool(info.get("sufficient")) and "fresh" in sets, "anchor_ok": True})
+    harmful = [p for p in pairs if p["delta_E"] <= HARM]
+    improving = [p for p in pairs if p["delta_E"] >= IMPROVE]
+    kw = dict(alpha=prereg["alpha"], draws=min(prereg["draws"], 1000), min_n=prereg["n_fresh"], seed=0)
+    out: Dict[str, Any] = {"n_pairs": len(pairs), "n_harmful": len(harmful), "n_improving": len(improving), "B_anchor_only_by_margin": {}, "C_two_set": {}}
+    for m in grid:
+        out["B_anchor_only_by_margin"][str(m)] = {"harmful_promoted": sum(_promote(p, "B_anchor_only", m, m, multiplicity="holm", **kw) for p in harmful),
+                                                   "improving_promoted": sum(_promote(p, "B_anchor_only", m, m, multiplicity="holm", **kw) for p in improving)}
+    cm = prereg["margins"]["C_two_set"]
+    usable_h, usable_i = [p for p in harmful if p["fresh_ok"]], [p for p in improving if p["fresh_ok"]]
+    for mult in ("holm", "none"):
+        out["C_two_set"][mult] = {"margins": {"m_f": cm["m_f"], "m_a": cm["m_a"]}, "n_harmful": len(usable_h), "n_improving": len(usable_i),
+                                  "harmful_promoted": sum(_promote(p, "C_two_set", cm["m_f"], cm["m_a"], multiplicity=mult, **kw) for p in usable_h),
+                                  "improving_promoted": sum(_promote(p, "C_two_set", cm["m_f"], cm["m_a"], multiplicity=mult, **kw) for p in usable_i)}
+    return out

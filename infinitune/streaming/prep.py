@@ -28,7 +28,7 @@ N_CLASSES = 11
 EVAL_START = "2014-01-01"
 CALIB_END = "2013-12-31"
 MAIN_PLAN = (("rotate60", 0.20), ("single_shuffled", 0.50), ("rotate60", 0.78))
-CALIB_PLAN = (("rotate60", 0.35), ("single_shuffled", 0.75))
+CALIB_PLAN = (("rotate60", 0.22), ("single_shuffled", 0.58))      # the calibration stream is only ~790 steps: two 200-step windows must fit with a gap to observe recovery
 
 
 def read_raw(path: Any) -> List[Dict[str, Any]]:
@@ -152,6 +152,8 @@ def prepare(raw_path: Any, out_dir: Any, *, seeds: Sequence[int] = (42, 43, 44),
         raise ValueError(f"only {n_eval_steps} steps remain after {EVAL_START}; the injection plan needs a longer evaluation segment")
     files: Dict[str, Any] = {}
     schedules: Dict[str, Any] = {}
+    files["streams/train_clean.jsonl"] = {"sha256": P.write_jsonl(out / "streams" / "train_clean.jsonl", train), "rows": len(train),
+                                          "note": "all training rows in date order, no injections (drift probe and audits only)"}
     for seed in seeds:
         stream = J.shuffle_within_day(train, seed)
         specs = J.default_schedule(eval_start_step, n_eval_steps, every_k_steps, MAIN_PLAN)

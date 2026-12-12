@@ -195,3 +195,12 @@ def test_shuffle_within_day_keeps_day_order():
     sh = inj.shuffle_within_day(train, seed=5)
     assert [r["date"] for r in sh] == [r["date"] for r in train] and sh != train
     assert sorted(r["id"] for r in sh) == sorted(r["id"] for r in train)
+
+
+def test_a_late_window_is_moved_earlier_instead_of_running_off_the_stream():
+    sch = inj.default_schedule(0, 788, 100, plan=(("rotate60", 0.22), ("single_shuffled", 0.58)))
+    assert [x.start_step for x in sch] == [200, 500] and all(x.start_step + x.n_steps <= 788 for x in sch)
+    late = inj.default_schedule(0, 788, 100, plan=(("rotate60", 0.2), ("single_shuffled", 0.95)))
+    assert late[1].start_step + late[1].n_steps <= 788 and late[1].start_step % 100 == 0
+    main = inj.default_schedule(800, 2150, 100)
+    assert [x.start_step for x in main] == [1200, 1900, 2500] and main[-1].start_step + 200 <= 800 + 2150

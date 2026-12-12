@@ -1,0 +1,445 @@
+"""Runner for the promotion-gate-in-the-stream experiment (HuffPost News Category, arms A / B / C).
+
+    python -m infinitune.streaming.experiment all --workdir /content/gate_stream --raw /content/data.json
+
+Stages (each writes ``stages/<name>.done`` and is skipped when it exists, so ``all`` can be re-run after a disconnect):
+    prepare    raw file -> pools, per-seed streams, injections, hashed manifest
+    probe      drift probe; the stop rule is applied (exit code 3 = stopped, numbers reported)
+    calibrate  record-only run on 2012-2013; margins by the pre-declared rule; checks the injections really hurt; measures R
+    freeze     writes the pre-registration (margins, R, seeds, thresholds, hash of the static document); nothing after this may change
+    main       one training run per seed; arms A/B/C (and the D ablation) are policies over the SAME candidates
+    analyze    tables, figure, RESULTS.md
+
+Training itself is the real ``trainer.train_model`` loop (replay source, gate at step boundaries). Every number written here comes from files that run produced.
+"""
+
+from __future__ import annotations
+
+import argparse
+import contextlib
+import dataclasses
+import json
+import os
+import platform
+import subprocess
+import sys
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Sequence
+
+from infinitune.streaming import analysis as A
+from infinitune.streaming import pools as P
+from infinitune.streaming import prep as R
+from infinitune.streaming import probe as PR
+
+EXPERIMENT_ID = "gate-stream-huffpost-v1"
+STATIC_PREREG = "docs/ImplementationPlan/PREREG-gate-stream.md"
+STOPPED = 3
+ALL_LINEAR = ["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"]
+
+
+@dataclass
+class Settings:
+    model: str = "Qwen/Qwen2.5-0.5B-Instruct"
+    precision: str = "fp16"
+    max_seq_length: int = 128
+    batch_size: int = 8
+    accum: int = 2
+    lr: float = 2e-4
+    warmup_steps: int = 20
+    lora_r: int = 16
+    lora_alpha: int = 32
+    lora_dropout: float = 0.05
+    target_modules: List[str] = field(default_factory=lambda: list(ALL_LINEAR))
+    gradient_checkpointing: bool = True
+    every_k_steps: int = 100
+    seeds: Sequence[int] = (42, 43, 44)
+    n_fresh: int = 500
+    n_fresh_max: int = 800
+    n_anchor: int = 500
+    alpha: float = 0.05
+    draws: int = 4000
+    multiplicity: str = "holm"
+    gate_batch_size: int = 32
+    max_staleness_steps: int = 600
+    ablation_d: bool = True
+    probe_max_rows: int = 5760
+    probe_eval_rows: int = 600
+    device: Optional[str] = None
+    eof_empty_polls: int = 2
+    prompt_template: str = "Headline: {{ input }}\nCategory:"
+    response_template: str = " {{ target }}"
+    min_anchor_rows: int = 600
+    min_fresh_rows: int = 600
+
+    @property
+    def records_per_step(self) -> int:
+        return self.batch_size * self.accum
+
+
+# ------------------------------------------------------------------------------------------------ helpers
+def repo_root() -> Path:
+    return Path(__file__).resolve().parents[2]
+
+
+def git_commit() -> str:
+    with contextlib.suppress(OSError, subprocess.SubprocessError):
+        out = subprocess.run(["git", "rev-parse", "HEAD"], cwd=repo_root(), capture_output=True, text=True, timeout=10)
+        if out.returncode == 0 and out.stdout.strip():
+            dirty = subprocess.run(["git", "status", "--porcelain"], cwd=repo_root(), capture_output=True, text=True, timeout=10).stdout.strip()
+            return out.stdout.strip() + ("+dirty" if dirty else "")
+    return os.environ.get("GIT_COMMIT", "unknown (not a git checkout)")
+
+
+def environment() -> Dict[str, Any]:
+    import torch
+    env: Dict[str, Any] = {"python": sys.version.split()[0], "platform": platform.platform(), "torch": torch.__version__, "cuda_available": torch.cuda.is_available()}
+    for mod in ("transformers", "peft", "datasets", "kafka"):
+        try:
+            env[mod] = __import__(mod).__version__
+        except (ImportError, AttributeError) as exc:
+            env[mod] = f"unavailable ({type(exc).__name__})"
+    if torch.cuda.is_available():
+        env["gpu"] = torch.cuda.get_device_name(0)
+        env["gpu_memory_gb"] = round(torch.cuda.get_device_properties(0).total_memory / 2 ** 30, 1)
+    return env
+
+
+def trainer_config(s: Settings, work: Path, stream: Path, *, run_dir: Path, seed: int, gate: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    cfg: Dict[str, Any] = {
+        "project": {"name": "gate_stream", "output_dir": str(run_dir / "trainer_out")},
+        "model": {"name": s.model, "precision": s.precision, "max_seq_length": s.max_seq_length, **({"device": s.device} if s.device else {})},
+        "lora": {"r": s.lora_r, "alpha": s.lora_alpha, "target_modules": list(s.target_modules), "dropout": s.lora_dropout},
+        "training": {"batch_size": s.batch_size, "gradient_accumulation_steps": s.accum, "learning_rate": s.lr, "max_steps": 10 ** 9, "logging_steps": 25,
+                     "test_mode": True, "weight_push_interval": 10 ** 9, "eof_empty_polls": s.eof_empty_polls, "save_checkpoints": {"enabled": False},
+                     "lr_scheduler": {"type": "constant_with_warmup", "warmup_steps": s.warmup_steps}, "gradient_checkpointing": s.gradient_checkpointing,
+                     "stream_source": "replay", "replay_path": str(stream), "seed": seed},
+        "kafka": {"bootstrap_servers": "unused:9092", "training_topic": "unused", "lora_updates_topic": "unused", "enable_lora_streaming": True, "integrity": "sha256"},
+        "preprocessing": {"prompt_template": s.prompt_template, "response_template": s.response_template},
+        "dataset": {}, "evaluation": {},
+    }
+    if gate is not None:
+        cfg["gate"] = gate
+    return cfg
+
+
+class AssemblingSink:
+    """In-process stand-in for the broker: every frame the trainer would publish goes through the real receiver-side verification."""
+
+    def __init__(self, require_gate: bool = True) -> None:
+        from utils.stream_protocol import SnapshotAssembler
+        self.asm = SnapshotAssembler(require_gate=require_gate)
+        self.commits: List[str] = []
+        self.frames = 0
+
+    def send(self, topic=None, value=None, key=None, partition=None, headers=None):
+        self.frames += 1
+        k = key.decode("utf-8") if isinstance(key, bytes) else key
+        if k == "__done__":
+            return
+        res = self.asm.add(k, value)
+        if res is not None:
+            self.commits.append(res[0])
+
+    def flush(self, *a, **k):
+        return None
+
+    def close(self, *a, **k):
+        return None
+
+
+def _write_meta(path: Path, meta: Dict[str, Any]) -> None:
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(meta, indent=2, sort_keys=True, default=str), encoding="utf-8")
+    os.replace(tmp, path)
+
+
+def _stage_done(work: Path, name: str) -> bool:
+    return (work / "stages" / f"{name}.done").is_file()
+
+
+def _mark(work: Path, name: str, info: Optional[Dict[str, Any]] = None) -> None:
+    (work / "stages").mkdir(parents=True, exist_ok=True)
+    (work / "stages" / f"{name}.done").write_text(json.dumps({"finished": time.strftime("%Y-%m-%d %H:%M:%S"), **(info or {})}), encoding="utf-8")
+
+
+def _prep(work: Path) -> Dict[str, Any]:
+    return json.loads((work / "data" / "prep_manifest.json").read_text(encoding="utf-8"))
+
+
+def _data_fingerprint(work: Path, stream_name: Optional[str] = None) -> Dict[str, Any]:
+    man = _prep(work)
+    fp = {"prep_manifest_sha256": P.file_sha256(work / "data" / "prep_manifest.json"), "raw_sha256": man["raw_sha256"]}
+    if stream_name:
+        fp["stream"] = stream_name
+        fp["stream_sha256"] = man["files"][f"streams/{stream_name}.jsonl"]["sha256"]
+    return fp
+
+
+# ------------------------------------------------------------------------------------------------ stages
+def stage_prepare(work: Path, raw: Path, s: Settings, log=print) -> None:
+    R.prepare(raw, work / "data", seeds=s.seeds, every_k_steps=s.every_k_steps, records_per_step=s.records_per_step,
+              min_anchor_rows=s.min_anchor_rows, min_fresh_rows=s.min_fresh_rows, log=log)
+    R.verify(work / "data")
+
+
+def _train(cfg: Dict[str, Any], producer) -> float:
+    import trainer
+    t0 = time.time()
+    trainer.train_model(cfg, config_path="gate_stream", cli_device=cfg["model"].get("device"), lora_producer=producer)
+    return time.time() - t0
+
+
+def _eval_helper(s: Settings, labels: Sequence[str]):
+    """One evaluation model for the probe (a separate instance, as in the gate)."""
+    import torch
+    from peft import LoraConfig
+    from transformers import AutoModelForCausalLM, AutoTokenizer
+    from infinitune.streaming import scoring as S
+    tok = AutoTokenizer.from_pretrained(s.model)
+    tok.pad_token = tok.eos_token
+    dtype = {"fp16": torch.float16, "bf16": torch.bfloat16}.get(s.precision, torch.float32)
+    base = AutoModelForCausalLM.from_pretrained(s.model, torch_dtype=dtype, device_map="auto")
+    spec = S.ScorerSpec(labels=list(labels), prompt_template=s.prompt_template, response_template=s.response_template, max_seq_length=s.max_seq_length)
+    cfg = LoraConfig(r=s.lora_r, lora_alpha=s.lora_alpha, target_modules=list(s.target_modules), lora_dropout=s.lora_dropout, task_type="CAUSAL_LM")
+    dev = torch.device(s.device or ("cuda" if torch.cuda.is_available() else "cpu"))
+    return S.EvalModel(base, cfg, tok, spec, dev)
+
+
+def stage_probe(work: Path, s: Settings, log=print) -> Dict[str, Any]:
+    man = _prep(work)
+    ev = _eval_helper(s, man["labels"])
+
+    def train_fn(rows, tag):
+        run = work / "probe" / tag
+        stream = run / "stream.jsonl"
+        P.write_jsonl(stream, rows)
+        cap = PR.CaptureProducer()
+        _train(trainer_config(s, work, stream, run_dir=run, seed=42), cap)
+        if cap.last is None:
+            raise RuntimeError(f"probe {tag}: the trainer produced no adapter")
+        return cap.last
+
+    def eval_fn(state, rows):
+        ev.load_adapter(state)
+        return ev.score(rows, batch_size=s.gate_batch_size).accuracy
+
+    res = PR.run_probe(work / "data", work / "probe", s, train_fn=train_fn, eval_fn=eval_fn, per_year_eval=s.probe_eval_rows, log=log)
+    _mark(work, "probe", {"continue": res["continue"]})
+    return res
+
+
+def gate_block(s: Settings, work: Path, policies: List[Dict[str, Any]], out_dir: Path, **extra) -> Dict[str, Any]:
+    return {"enabled": True, "every_k_steps": s.every_k_steps, "eval_sets_dir": str(work / "data" / "eval_sets"), "out_dir": str(out_dir), "n_fresh": s.n_fresh,
+            "n_fresh_max": s.n_fresh_max, "n_anchor": s.n_anchor, "alpha": s.alpha, "draws": s.draws, "multiplicity": s.multiplicity, "batch_size": s.gate_batch_size,
+            "max_staleness_steps": s.max_staleness_steps, "resume": True, "save_run_state": True, "policies": policies, **extra}
+
+
+def _peak_gpu_gb() -> Optional[float]:
+    import torch
+    return round(torch.cuda.max_memory_allocated() / 2 ** 30, 2) if torch.cuda.is_available() else None
+
+
+def _run_with_meta(work: Path, s: Settings, run_dir: Path, stream_name: str, seed: int, cfg: Dict[str, Any], *, transport: str, prereg_sha: str, extra: Dict[str, Any]) -> Dict[str, Any]:
+    run_dir.mkdir(parents=True, exist_ok=True)
+    meta_path = run_dir / "run_meta.json"
+    meta = json.loads(meta_path.read_text()) if meta_path.is_file() else {}
+    if meta.get("status") == "done":
+        return meta
+    meta.update({"seed": seed, "transport": transport, "prereg_sha256": prereg_sha, "config": cfg, "data_fingerprint": _data_fingerprint(work, stream_name),
+                 "environment": environment(), "git_commit": git_commit(), "status": "started", "segments": meta.get("segments", []), "settings": dataclasses.asdict(s), **extra})
+    meta.setdefault("train_wall_s", 0.0)
+    _write_meta(meta_path, meta)
+    sink = AssemblingSink()
+    import trainer
+    prod = trainer.LoRAProducer(cfg, producer=sink)
+    wall = _train(cfg, prod)
+    checks = A._jsonl(run_dir / "gate" / "checks.jsonl")
+    gate_wall = sum(c["wall_s"] for c in checks)
+    meta["segments"].append({"wall_s": wall, "finished": time.strftime("%Y-%m-%d %H:%M:%S")})
+    meta["total_wall_s"] = sum(x["wall_s"] for x in meta["segments"])
+    meta["train_wall_s"] = max(meta["total_wall_s"] - gate_wall, 0.0)
+    meta["gate_wall_s"] = gate_wall
+    meta["peak_gpu_gb"] = _peak_gpu_gb()
+    meta["published_commits_to_sink"] = sink.commits
+    meta["status"] = "done"
+    _write_meta(meta_path, meta)
+    return meta
+
+
+def stage_calibrate(work: Path, s: Settings, log=print) -> Dict[str, Any]:
+    run = work / "calibration"
+    gate = gate_block(s, work, [], run / "gate", record_only=True, resume=True)
+    cfg = trainer_config(s, work, work / "data" / "streams" / "calib.jsonl", run_dir=run, seed=0, gate=gate)
+    _run_with_meta(work, s, run, "calib", 0, cfg, transport="in_process", prereg_sha="calibration (record-only; not under the pre-registration)", extra={"record_only": True})
+    side = json.loads((work / "data" / "streams" / "calib.injections.json").read_text())
+    gr = A.load_run(run)
+    margins = A.calibrate_margins(gr, alpha=s.alpha, draws=min(s.draws, 2000), multiplicity=s.multiplicity, min_n=s.n_fresh)
+    dmg = A.injection_damage_check(gr, side, s.every_k_steps, s.records_per_step)
+    r = A.recovery_checks(gr, side, s.records_per_step, s.every_k_steps)
+    out = {"margins": margins, "injection_check": dmg, "R": r, "n_checks": len(gr.checks)}
+    (run / "calibration_result.json").write_text(json.dumps(out, indent=2, sort_keys=True), encoding="utf-8")
+    log(f"[calibrate] B margin {margins['B_anchor_only']['chosen']} ({margins['B_anchor_only']['status']}), C margin {margins['C_two_set']['chosen']} "
+        f"({margins['C_two_set']['status']}), R={r}, injections reach -3 points: {dmg['all_reach']}")
+    _mark(work, "calibrate", {"R": r, "injections_reach_minus_3": dmg["all_reach"]})
+    return out
+
+
+def stage_freeze(work: Path, s: Settings, log=print) -> Dict[str, Any]:
+    cal = json.loads((work / "calibration" / "calibration_result.json").read_text())
+    static = repo_root() / STATIC_PREREG
+    mg = cal["margins"]
+    body = {"experiment": EXPERIMENT_ID, "frozen_at": time.strftime("%Y-%m-%d %H:%M:%S"), "static_document": STATIC_PREREG,
+            "static_document_sha256": P.file_sha256(static) if static.is_file() else "missing",
+            "margins": {"A_no_gate": None, "B_anchor_only": {"m_a": mg["B_anchor_only"]["chosen"]["m_a"], "status": mg["B_anchor_only"]["status"]},
+                        "C_two_set": {**mg["C_two_set"]["chosen"], "status": mg["C_two_set"]["status"]},
+                        "D_fresh_only": {"m_f": mg["C_two_set"]["chosen"]["m_f"], "note": "ablation; uses C's fresh margin, not separately calibrated"}},
+            "R": cal["R"], "seeds": list(s.seeds), "every_k_steps": s.every_k_steps, "records_per_step": s.records_per_step, "alpha": s.alpha, "draws": s.draws,
+            "n_fresh": s.n_fresh, "n_anchor": s.n_anchor, "multiplicity": s.multiplicity, "settings": dataclasses.asdict(s),
+            "injection_check": cal["injection_check"], "calibration_caveat": mg["caveat"], "prep_manifest_sha256": P.file_sha256(work / "data" / "prep_manifest.json"),
+            "code_commit": git_commit(), "primary_endpoint": "mean served accuracy over the evaluation segment, paired by check, per seed"}
+    pre = A.freeze_prereg(work / "prereg.json", body)
+    log(f"[freeze] pre-registration {pre['sha256'][:16]} written to {work / 'prereg.json'}")
+    _mark(work, "freeze", {"sha256": pre["sha256"]})
+    return pre
+
+
+def arm_policies(pre: Dict[str, Any], ablation_d: bool) -> List[Dict[str, Any]]:
+    m = pre["margins"]
+    pol = [{"name": "A_no_gate", "type": "publish_all", "publish": True},
+           {"name": "B_anchor_only", "type": "anchor_only", "m_a": m["B_anchor_only"]["m_a"], "m_f": m["B_anchor_only"]["m_a"]},
+           {"name": "C_two_set", "type": "two_set", "m_f": m["C_two_set"]["m_f"], "m_a": m["C_two_set"]["m_a"]}]
+    if ablation_d:
+        pol.append({"name": "D_fresh_only", "type": "fresh_only", "m_f": m["D_fresh_only"]["m_f"], "m_a": m["D_fresh_only"]["m_f"]})
+    return pol
+
+
+def stage_main(work: Path, s: Settings, seed: int, log=print) -> Dict[str, Any]:
+    pre = A.load_prereg(work / "prereg.json")
+    run = work / "runs" / f"seed_{seed}"
+    gate = gate_block(s, work, arm_policies(pre, s.ablation_d), run / "gate")
+    cfg = trainer_config(s, work, work / "data" / "streams" / f"main_seed{seed}.jsonl", run_dir=run, seed=seed, gate=gate)
+    meta = _run_with_meta(work, s, run, f"main_seed{seed}", seed, cfg, transport="in_process", prereg_sha=pre["sha256"], extra={"arms": [p["name"] for p in gate["policies"]]})
+    log(f"[main] seed {seed} done: wall {meta['total_wall_s'] / 60:.1f} min, gate {meta['gate_wall_s'] / 60:.1f} min, peak GPU {meta.get('peak_gpu_gb')} GB")
+    _mark(work, f"main_seed{seed}")
+    return meta
+
+
+def stage_analyze(work: Path, s: Settings, log=print) -> Dict[str, Any]:
+    pre = A.load_prereg(work / "prereg.json")
+    man = _prep(work)
+    runs, sidecars = {}, {}
+    for seed in s.seeds:
+        d = work / "runs" / f"seed_{seed}"
+        if (d / "run_meta.json").is_file() and json.loads((d / "run_meta.json").read_text()).get("status") == "done":
+            runs[seed] = d
+            sidecars[seed] = json.loads((work / "data" / "streams" / f"main_seed{seed}.injections.json").read_text())
+    out = work / "results"
+    out.mkdir(parents=True, exist_ok=True)
+    res = A.analyze(runs, pre, sidecars, n_labels=len(man["labels"]), every_k=s.every_k_steps, rps=s.records_per_step)
+    table = A.render_table(res)
+    fig = A.plot_served(res, out / "served_accuracy.png", sidecars) if res["included_seeds"] else None
+    sens = {seed: A.pair_sensitivity(A.load_run(runs[seed]), pre) for seed in res["included_seeds"]}
+    (out / "results.json").write_text(json.dumps({**res, "pair_sensitivity": sens}, indent=1, sort_keys=True, default=str), encoding="utf-8")
+    (out / "summary_table.md").write_text(table, encoding="utf-8")
+    (out / "RESULTS.md").write_text(render_results(work, pre, res, table, sens, fig), encoding="utf-8")
+    log(table)
+    _mark(work, "analyze")
+    return res
+
+
+def render_results(work: Path, pre: Dict[str, Any], res: Dict[str, Any], table: str, sens: Dict[Any, Any], fig: Optional[str]) -> str:
+    probe_p, cal_p = work / "probe" / "PROBE_REPORT.md", work / "calibration" / "calibration_result.json"
+    L = ["# Promotion gate in the live stream: results", "", "Status key: **MEASURED** = produced by a real run whose files are in this folder; **NOT RUN** = no data exists. "
+         "Nothing here is estimated.", "", f"- Pre-registration `{pre['sha256']}` (frozen {pre['frozen_at']}, code {pre['code_commit']})",
+         f"- Transport of the quality runs: **{', '.join(res['transport']) or 'none'}**. A number is only called \"via Kafka\" when the run's transport is `kafka`.", ""]
+    L += ["## Drift probe: " + ("MEASURED" if probe_p.is_file() else "NOT RUN"), "", probe_p.read_text() if probe_p.is_file() else "", ""]
+    if cal_p.is_file():
+        cal = json.loads(cal_p.read_text())
+        L += ["## Calibration (record-only, 2012-2013, seed 0): MEASURED", "", f"- B margin: {cal['margins']['B_anchor_only']['chosen']} ({cal['margins']['B_anchor_only']['status']}); "
+              f"C margins: {cal['margins']['C_two_set']['chosen']} ({cal['margins']['C_two_set']['status']}); R = {cal['R']} checks.",
+              f"- {cal['margins']['caveat']}", f"- Injections reach -3 points on a candidate: **{cal['injection_check']['all_reach']}** "
+              f"({[(w['kind'], w['worst_delta_E']) for w in cal['injection_check']['windows']]}).", ""]
+    L += ["## Main experiment: " + ("MEASURED" if res["included_seeds"] else "NOT RUN"), "", table, ""]
+    if res["excluded_seeds"]:
+        L += ["**Excluded seeds (no metric computed):** " + json.dumps(res["excluded_seeds"]), ""]
+    if fig:
+        L += ["![served accuracy over time](served_accuracy.png)", ""]
+    if res["paired_diffs"]:
+        L += ["### Paired differences in served accuracy (mean over evaluation checks, row-level bootstrap 95% interval; test-sample noise only)", ""]
+        for seed, d in res["paired_diffs"].items():
+            for k, v in d.items():
+                if v["mean_diff"] is not None:
+                    L.append(f"- seed {seed}, {k}: {100 * v['mean_diff']:+.2f} points [{100 * v['lo']:+.2f}, {100 * v['hi']:+.2f}] over {v['n_checks']} checks")
+        L.append("")
+    if sens:
+        L += ["### Pair-level margin sensitivity (not a counterfactual path): promotions of harmful / improving candidate-vs-incumbent pairs", "", "```", json.dumps(sens, indent=1, default=str)[:6000], "```", ""]
+    L += ["## Limits", "", "- Intervals cover test-sample noise only; training variance is shown by the individual seeds (three), never averaged into a confidence interval.",
+          "- Margins were chosen on a small calibration sample (stated above) by one rule for every arm.", "- Arms B, C and D are shadow policies over the candidates of one training run per seed; "
+          "only the publishing policy's adapters were sent (to an in-process receiver that verified every frame).", "- The dataset licence sources disagree (Wild-Time README: CC0; Hugging Face mirror: cc-by-4.0)."]
+    return "\n".join(L)
+
+
+def stage_all(work: Path, raw: Optional[Path], s: Settings, log=print) -> int:
+    work.mkdir(parents=True, exist_ok=True)
+    if not _stage_done(work, "prepare"):
+        if raw is None:
+            raise SystemExit("--raw is required for the first run (the downloaded HuffPost file)")
+        stage_prepare(work, raw, s, log)
+        _mark(work, "prepare")
+    if not _stage_done(work, "probe"):
+        res = stage_probe(work, s, log)
+    else:
+        res = json.loads((work / "probe" / "probe_summary.json").read_text())
+    if not res["continue"]:
+        log("[all] STOPPED by the pre-declared probe rule. " + res["decision"])
+        (work / "STOPPED_AFTER_PROBE.txt").write_text(json.dumps(res, indent=2))
+        return STOPPED
+    if not _stage_done(work, "calibrate"):
+        stage_calibrate(work, s, log)
+    if not _stage_done(work, "freeze"):
+        stage_freeze(work, s, log)
+    for seed in s.seeds:
+        if not _stage_done(work, f"main_seed{seed}"):
+            stage_main(work, s, seed, log)
+    stage_analyze(work, s, log)
+    return 0
+
+
+def main(argv: Optional[Sequence[str]] = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("stage", choices=["prepare", "probe", "calibrate", "freeze", "main", "analyze", "all"])
+    ap.add_argument("--workdir", required=True)
+    ap.add_argument("--raw")
+    ap.add_argument("--seed", type=int)
+    ap.add_argument("--settings-json", help="JSON file overriding Settings fields (used by smoke tests)")
+    a = ap.parse_args(argv)
+    s = Settings()
+    if a.settings_json:
+        for k, v in json.loads(Path(a.settings_json).read_text()).items():
+            if not hasattr(s, k):
+                raise SystemExit(f"unknown setting {k!r}")
+            setattr(s, k, v)
+    work = Path(a.workdir)
+    if a.stage == "all":
+        return stage_all(work, Path(a.raw) if a.raw else None, s)
+    if a.stage == "prepare":
+        stage_prepare(work, Path(a.raw), s)
+        _mark(work, "prepare")
+    elif a.stage == "probe":
+        stage_probe(work, s)
+    elif a.stage == "calibrate":
+        stage_calibrate(work, s)
+    elif a.stage == "freeze":
+        stage_freeze(work, s)
+    elif a.stage == "main":
+        for seed in ([a.seed] if a.seed is not None else s.seeds):
+            stage_main(work, s, seed)
+    elif a.stage == "analyze":
+        stage_analyze(work, s)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

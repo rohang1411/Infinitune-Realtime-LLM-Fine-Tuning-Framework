@@ -32,8 +32,11 @@ def default_schedule(eval_start_step: int, n_eval_steps: int, every_k_steps: int
                      plan: Sequence[Tuple[str, float]] = (("rotate60", 0.20), ("single_shuffled", 0.50), ("rotate60", 0.78))) -> List[InjectionSpec]:
     """Windows of two gate intervals, placed at fractions of the evaluation segment and snapped to check boundaries."""
     out: List[InjectionSpec] = []
+    end_limit = eval_start_step + n_eval_steps
     for kind, frac in plan:
         start = eval_start_step + int(round(frac * n_eval_steps / every_k_steps)) * every_k_steps
+        while start + 2 * every_k_steps > end_limit and start > eval_start_step:
+            start -= every_k_steps                                       # a late window that would run off the stream is moved earlier, on the check grid
         out.append(InjectionSpec(kind, start, 2 * every_k_steps))
     for a, b in zip(out, out[1:]):
         if b.start_step < a.start_step + a.n_steps:
