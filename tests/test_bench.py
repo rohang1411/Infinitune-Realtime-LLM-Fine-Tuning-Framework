@@ -225,3 +225,31 @@ def test_gsm8k_extract_ignores_a_made_up_next_question_after_the_answer():
     run_on = "He pays 3 * 4 = 12 dollars so the answer is 12.\nQuestion: A shop sells 7 apples at 5 each.\nAnswer: 35"
     assert gsm8k_extract(run_on) == "12"
     assert gsm8k_extract("so 2 + 2 = 4\n#### 4") == "4" and gsm8k_extract("no digits here") == ""
+
+
+def test_the_notebook_restores_finished_runs_from_a_results_zip_or_an_unpacked_folder(tmp_path):
+    """Progress can move to another account or machine: the restore function in the notebook is run on a made-up zip and folder."""
+    import zipfile
+    from pathlib import Path
+    nb = json.loads((Path(__file__).resolve().parents[1] / "notebooks" / "infinitune_bench_colab.ipynb").read_text(encoding="utf-8"))
+    cell = next("".join(c["source"]) for c in nb["cells"] if "def restore_from_results" in "".join(c["source"]))
+    fn = cell[cell.index("def restore_from_results"):cell.index("restore_from_drive()\nrestore_from_results")]
+    ns: dict = {}
+    exec(fn, ns)                                                          # noqa: S102 - our own notebook's function
+    up, kag, root = tmp_path / "content", tmp_path / "kaggle" / "input", tmp_path / "root"
+    up.mkdir()
+    with zipfile.ZipFile(up / "infinitune_bench_results (3).zip", "w") as z:
+        z.writestr("bench/a/result.json", "A")
+        z.writestr("infinitune_bench/bench/a/telemetry/predictions.jsonl", "p")        # the layout of a downloaded Drive folder
+        z.writestr("bench/a/weights.bin", "x")                            # not a result: left behind
+        z.writestr("bench/../../evil/result.json", "x")                   # never outside the root
+        z.writestr("ledger/runs.jsonl", "x")
+    (kag / "old-run" / "bench" / "b").mkdir(parents=True)
+    (kag / "old-run" / "bench" / "b" / "result.json").write_text("B")
+    (root / "bench" / "a").mkdir(parents=True)
+    (root / "bench" / "a" / "report.md").write_text("newer")
+    got = ns["restore_from_results"](root, search=(str(up), str(kag)))
+    assert sorted(got) == ["a", "b"] and (root / "bench" / "a" / "result.json").read_text() == "A" and (root / "bench" / "b" / "result.json").read_text() == "B"
+    assert (root / "bench" / "a" / "telemetry" / "predictions.jsonl").is_file() and (root / "bench" / "a" / "report.md").read_text() == "newer"
+    assert not (root / "bench" / "a" / "weights.bin").exists() and not (root / "ledger").exists() and not list(tmp_path.rglob("evil"))
+    assert ns["restore_from_results"](root, search=(str(up), str(kag))) == []                  # a second run changes nothing
