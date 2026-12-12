@@ -46,7 +46,7 @@ def parse_date(value: Any) -> date:
 class PoolRules:
     fresh: Tuple[float, float] = (0.0, 0.08)
     monitor: Tuple[float, float] = (0.08, 0.20)
-    anchor: Tuple[float, float] = (0.20, 0.235)
+    anchor: Tuple[float, float] = (0.20, 0.25)
     anchor_max_year: int = 2013                      # anchor rows come from early years only
     salt: str = "infinitune-gate-stream-v1"
 

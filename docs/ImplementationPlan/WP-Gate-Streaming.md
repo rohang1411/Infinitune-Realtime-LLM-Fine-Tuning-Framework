@@ -108,7 +108,7 @@ Records are `{id, date, input, label}`. `id` = SHA-256 of the **normalized** hea
 |---|---|---|---|
 | **F** fresh | gate (C, D) | bucket in [0, 0.08), every year | "did it learn the new information" |
 | **E** monitor | **never the gate**; served-accuracy curves, harm labels | bucket in [0.08, 0.20), every year | "what users get next" |
-| **N** anchor | gate (B, C) | bucket in [0.20, 0.235) **and year ≤ 2013** | "did it forget or break the old distribution" |
+| **N** anchor | gate (B, C) | bucket in [0.20, 0.25) **and year ≤ 2013** (5%, about 790 rows: widened from 3.5% during implementation because 3.5% left only about 550 rows against a 500-row minimum, so one dropped duplicate could have refused every decision) | "did it forget or break the old distribution" |
 | **T** train | the stream | everything else | |
 
 Shares are my starting values. Expected sizes from the Wild-Time per-year counts (ESTIMATED): F about 600 to 1,050 rows per year (2012 is the smallest, about 600), E about 450 to 790 rows per 183 days, N about 550 rows. The build step prints the real counts, and I do not freeze the shares until n ≥ 500 holds for a full-year F window, N, and every E-next window (E-next minimum 400).

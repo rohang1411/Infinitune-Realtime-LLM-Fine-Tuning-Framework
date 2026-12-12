@@ -68,7 +68,9 @@ def test_result_does_not_depend_on_batch_size(tok):
 
 def test_label_that_is_a_token_prefix_of_another_is_refused(tok):
     with pytest.raises(ValueError, match="token-prefix"):
-        S.label_token_ids(tok, S.ScorerSpec(labels=["Tech", "Tech News"], max_seq_length=64))
+        S.label_token_ids(tok, S.ScorerSpec(labels=["Tech", "Tech News"], max_seq_length=64, score_eos=False))
+    ids = S.label_token_ids(tok, S.ScorerSpec(labels=["Tech", "Tech News"], max_seq_length=64))      # with EOS scored they are distinct sequences
+    assert ids[0][-1] == ids[1][-1] == tok.eos_token_id and ids[0] != ids[1][:len(ids[0])]
     with pytest.raises(ValueError):
         S.ScorerSpec(labels=["only"])
 
@@ -157,3 +159,20 @@ def test_macro_f1_and_prediction_histogram_are_reported():
     f1_a = 2 * (2 / 3) * 1.0 / ((2 / 3) + 1.0)
     f1_b = 2 * 0.5 * 0.5 / (0.5 + 0.5)
     assert s["macro_f1"] == pytest.approx((f1_a + f1_b + 0.0) / 3)
+
+
+def test_eos_scoring_fast_equals_naive_and_prefix_labels_work(tok):
+    m, _, _ = _peft(tok, seed=11)
+    m.eval()
+    spec = S.ScorerSpec(labels=["Tech", "Tech News", "Sports"], max_seq_length=64)
+    rows = [P.make_record(r["input"], ["Tech", "Tech News", "Sports"][i % 3], "2014-01-01") for i, r in enumerate(_rows(15, seed=9))]
+    ref = S.score_rows_naive(m, tok, rows, spec, "cpu")
+    fast = S.score_rows(m, tok, rows, spec, "cpu", batch_size=4)
+    assert np.allclose(ref.logp, fast.logp, atol=1e-4) and (ref.pred == fast.pred).all()
+
+
+def test_prompt_room_matches_training_with_and_without_eos_scoring(tok):
+    text = " ".join(WORDS * 6)
+    a = S.prompt_token_ids(tok, S.ScorerSpec(labels=LABELS, max_seq_length=30), text, 3 + 1)      # labels of 3 tokens + EOS = 4
+    b = S.prompt_token_ids(tok, S.ScorerSpec(labels=LABELS, max_seq_length=30, score_eos=False), text, 3)
+    assert len(a) == len(b) == 30 - 4

@@ -35,6 +35,7 @@ class ScorerSpec:
     response_template: str = " {{ target }}"
     max_seq_length: int = 128
     scorer: str = SCORER_ID
+    score_eos: bool = True      # score the end-of-sequence token after the label, as training does (the target ends with EOS); makes token-prefix labels unambiguous
 
     def __post_init__(self) -> None:
         if len(set(self.labels)) != len(self.labels) or len(self.labels) < 2:
@@ -95,11 +96,17 @@ class ScoreResult:
 
 
 # ------------------------------------------------------------------------------------------------ tokenization (as in training)
+def _uses_eos(tokenizer, spec: ScorerSpec) -> bool:
+    return bool(spec.score_eos) and tokenizer.eos_token_id is not None
+
+
 def label_token_ids(tokenizer, spec: ScorerSpec) -> List[List[int]]:
     ids = [tokenizer.encode(spec.render_label(lab), add_special_tokens=False) for lab in spec.labels]
     for lab, t in zip(spec.labels, ids):
         if not t:
             raise ValueError(f"label {lab!r} has no tokens")
+    if _uses_eos(tokenizer, spec):
+        return [t + [tokenizer.eos_token_id] for t in ids]
     for i, a in enumerate(ids):
         for j, b in enumerate(ids):
             if i != j and len(a) <= len(b) and b[:len(a)] == a:
@@ -111,7 +118,7 @@ def prompt_token_ids(tokenizer, spec: ScorerSpec, text: str, max_label_len: int)
     """Same prompt tokenization as training; left-truncated so the cue survives. Room is kept for the longest label plus one EOS
     (the room training reserves), so every label sees the same prompt."""
     ids = tokenizer.encode(spec.render_prompt(text), add_special_tokens=True)
-    room = spec.max_seq_length - (max_label_len + 1)
+    room = spec.max_seq_length - (max_label_len + (0 if _uses_eos(tokenizer, spec) else 1))   # training reserves label tokens + one EOS
     if room < 1:
         raise ValueError("max_seq_length leaves no room for the prompt")
     if len(ids) > room:
