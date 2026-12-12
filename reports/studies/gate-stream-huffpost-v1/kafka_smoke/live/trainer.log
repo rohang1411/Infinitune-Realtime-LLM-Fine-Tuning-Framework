@@ -1,0 +1,119 @@
+[2026-12-12 23:05:25][TRAINER] Loaded config: /tmp/smoke3/kafka/seed_7/live/live_config.yaml
+[2026-12-12 23:05:25][TRAINER] Starting preparation for training
+[2026-12-12 23:05:25][TRAINER] *** TEST MODE enabled: will train on entire dataset, stop all services on EOF. ***
+[2026-12-12 23:05:25][TRAINER] Config summary: model='/tmp/smoke3/model', task_type='CAUSAL_LM', precision='fp32'
+[2026-12-12 23:05:25][TRAINER] Kafka: bootstrap_servers=127.0.0.1:19092, training_topic='gate-train-20261212230504-3e1b4c', lora_updates_topic='gate-lora-20261212230504-3e1b4c'
+[2026-12-12 23:05:25][TRAINER] Training: batch_size=4, grad_accum=4, lr=0.005, max_steps=1000000000
+[2026-12-12 23:05:25][TRAINER] Selected device: cpu
+[2026-12-12 23:05:25][TRAINER] PrecisionManager active: precision=fp32, dtype=torch.float32, compile=False
+[2026-12-12 23:05:25][TRAINER] Loading base model: /tmp/smoke3/model revision=default with dtype torch.float32
+`torch_dtype` is deprecated! Use `dtype` instead!
+Loading weights:   0%|          | 0/28 [00:00<?, ?it/s]Loading weights: 100%|██████████| 28/28 [00:00<00:00, 10148.68it/s]
+[2026-12-12 23:05:25][TRAINER] Loaded model; applying PEFT and LoRA adapter configuration...
+[2026-12-12 23:05:25][TRAINER] training.seed=7: Python, NumPy and torch generators seeded
+/usr/local/lib/python3.13/site-packages/peft/tuners/lora/layer.py:2285: UserWarning: fan_in_fan_out is set to False but the target module is `Conv1D`. Setting fan_in_fan_out to True.
+  warnings.warn(
+trainable params: 16,384 || all params: 58,752 || trainable%: 27.8867
+[2026-12-12 23:05:25][TRAINER] Gradient checkpointing disabled.
+[2026-12-12 23:05:25][TRAINER] Test mode: unique consumer group 'gate-trainer-20261212230504-3e1b4c-7c936a03' (no stale offset risk)
+[2026-12-12 23:05:25][TRAINER] Connecting Kafka consumer: topic='gate-train-20261212230504-3e1b4c', consumer_group='gate-trainer-20261212230504-3e1b4c-7c936a03', poll_timeout_ms=500
+[2026-12-12 23:05:25][TRAINER] Waiting for Kafka partition assignment...
+[2026-12-12 23:05:25][TRAINER] Partition assignment: (none yet — will assign on next poll)
+[2026-12-12 23:05:25][TRAINER] Test mode: consuming from earliest offset. Producer can start in any order.
+[2026-12-12 23:05:25][TRAINER] >>> Start the producer now (if not already running). <<<
+[2026-12-12 23:05:25][TRAINER] TrainingArguments: per_device_train_batch_size=4, grad_accum=4, fp16=False
+[2026-12-12 23:05:25][TRAINER] Optimizer will track 16 trainable parameter tensors.
+[2026-12-12 23:05:25][TRAINER] LR scheduler: constant_with_warmup (warmup=3)
+/home/claude/repo/trainer.py:919: DeprecationWarning: key_serializer does not implement kafka.serializer.Serializer
+  lora_producer = LoRAProducer(config) if kafka_cfg.get('enable_lora_streaming', True) else None
+/home/claude/repo/trainer.py:919: DeprecationWarning: value_serializer does not implement kafka.serializer.Serializer
+  lora_producer = LoRAProducer(config) if kafka_cfg.get('enable_lora_streaming', True) else None
+[2026-12-12 23:05:25][TRAINER] Jinja2 templates compiled (prompt_template + response_template).
+[2026-12-12 23:05:25][QUAL_EVAL] QualitativeEvaluator disabled (no testing_strategy block or enabled: false).
+[2026-12-12 23:05:25][TRAINER] Checkpoint saving disabled (save_checkpoints.enabled: false).
+Loading weights:   0%|          | 0/28 [00:00<?, ?it/s]Loading weights: 100%|██████████| 28/28 [00:00<00:00, 8079.29it/s]
+[2026-12-12 23:05:25][TRAINER] Gate enabled: every 20 steps, policies=[('A_no_gate', 'publish_all', False), ('B_anchor_only', 'anchor_only', False), ('C_two_set', 'two_set', True), ('D_fresh_only', 'fresh_only', False)], sets fresh=981 anchor=205 monitor=1443, out_dir=/tmp/smoke3/kafka/seed_7/gate
+[2026-12-12 23:05:25][TRAINER] Starting manual training loop...
+[2026-12-12 23:05:25][TRAINER] Training settings: label_masking=True, truncation_side='left_prompt', max_grad_norm=1.0
+[2026-12-12 23:05:25][TRAINER] Test mode: will train until all data is consumed (max_steps ignored, EOF is the stop signal).
+[2026-12-12 23:05:25][TRAINER] Metrics will be saved to: /tmp/smoke3/kafka/seed_7/trainer_out/logs/gate_stream/20261212-230525_99cd/metrics.csv
+[2026-12-12 23:05:25][TRAINER]   (To regenerate plots later: python utils/plot_metrics.py "/tmp/smoke3/kafka/seed_7/trainer_out/logs/gate_stream/20261212-230525_99cd/metrics.csv")
+`loss_type=None` was set in the config but it is unrecognized. Using the default loss: `ForCausalLMLoss`.
+[2026-12-12 23:05:31][TRAINER] [GATE] step 20: {'A_no_gate': 'promoted', 'B_anchor_only': 'refused', 'C_two_set': 'refused', 'D_fresh_only': 'refused'} served={'A_no_gate': 'step_20', 'B_anchor_only': 'step_0', 'C_two_set': 'step_0', 'D_fresh_only': 'step_0'} wall=0.2s
+[2026-12-12 23:05:33][TRAINER] Step 25: loss = 0.0015, lr = 5.00e-03, grad_norm = 0.0109, tok/s = 97.8 (step_time=0.33s, records_used_total=400)
+[2026-12-12 23:05:37][TRAINER] [GATE] step 40: {'A_no_gate': 'promoted', 'B_anchor_only': 'refused', 'C_two_set': 'refused', 'D_fresh_only': 'promoted'} served={'A_no_gate': 'step_40', 'B_anchor_only': 'step_0', 'C_two_set': 'step_0', 'D_fresh_only': 'step_40'} wall=0.5s
+[2026-12-12 23:05:39][TRAINER] Step 50: loss = 0.0010, lr = 5.00e-03, grad_norm = 0.0053, tok/s = 138.5 (step_time=0.23s, records_used_total=800)
+[2026-12-12 23:05:42][TRAINER] [GATE] step 60: {'A_no_gate': 'promoted', 'B_anchor_only': 'refused', 'C_two_set': 'refused', 'D_fresh_only': 'promoted'} served={'A_no_gate': 'step_60', 'B_anchor_only': 'step_0', 'C_two_set': 'step_0', 'D_fresh_only': 'step_60'} wall=0.4s
+[2026-12-12 23:05:46][TRAINER] Step 75: loss = 0.0009, lr = 5.00e-03, grad_norm = 0.0024, tok/s = 143.2 (step_time=0.22s, records_used_total=1200)
+[2026-12-12 23:05:47][TRAINER] [GATE] step 80: {'A_no_gate': 'promoted', 'B_anchor_only': 'refused', 'C_two_set': 'refused', 'D_fresh_only': 'promoted'} served={'A_no_gate': 'step_80', 'B_anchor_only': 'step_0', 'C_two_set': 'step_0', 'D_fresh_only': 'step_80'} wall=0.4s
+[2026-12-12 23:05:51][TRAINER] Step 100: loss = 0.0009, lr = 5.00e-03, grad_norm = 0.0040, tok/s = 172.4 (step_time=0.19s, records_used_total=1600)
+[2026-12-12 23:05:52][TRAINER] [GATE] step 100: {'A_no_gate': 'promoted', 'B_anchor_only': 'refused', 'C_two_set': 'refused', 'D_fresh_only': 'promoted'} served={'A_no_gate': 'step_100', 'B_anchor_only': 'step_0', 'C_two_set': 'step_0', 'D_fresh_only': 'step_100'} wall=0.3s
+[2026-12-12 23:05:57][TRAINER] [GATE] step 120: {'A_no_gate': 'promoted', 'B_anchor_only': 'refused', 'C_two_set': 'refused', 'D_fresh_only': 'promoted'} served={'A_no_gate': 'step_120', 'B_anchor_only': 'step_0', 'C_two_set': 'step_0', 'D_fresh_only': 'step_120'} wall=0.3s
+[2026-12-12 23:05:58][TRAINER] Step 125: loss = 0.0006, lr = 5.00e-03, grad_norm = 0.0013, tok/s = 158.9 (step_time=0.20s, records_used_total=2000)
+[2026-12-12 23:06:02][TRAINER] [GATE] step 140: {'A_no_gate': 'promoted', 'B_anchor_only': 'refused', 'C_two_set': 'refused', 'D_fresh_only': 'promoted'} served={'A_no_gate': 'step_140', 'B_anchor_only': 'step_0', 'C_two_set': 'step_0', 'D_fresh_only': 'step_140'} wall=0.4s
+[2026-12-12 23:06:04][TRAINER] Step 150: loss = 0.0026, lr = 5.00e-03, grad_norm = 0.0243, tok/s = 140.7 (step_time=0.23s, records_used_total=2400)
+[2026-12-12 23:06:07][TRAINER] [GATE] step 160: {'A_no_gate': 'promoted', 'B_anchor_only': 'refused', 'C_two_set': 'refused', 'D_fresh_only': 'promoted'} served={'A_no_gate': 'step_160', 'B_anchor_only': 'step_0', 'C_two_set': 'step_0', 'D_fresh_only': 'step_160'} wall=0.5s
+[2026-12-12 23:06:12][TRAINER] Step 175: loss = 0.0013, lr = 5.00e-03, grad_norm = 0.0040, tok/s = 141.7 (step_time=0.23s, records_used_total=2800)
+[2026-12-12 23:06:13][TRAINER] [GATE] step 180: {'A_no_gate': 'promoted', 'B_anchor_only': 'refused', 'C_two_set': 'refused', 'D_fresh_only': 'promoted'} served={'A_no_gate': 'step_180', 'B_anchor_only': 'step_0', 'C_two_set': 'step_0', 'D_fresh_only': 'step_180'} wall=0.4s
+[2026-12-12 23:06:18][TRAINER] Step 200: loss = 0.0015, lr = 5.00e-03, grad_norm = 0.0081, tok/s = 131.0 (step_time=0.24s, records_used_total=3200)
+[2026-12-12 23:06:19][TRAINER] [GATE] step 200: {'A_no_gate': 'promoted', 'B_anchor_only': 'promoted', 'C_two_set': 'promoted', 'D_fresh_only': 'promoted'} served={'A_no_gate': 'step_200', 'B_anchor_only': 'step_200', 'C_two_set': 'step_200', 'D_fresh_only': 'step_200'} wall=0.8s
+[2026-12-12 23:06:19][TRAINER] Sending weights update... step=200, tensors=16, topic='gate-lora-20261212230504-3e1b4c', run_id='run_20261212-230525', seq=200
+[2026-12-12 23:06:19][TRAINER] Published adapter step=200 seq=200 run_id=run_20261212-230525 t_publish_start=1797116779.461925 t_flushed=1797116779.484169 publish_s=0.022244
+[2026-12-12 23:06:25][TRAINER] [GATE] step 220: {'A_no_gate': 'promoted', 'B_anchor_only': 'promoted', 'C_two_set': 'promoted', 'D_fresh_only': 'promoted'} served={'A_no_gate': 'step_220', 'B_anchor_only': 'step_220', 'C_two_set': 'step_220', 'D_fresh_only': 'step_220'} wall=0.4s
+[2026-12-12 23:06:25][TRAINER] Sending weights update... step=220, tensors=16, topic='gate-lora-20261212230504-3e1b4c', run_id='run_20261212-230525', seq=220
+[2026-12-12 23:06:25][TRAINER] Published adapter step=220 seq=220 run_id=run_20261212-230525 t_publish_start=1797116785.223086 t_flushed=1797116785.237474 publish_s=0.014389
+[2026-12-12 23:06:26][TRAINER] Step 225: loss = 0.0009, lr = 5.00e-03, grad_norm = 0.0025, tok/s = 122.8 (step_time=0.26s, records_used_total=3600)
+[2026-12-12 23:06:31][TRAINER] [GATE] step 240: {'A_no_gate': 'promoted', 'B_anchor_only': 'promoted', 'C_two_set': 'refused', 'D_fresh_only': 'refused'} served={'A_no_gate': 'step_240', 'B_anchor_only': 'step_240', 'C_two_set': 'step_220', 'D_fresh_only': 'step_220'} wall=0.4s
+[2026-12-12 23:06:34][TRAINER] Step 250: loss = 0.0019, lr = 5.00e-03, grad_norm = 0.0107, tok/s = 122.7 (step_time=0.26s, records_used_total=4000)
+[2026-12-12 23:06:37][TRAINER] [GATE] step 260: {'A_no_gate': 'promoted', 'B_anchor_only': 'refused', 'C_two_set': 'refused', 'D_fresh_only': 'refused'} served={'A_no_gate': 'step_260', 'B_anchor_only': 'step_240', 'C_two_set': 'step_220', 'D_fresh_only': 'step_220'} wall=0.5s
+[2026-12-12 23:06:41][TRAINER] Step 275: loss = 0.0015, lr = 5.00e-03, grad_norm = 0.0063, tok/s = 112.2 (step_time=0.29s, records_used_total=4400)
+[2026-12-12 23:06:43][TRAINER] [GATE] step 280: {'A_no_gate': 'promoted', 'B_anchor_only': 'refused', 'C_two_set': 'promoted', 'D_fresh_only': 'promoted'} served={'A_no_gate': 'step_280', 'B_anchor_only': 'step_240', 'C_two_set': 'step_280', 'D_fresh_only': 'step_280'} wall=0.7s
+[2026-12-12 23:06:43][TRAINER] Sending weights update... step=280, tensors=16, topic='gate-lora-20261212230504-3e1b4c', run_id='run_20261212-230525', seq=280
+[2026-12-12 23:06:43][TRAINER] Published adapter step=280 seq=280 run_id=run_20261212-230525 t_publish_start=1797116803.623406 t_flushed=1797116803.638105 publish_s=0.014699
+[2026-12-12 23:06:49][TRAINER] Step 300: loss = 1.0459, lr = 5.00e-03, grad_norm = 1.1622, tok/s = 109.8 (step_time=0.29s, records_used_total=4800)
+[2026-12-12 23:06:50][TRAINER] [GATE] step 300: {'A_no_gate': 'promoted', 'B_anchor_only': 'refused', 'C_two_set': 'refused', 'D_fresh_only': 'refused'} served={'A_no_gate': 'step_300', 'B_anchor_only': 'step_240', 'C_two_set': 'step_280', 'D_fresh_only': 'step_280'} wall=0.6s
+[2026-12-12 23:06:56][TRAINER] [GATE] step 320: {'A_no_gate': 'promoted', 'B_anchor_only': 'refused', 'C_two_set': 'refused', 'D_fresh_only': 'refused'} served={'A_no_gate': 'step_320', 'B_anchor_only': 'step_240', 'C_two_set': 'step_280', 'D_fresh_only': 'step_280'} wall=0.6s
+[2026-12-12 23:06:57][TRAINER] Step 325: loss = 0.5459, lr = 5.00e-03, grad_norm = 0.8731, tok/s = 149.3 (step_time=0.21s, records_used_total=5200)
+[2026-12-12 23:07:02][TRAINER] [GATE] step 340: {'A_no_gate': 'promoted', 'B_anchor_only': 'refused', 'C_two_set': 'refused', 'D_fresh_only': 'promoted'} served={'A_no_gate': 'step_340', 'B_anchor_only': 'step_240', 'C_two_set': 'step_280', 'D_fresh_only': 'step_340'} wall=0.6s
+[2026-12-12 23:07:04][TRAINER] Step 350: loss = 0.1197, lr = 5.00e-03, grad_norm = 0.5426, tok/s = 123.4 (step_time=0.26s, records_used_total=5600)
+[2026-12-12 23:07:08][TRAINER] [GATE] step 360: {'A_no_gate': 'promoted', 'B_anchor_only': 'refused', 'C_two_set': 'refused', 'D_fresh_only': 'promoted'} served={'A_no_gate': 'step_360', 'B_anchor_only': 'step_240', 'C_two_set': 'step_280', 'D_fresh_only': 'step_360'} wall=0.7s
+[2026-12-12 23:07:12][TRAINER] Step 375: loss = 0.0962, lr = 5.00e-03, grad_norm = 0.4094, tok/s = 112.7 (step_time=0.28s, records_used_total=6000)
+[2026-12-12 23:07:14][TRAINER] [GATE] step 380: {'A_no_gate': 'promoted', 'B_anchor_only': 'refused', 'C_two_set': 'refused', 'D_fresh_only': 'promoted'} served={'A_no_gate': 'step_380', 'B_anchor_only': 'step_240', 'C_two_set': 'step_280', 'D_fresh_only': 'step_380'} wall=0.7s
+[2026-12-12 23:07:20][TRAINER] Step 400: loss = 0.0570, lr = 5.00e-03, grad_norm = 0.8988, tok/s = 162.3 (step_time=0.20s, records_used_total=6400)
+[2026-12-12 23:07:20][TRAINER] [GATE] step 400: {'A_no_gate': 'promoted', 'B_anchor_only': 'refused', 'C_two_set': 'refused', 'D_fresh_only': 'promoted'} served={'A_no_gate': 'step_400', 'B_anchor_only': 'step_240', 'C_two_set': 'step_280', 'D_fresh_only': 'step_400'} wall=0.7s
+[2026-12-12 23:07:26][TRAINER] [GATE] step 420: {'A_no_gate': 'promoted', 'B_anchor_only': 'refused', 'C_two_set': 'refused', 'D_fresh_only': 'refused'} served={'A_no_gate': 'step_420', 'B_anchor_only': 'step_240', 'C_two_set': 'step_280', 'D_fresh_only': 'step_400'} wall=0.7s
+[2026-12-12 23:07:27][TRAINER] Step 425: loss = 1.4767, lr = 5.00e-03, grad_norm = 0.7411, tok/s = 137.4 (step_time=0.23s, records_used_total=6800)
+[2026-12-12 23:07:32][TRAINER] [GATE] step 440: {'A_no_gate': 'promoted', 'B_anchor_only': 'refused', 'C_two_set': 'refused', 'D_fresh_only': 'refused'} served={'A_no_gate': 'step_440', 'B_anchor_only': 'step_240', 'C_two_set': 'step_280', 'D_fresh_only': 'step_400'} wall=0.8s
+[2026-12-12 23:07:34][TRAINER] Step 450: loss = 0.7143, lr = 5.00e-03, grad_norm = 3.9092, tok/s = 158.3 (step_time=0.20s, records_used_total=7200)
+[2026-12-12 23:07:37][TRAINER] [GATE] step 460: {'A_no_gate': 'promoted', 'B_anchor_only': 'refused', 'C_two_set': 'refused', 'D_fresh_only': 'refused'} served={'A_no_gate': 'step_460', 'B_anchor_only': 'step_240', 'C_two_set': 'step_280', 'D_fresh_only': 'step_400'} wall=0.8s
+[2026-12-12 23:07:40][TRAINER] Step 475: loss = 0.2463, lr = 5.00e-03, grad_norm = 0.7701, tok/s = 98.8 (step_time=0.32s, records_used_total=7600)
+[2026-12-12 23:07:42][TRAINER] [GATE] step 480: {'A_no_gate': 'promoted', 'B_anchor_only': 'refused', 'C_two_set': 'refused', 'D_fresh_only': 'promoted'} served={'A_no_gate': 'step_480', 'B_anchor_only': 'step_240', 'C_two_set': 'step_280', 'D_fresh_only': 'step_480'} wall=0.9s
+[2026-12-12 23:07:47][TRAINER] Step 500: loss = 0.0808, lr = 5.00e-03, grad_norm = 0.3794, tok/s = 146.1 (step_time=0.22s, records_used_total=8000)
+[2026-12-12 23:07:47][TRAINER] [GATE] step 500: {'A_no_gate': 'promoted', 'B_anchor_only': 'refused', 'C_two_set': 'refused', 'D_fresh_only': 'promoted'} served={'A_no_gate': 'step_500', 'B_anchor_only': 'step_240', 'C_two_set': 'step_280', 'D_fresh_only': 'step_500'} wall=0.6s
+[2026-12-12 23:07:53][TRAINER] [GATE] step 520: {'A_no_gate': 'promoted', 'B_anchor_only': 'refused', 'C_two_set': 'refused', 'D_fresh_only': 'refused'} served={'A_no_gate': 'step_520', 'B_anchor_only': 'step_240', 'C_two_set': 'step_280', 'D_fresh_only': 'step_500'} wall=0.8s
+[2026-12-12 23:07:54][TRAINER] Step 525: loss = 0.7744, lr = 5.00e-03, grad_norm = 1.4349, tok/s = 114.8 (step_time=0.28s, records_used_total=8400)
+[2026-12-12 23:07:59][TRAINER] [GATE] step 540: {'A_no_gate': 'promoted', 'B_anchor_only': 'refused', 'C_two_set': 'refused', 'D_fresh_only': 'refused'} served={'A_no_gate': 'step_540', 'B_anchor_only': 'step_240', 'C_two_set': 'step_280', 'D_fresh_only': 'step_500'} wall=0.9s
+[2026-12-12 23:08:02][TRAINER] Step 550: loss = 0.3071, lr = 5.00e-03, grad_norm = 0.4559, tok/s = 158.8 (step_time=0.20s, records_used_total=8800)
+[2026-12-12 23:08:05][TRAINER] [GATE] step 560: {'A_no_gate': 'promoted', 'B_anchor_only': 'refused', 'C_two_set': 'refused', 'D_fresh_only': 'refused'} served={'A_no_gate': 'step_560', 'B_anchor_only': 'step_240', 'C_two_set': 'step_280', 'D_fresh_only': 'step_500'} wall=0.6s
+[2026-12-12 23:08:09][TRAINER] Step 575: loss = 0.1327, lr = 5.00e-03, grad_norm = 0.7220, tok/s = 129.2 (step_time=0.25s, records_used_total=9200)
+[2026-12-12 23:08:11][TRAINER] [GATE] step 580: {'A_no_gate': 'promoted', 'B_anchor_only': 'refused', 'C_two_set': 'refused', 'D_fresh_only': 'promoted'} served={'A_no_gate': 'step_580', 'B_anchor_only': 'step_240', 'C_two_set': 'step_280', 'D_fresh_only': 'step_580'} wall=0.6s
+[2026-12-12 23:08:13][TRAINER] Received end-of-stream marker from producer.
+[2026-12-12 23:08:14][TRAINER] Waiting for Kafka data... batch_progress=0/4, total_messages_seen=9440, idle_for=0.7s, consecutive_empty_polls_after_eof=1/2
+[2026-12-12 23:08:15][TRAINER] End-of-stream reached: all offsets consumed, 2 consecutive empty polls. Exiting training loop. (total_messages_seen=9440)
+[2026-12-12 23:08:15][TRAINER] Training complete. Final gate check on the last candidate.
+[2026-12-12 23:08:15][TRAINER] [GATE] step 590: {'A_no_gate': 'promoted', 'B_anchor_only': 'refused', 'C_two_set': 'refused', 'D_fresh_only': 'promoted'} served={'A_no_gate': 'step_590', 'B_anchor_only': 'step_240', 'C_two_set': 'step_280', 'D_fresh_only': 'step_590'} wall=0.5s
+[2026-12-12 23:08:15][TRAINER] Sending training-done signal to inference on topic 'gate-lora-20261212230504-3e1b4c'...
+[2026-12-12 23:08:15][TRAINER] Metrics CSV saved to: /tmp/smoke3/kafka/seed_7/trainer_out/logs/gate_stream/20261212-230525_99cd/metrics.csv
+[2026-12-12 23:08:15][TRAINER] Clean metrics CSV (populated columns only) saved to: /tmp/smoke3/kafka/seed_7/trainer_out/logs/gate_stream/20261212-230525_99cd/metrics_clean.csv
+  Saved: /tmp/smoke3/kafka/seed_7/trainer_out/logs/gate_stream/20261212-230525_99cd/evaluation_artifacts/artifact_20261212-230815_bc5e5b/plots/light/train_loss.png
+  Saved: /tmp/smoke3/kafka/seed_7/trainer_out/logs/gate_stream/20261212-230525_99cd/evaluation_artifacts/artifact_20261212-230815_bc5e5b/plots/light/learning_rate.png
+  Saved: /tmp/smoke3/kafka/seed_7/trainer_out/logs/gate_stream/20261212-230525_99cd/evaluation_artifacts/artifact_20261212-230815_bc5e5b/plots/light/grad_norm.png
+  Saved: /tmp/smoke3/kafka/seed_7/trainer_out/logs/gate_stream/20261212-230525_99cd/evaluation_artifacts/artifact_20261212-230815_bc5e5b/plots/light/tokens_per_sec.png
+  Dashboard saved: /tmp/smoke3/kafka/seed_7/trainer_out/logs/gate_stream/20261212-230525_99cd/evaluation_artifacts/artifact_20261212-230815_bc5e5b/dashboards/dashboard_light.png
+  Saved: /tmp/smoke3/kafka/seed_7/trainer_out/logs/gate_stream/20261212-230525_99cd/evaluation_artifacts/artifact_20261212-230815_bc5e5b/plots/dark/train_loss.png
+  Saved: /tmp/smoke3/kafka/seed_7/trainer_out/logs/gate_stream/20261212-230525_99cd/evaluation_artifacts/artifact_20261212-230815_bc5e5b/plots/dark/learning_rate.png
+  Saved: /tmp/smoke3/kafka/seed_7/trainer_out/logs/gate_stream/20261212-230525_99cd/evaluation_artifacts/artifact_20261212-230815_bc5e5b/plots/dark/grad_norm.png
+  Saved: /tmp/smoke3/kafka/seed_7/trainer_out/logs/gate_stream/20261212-230525_99cd/evaluation_artifacts/artifact_20261212-230815_bc5e5b/plots/dark/tokens_per_sec.png
+  Dashboard saved: /tmp/smoke3/kafka/seed_7/trainer_out/logs/gate_stream/20261212-230525_99cd/evaluation_artifacts/artifact_20261212-230815_bc5e5b/dashboards/dashboard_dark.png
+[2026-12-12 23:08:18][TRAINER] Evaluation artifacts generated in: /tmp/smoke3/kafka/seed_7/trainer_out/logs/gate_stream/20261212-230525_99cd/evaluation_artifacts/artifact_20261212-230815_bc5e5b
+[2026-12-12 23:08:18][TRAINER] To regenerate plots later: python utils/plot_metrics.py "/tmp/smoke3/kafka/seed_7/trainer_out/logs/gate_stream/20261212-230525_99cd/metrics.csv"

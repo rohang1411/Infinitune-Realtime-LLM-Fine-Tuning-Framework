@@ -1,0 +1,42 @@
+{
+  "ok": true,
+  "checks": [
+    {
+      "check": "labels tokenize",
+      "ok": true,
+      "detail": "11 labels, 2 to 2 tokens each (EOS included)"
+    },
+    {
+      "check": "scorer scores exactly what training teaches",
+      "ok": true,
+      "detail": "the label tokens (end-of-sequence included) the trainer learns equal the ones the scorer compares"
+    },
+    {
+      "check": "prompts fit",
+      "ok": true,
+      "detail": "0 of 2000 sampled headlines exceed the 94-token prompt room (left-truncated if so)"
+    },
+    {
+      "check": "device",
+      "ok": true,
+      "detail": "cuda=False (CPU: very slow for the real model)"
+    },
+    {
+      "check": "trainer takes real steps",
+      "ok": true,
+      "detail": "6 optimizer steps in 1 s (0.2 s/step including model load), 16 adapter tensors captured, peak GPU None GB"
+    },
+    {
+      "check": "evaluation model holds the adapter",
+      "ok": true,
+      "detail": "digest 5f19430e7411"
+    },
+    {
+      "check": "fast and naive scorer agree",
+      "ok": true,
+      "detail": "100% of 48 predictions identical (accuracy fast 1.000, naive 1.000); 0.0 s for 48 rows"
+    }
+  ],
+  "wall_s": 3.3536245822906494,
+  "model": "/tmp/smoke3/model"
+}

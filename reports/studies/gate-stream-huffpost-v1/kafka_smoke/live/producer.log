@@ -1,0 +1,20 @@
+[2026-12-12 23:05:22][PRODUCER] Loaded config: /tmp/smoke3/kafka/seed_7/live/live_config.yaml
+[2026-12-12 23:05:22][PRODUCER] Warning: Installed kafka-python version does not support delete_records. Skipping topic clear.
+[2026-12-12 23:05:22][PRODUCER] Creating KafkaProducer (api_version=auto-detect)...
+/home/claude/repo/producer.py:169: DeprecationWarning: key_serializer does not implement kafka.serializer.Serializer
+  producer = create_producer(config)
+/home/claude/repo/producer.py:169: DeprecationWarning: value_serializer does not implement kafka.serializer.Serializer
+  producer = create_producer(config)
+[2026-12-12 23:05:22][PRODUCER] Kafka bootstrap_servers=127.0.0.1:19092, topic='gate-train-20261212230504-3e1b4c', send_interval=0s
+[2026-12-12 23:05:22][PRODUCER] Hashing standardized column 'input' for Kafka message keys (dedup/log-compaction friendly).
+[2026-12-12 23:05:22][PRODUCER] Sending verification message to confirm broker connectivity...
+[2026-12-12 23:05:22][PRODUCER] Verification OK: topic=gate-train-20261212230504-3e1b4c, partition=0, offset=0
+[2026-12-12 23:05:22][PRODUCER] Starting to stream samples to topic 'gate-train-20261212230504-3e1b4c'...
+Generating train split: 0 examples [00:00, ? examples/s]Generating train split: 9440 examples [00:00, 1053374.21 examples/s]
+[2026-12-12 23:05:23][PRODUCER] Loaded dataset: json split=train (9440 examples)
+[2026-12-12 23:05:23][PRODUCER] Column mapping: input_col='input', target_col='target', label_map=disabled
+[2026-12-12 23:05:26][PRODUCER] Sending end-of-stream marker...
+[2026-12-12 23:05:26][PRODUCER] End-of-stream marker delivered.
+[2026-12-12 23:05:26][PRODUCER] Stream finished. Total sent: 9440. Flushing...
+[2026-12-12 23:05:26][PRODUCER] Flush complete. Closing producer.
+[2026-12-12 23:05:26][PRODUCER] Filter stats saved to '/tmp/smoke3/kafka/seed_7/trainer_out/filter_stats/20261212-230526.json': seen=9440, passed=9440, dropped_by_stage={'length': 0, 'content': 0, 'repetition': 0, 'chat': 0, 'regex': 0, 'error': 0}

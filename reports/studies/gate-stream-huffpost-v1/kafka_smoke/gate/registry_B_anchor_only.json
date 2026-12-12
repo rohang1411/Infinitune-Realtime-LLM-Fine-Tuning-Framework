@@ -1,0 +1,579 @@
+{
+  "format": 1,
+  "versions": {
+    "step_0": {
+      "adapter_sha": "fe017c0d2cf4092f74efb4be8b52787ddc75240463f9b86bb38d90c0bba3cad4",
+      "template_hash": "7133e14f2d8f5422d9a58deffb1e3a485e15cfb536fd66566bfde9f0a6a9eea8",
+      "base_model": "/tmp/smoke3/model",
+      "metrics": {
+        "initial": true
+      },
+      "registered": 1797116725.9697726,
+      "adapter_path": null,
+      "run_id": null
+    },
+    "step_20": {
+      "adapter_sha": "16c549306d5e0e53e0c2cd996fc47cf9031bdc34bad316958434a80aee3c2266",
+      "template_hash": "7133e14f2d8f5422d9a58deffb1e3a485e15cfb536fd66566bfde9f0a6a9eea8",
+      "base_model": "/tmp/smoke3/model",
+      "metrics": {
+        "fresh": 1.0,
+        "monitor": 0.984375,
+        "decision": "refused"
+      },
+      "registered": 1797116731.692026,
+      "adapter_path": null,
+      "run_id": null
+    },
+    "step_40": {
+      "adapter_sha": "c1e40e593db9fa6db472219bc733c4ecbf86b87c8852ebc98417ea47229af5b5",
+      "template_hash": "7133e14f2d8f5422d9a58deffb1e3a485e15cfb536fd66566bfde9f0a6a9eea8",
+      "base_model": "/tmp/smoke3/model",
+      "metrics": {
+        "fresh": 1.0,
+        "monitor": 0.9850746268656716,
+        "decision": "refused"
+      },
+      "registered": 1797116737.2756112,
+      "adapter_path": null,
+      "run_id": null
+    },
+    "step_60": {
+      "adapter_sha": "cf4fa9da2fc8a7e52ba2589c162fb67f5ef8aac56427e0ea366bd4e46982fd21",
+      "template_hash": "7133e14f2d8f5422d9a58deffb1e3a485e15cfb536fd66566bfde9f0a6a9eea8",
+      "base_model": "/tmp/smoke3/model",
+      "metrics": {
+        "fresh": 0.9833333333333333,
+        "monitor": 1.0,
+        "decision": "refused"
+      },
+      "registered": 1797116742.8523777,
+      "adapter_path": null,
+      "run_id": null
+    },
+    "step_80": {
+      "adapter_sha": "751f1a4d66218745f64b73d90186d51a5c65a7181c3ed0c285826b5f2b20cc5c",
+      "template_hash": "7133e14f2d8f5422d9a58deffb1e3a485e15cfb536fd66566bfde9f0a6a9eea8",
+      "base_model": "/tmp/smoke3/model",
+      "metrics": {
+        "fresh": 1.0,
+        "monitor": 1.0,
+        "decision": "refused"
+      },
+      "registered": 1797116747.8930726,
+      "adapter_path": null,
+      "run_id": null
+    },
+    "step_100": {
+      "adapter_sha": "e3d0ecf9cb3a7b1d520a70c7bf42882d80d8826f0042af0e78c7dd48bbffd6b5",
+      "template_hash": "7133e14f2d8f5422d9a58deffb1e3a485e15cfb536fd66566bfde9f0a6a9eea8",
+      "base_model": "/tmp/smoke3/model",
+      "metrics": {
+        "fresh": 1.0,
+        "monitor": 0.9907407407407407,
+        "decision": "refused"
+      },
+      "registered": 1797116752.2165594,
+      "adapter_path": null,
+      "run_id": null
+    },
+    "step_120": {
+      "adapter_sha": "ad4f4d108a4badb220e03d6bc0b5ce06796ae0f78a6a79ab227fcaaa8d904f0f",
+      "template_hash": "7133e14f2d8f5422d9a58deffb1e3a485e15cfb536fd66566bfde9f0a6a9eea8",
+      "base_model": "/tmp/smoke3/model",
+      "metrics": {
+        "fresh": 1.0,
+        "monitor": 0.9912280701754386,
+        "decision": "refused"
+      },
+      "registered": 1797116757.1913004,
+      "adapter_path": null,
+      "run_id": null
+    },
+    "step_140": {
+      "adapter_sha": "21016d271454a5e5eb0d0043308266cac684f808b41e12924c25dca90761ba47",
+      "template_hash": "7133e14f2d8f5422d9a58deffb1e3a485e15cfb536fd66566bfde9f0a6a9eea8",
+      "base_model": "/tmp/smoke3/model",
+      "metrics": {
+        "fresh": 1.0,
+        "monitor": 1.0,
+        "decision": "refused"
+      },
+      "registered": 1797116762.0365515,
+      "adapter_path": null,
+      "run_id": null
+    },
+    "step_160": {
+      "adapter_sha": "944067f2d84fe6ebdfca94f7653c851899c2456ad6add24d074bdc743bc6483a",
+      "template_hash": "7133e14f2d8f5422d9a58deffb1e3a485e15cfb536fd66566bfde9f0a6a9eea8",
+      "base_model": "/tmp/smoke3/model",
+      "metrics": {
+        "fresh": 1.0,
+        "monitor": 1.0,
+        "decision": "refused"
+      },
+      "registered": 1797116767.9544888,
+      "adapter_path": null,
+      "run_id": null
+    },
+    "step_180": {
+      "adapter_sha": "ec7172fa39536fad0224ac81f89c8279ee4926c558e18a30f69603420347c62e",
+      "template_hash": "7133e14f2d8f5422d9a58deffb1e3a485e15cfb536fd66566bfde9f0a6a9eea8",
+      "base_model": "/tmp/smoke3/model",
+      "metrics": {
+        "fresh": 1.0,
+        "monitor": 1.0,
+        "decision": "refused"
+      },
+      "registered": 1797116773.6936665,
+      "adapter_path": null,
+      "run_id": null
+    },
+    "step_200": {
+      "adapter_sha": "d418f1426bbf702be7c0138266cf8af3fef9415064859fe71a3a31915f471940",
+      "template_hash": "7133e14f2d8f5422d9a58deffb1e3a485e15cfb536fd66566bfde9f0a6a9eea8",
+      "base_model": "/tmp/smoke3/model",
+      "metrics": {
+        "fresh": 1.0,
+        "anchor": 0.9951219512195122,
+        "monitor": 1.0,
+        "decision": "promoted"
+      },
+      "registered": 1797116779.4535155,
+      "adapter_path": null,
+      "run_id": null
+    },
+    "step_220": {
+      "adapter_sha": "ee74018ce8204a3b9e68bbe72376a59e2a634f760dbe07ded65e6efaa8686c2a",
+      "template_hash": "7133e14f2d8f5422d9a58deffb1e3a485e15cfb536fd66566bfde9f0a6a9eea8",
+      "base_model": "/tmp/smoke3/model",
+      "metrics": {
+        "fresh": 1.0,
+        "anchor": 0.9951219512195122,
+        "monitor": 1.0,
+        "decision": "promoted"
+      },
+      "registered": 1797116785.2155275,
+      "adapter_path": null,
+      "run_id": null
+    },
+    "step_240": {
+      "adapter_sha": "530503c61953712ca1fca415db1a9d62aaf653778e301eca938d5afc63057256",
+      "template_hash": "7133e14f2d8f5422d9a58deffb1e3a485e15cfb536fd66566bfde9f0a6a9eea8",
+      "base_model": "/tmp/smoke3/model",
+      "metrics": {
+        "fresh": 0.9833333333333333,
+        "anchor": 1.0,
+        "monitor": 1.0,
+        "decision": "promoted"
+      },
+      "registered": 1797116791.2835186,
+      "adapter_path": null,
+      "run_id": null
+    },
+    "step_260": {
+      "adapter_sha": "8822b52e526b26d554f06b97f257c7240f865b8b22bb520c651011c3106b5156",
+      "template_hash": "7133e14f2d8f5422d9a58deffb1e3a485e15cfb536fd66566bfde9f0a6a9eea8",
+      "base_model": "/tmp/smoke3/model",
+      "metrics": {
+        "fresh": 0.9833333333333333,
+        "anchor": 0.9951219512195122,
+        "monitor": 0.9606299212598425,
+        "decision": "refused"
+      },
+      "registered": 1797116797.0981011,
+      "adapter_path": null,
+      "run_id": null
+    },
+    "step_280": {
+      "adapter_sha": "c4b973c575aecbe55c65f85a51a1f105e6970891026da339c3205caf4e9d2501",
+      "template_hash": "7133e14f2d8f5422d9a58deffb1e3a485e15cfb536fd66566bfde9f0a6a9eea8",
+      "base_model": "/tmp/smoke3/model",
+      "metrics": {
+        "fresh": 1.0,
+        "anchor": 0.9951219512195122,
+        "monitor": 0.9,
+        "decision": "refused"
+      },
+      "registered": 1797116803.6148362,
+      "adapter_path": null,
+      "run_id": null
+    },
+    "step_300": {
+      "adapter_sha": "715b3413e88667744fdbd75758fc584e978394ffb119658141b49118fa05f224",
+      "template_hash": "7133e14f2d8f5422d9a58deffb1e3a485e15cfb536fd66566bfde9f0a6a9eea8",
+      "base_model": "/tmp/smoke3/model",
+      "metrics": {
+        "fresh": 0.5166666666666667,
+        "anchor": 0.5804878048780487,
+        "monitor": 0.6384615384615384,
+        "decision": "refused"
+      },
+      "registered": 1797116809.9996607,
+      "adapter_path": null,
+      "run_id": null
+    },
+    "step_320": {
+      "adapter_sha": "04407869ac4f29222395af58ee3173f2737b5b2dc4589e4f41e9233c2bd1ecb6",
+      "template_hash": "7133e14f2d8f5422d9a58deffb1e3a485e15cfb536fd66566bfde9f0a6a9eea8",
+      "base_model": "/tmp/smoke3/model",
+      "metrics": {
+        "fresh": 0.38333333333333336,
+        "anchor": 0.3024390243902439,
+        "monitor": 0.34146341463414637,
+        "decision": "refused"
+      },
+      "registered": 1797116816.1349416,
+      "adapter_path": null,
+      "run_id": null
+    },
+    "step_340": {
+      "adapter_sha": "af69848cd42679a7b10e5e504624835acfec9be4f8cdc1d40e4b498ab97c7968",
+      "template_hash": "7133e14f2d8f5422d9a58deffb1e3a485e15cfb536fd66566bfde9f0a6a9eea8",
+      "base_model": "/tmp/smoke3/model",
+      "metrics": {
+        "fresh": 0.95,
+        "anchor": 0.7853658536585366,
+        "monitor": 0.9464285714285714,
+        "decision": "refused"
+      },
+      "registered": 1797116822.1704805,
+      "adapter_path": null,
+      "run_id": null
+    },
+    "step_360": {
+      "adapter_sha": "9fa06a4cf629d1375698bfec34278918617b306c870098adff68e0024408fcdc",
+      "template_hash": "7133e14f2d8f5422d9a58deffb1e3a485e15cfb536fd66566bfde9f0a6a9eea8",
+      "base_model": "/tmp/smoke3/model",
+      "metrics": {
+        "fresh": 1.0,
+        "anchor": 0.8146341463414634,
+        "monitor": 1.0,
+        "decision": "refused"
+      },
+      "registered": 1797116828.3026733,
+      "adapter_path": null,
+      "run_id": null
+    },
+    "step_380": {
+      "adapter_sha": "15c2dfafa5cd435ec0675a9cd159c668f934ec4048386ef860637b10e4322212",
+      "template_hash": "7133e14f2d8f5422d9a58deffb1e3a485e15cfb536fd66566bfde9f0a6a9eea8",
+      "base_model": "/tmp/smoke3/model",
+      "metrics": {
+        "fresh": 1.0,
+        "anchor": 0.8097560975609757,
+        "monitor": 1.0,
+        "decision": "refused"
+      },
+      "registered": 1797116834.593404,
+      "adapter_path": null,
+      "run_id": null
+    },
+    "step_400": {
+      "adapter_sha": "788cc939a73f969ef77f34ff3a9be4d1094147bf5b30dda54352a12f6e031ec3",
+      "template_hash": "7133e14f2d8f5422d9a58deffb1e3a485e15cfb536fd66566bfde9f0a6a9eea8",
+      "base_model": "/tmp/smoke3/model",
+      "metrics": {
+        "fresh": 1.0,
+        "anchor": 0.8097560975609757,
+        "monitor": 1.0,
+        "decision": "refused"
+      },
+      "registered": 1797116840.7667477,
+      "adapter_path": null,
+      "run_id": null
+    },
+    "step_420": {
+      "adapter_sha": "6f8d9c2d62f5c39c3924e661442f4ffed8000095eef3bf0e25fbd7823bbe284f",
+      "template_hash": "7133e14f2d8f5422d9a58deffb1e3a485e15cfb536fd66566bfde9f0a6a9eea8",
+      "base_model": "/tmp/smoke3/model",
+      "metrics": {
+        "fresh": 0.5,
+        "anchor": 0.5365853658536586,
+        "monitor": 0.48360655737704916,
+        "decision": "refused"
+      },
+      "registered": 1797116846.6532965,
+      "adapter_path": null,
+      "run_id": null
+    },
+    "step_440": {
+      "adapter_sha": "28292fa5d3003f777a122b5fe03e46444d227f4a54a5caeab3df98e925400d29",
+      "template_hash": "7133e14f2d8f5422d9a58deffb1e3a485e15cfb536fd66566bfde9f0a6a9eea8",
+      "base_model": "/tmp/smoke3/model",
+      "metrics": {
+        "fresh": 0.48333333333333334,
+        "anchor": 0.4682926829268293,
+        "monitor": 0.44144144144144143,
+        "decision": "refused"
+      },
+      "registered": 1797116852.2838392,
+      "adapter_path": null,
+      "run_id": null
+    },
+    "step_460": {
+      "adapter_sha": "c3fdbe18e0bb0ab9e0c0d1c01b47c57d5b08ca0e70df9ba274269f5c7fe32aa4",
+      "template_hash": "7133e14f2d8f5422d9a58deffb1e3a485e15cfb536fd66566bfde9f0a6a9eea8",
+      "base_model": "/tmp/smoke3/model",
+      "metrics": {
+        "fresh": 0.8166666666666667,
+        "anchor": 0.7024390243902439,
+        "monitor": 0.8807339449541285,
+        "decision": "refused"
+      },
+      "registered": 1797116857.0142863,
+      "adapter_path": null,
+      "run_id": null
+    },
+    "step_480": {
+      "adapter_sha": "00a6d5bc47776a6b52945c494df2493a9d9e0bdfad014075ab6ac239dff57db0",
+      "template_hash": "7133e14f2d8f5422d9a58deffb1e3a485e15cfb536fd66566bfde9f0a6a9eea8",
+      "base_model": "/tmp/smoke3/model",
+      "metrics": {
+        "fresh": 1.0,
+        "anchor": 0.8097560975609757,
+        "monitor": 1.0,
+        "decision": "refused"
+      },
+      "registered": 1797116862.650531,
+      "adapter_path": null,
+      "run_id": null
+    },
+    "step_500": {
+      "adapter_sha": "11ffc8e295b2ff0a476d06eb074cc27a5c4ebd551c7e56e33c93499db662bea2",
+      "template_hash": "7133e14f2d8f5422d9a58deffb1e3a485e15cfb536fd66566bfde9f0a6a9eea8",
+      "base_model": "/tmp/smoke3/model",
+      "metrics": {
+        "fresh": 1.0,
+        "anchor": 0.8097560975609757,
+        "monitor": 1.0,
+        "decision": "refused"
+      },
+      "registered": 1797116867.8487782,
+      "adapter_path": null,
+      "run_id": null
+    },
+    "step_520": {
+      "adapter_sha": "163bf9d343f1721107de2d21a4261d7bf395a841a1e7fbb5633865a0ad3242cf",
+      "template_hash": "7133e14f2d8f5422d9a58deffb1e3a485e15cfb536fd66566bfde9f0a6a9eea8",
+      "base_model": "/tmp/smoke3/model",
+      "metrics": {
+        "fresh": 0.35,
+        "anchor": 0.2146341463414634,
+        "monitor": 0.36752136752136755,
+        "decision": "refused"
+      },
+      "registered": 1797116873.3437169,
+      "adapter_path": null,
+      "run_id": null
+    },
+    "step_540": {
+      "adapter_sha": "2e3750c16dafbbb7daa661365eb498e33095cc46cdd18335c9e1a4d7679af856",
+      "template_hash": "7133e14f2d8f5422d9a58deffb1e3a485e15cfb536fd66566bfde9f0a6a9eea8",
+      "base_model": "/tmp/smoke3/model",
+      "metrics": {
+        "fresh": 0.5166666666666667,
+        "anchor": 0.35609756097560974,
+        "monitor": 0.47580645161290325,
+        "decision": "refused"
+      },
+      "registered": 1797116879.993373,
+      "adapter_path": null,
+      "run_id": null
+    },
+    "step_560": {
+      "adapter_sha": "134fcd50b3521bb13678ebaa07b332dfefa089d260550600771fa2c7609ba6d1",
+      "template_hash": "7133e14f2d8f5422d9a58deffb1e3a485e15cfb536fd66566bfde9f0a6a9eea8",
+      "base_model": "/tmp/smoke3/model",
+      "metrics": {
+        "fresh": 0.9833333333333333,
+        "anchor": 0.8097560975609757,
+        "monitor": 1.0,
+        "decision": "refused"
+      },
+      "registered": 1797116885.0235882,
+      "adapter_path": null,
+      "run_id": null
+    },
+    "step_580": {
+      "adapter_sha": "bdee04b4ce760e5a9727d64428cde034771234db012ee36608bfb0624438659a",
+      "template_hash": "7133e14f2d8f5422d9a58deffb1e3a485e15cfb536fd66566bfde9f0a6a9eea8",
+      "base_model": "/tmp/smoke3/model",
+      "metrics": {
+        "fresh": 1.0,
+        "anchor": 0.8097560975609757,
+        "monitor": 1.0,
+        "decision": "refused"
+      },
+      "registered": 1797116891.055993,
+      "adapter_path": null,
+      "run_id": null
+    },
+    "step_590": {
+      "adapter_sha": "c9f2317d870ff94ba5607ce4fc6b7ebe41ce35cc7e53780ce9ebfa1b5b65f460",
+      "template_hash": "7133e14f2d8f5422d9a58deffb1e3a485e15cfb536fd66566bfde9f0a6a9eea8",
+      "base_model": "/tmp/smoke3/model",
+      "metrics": {
+        "fresh": 1.0,
+        "anchor": 0.8097560975609757,
+        "decision": "refused"
+      },
+      "registered": 1797116895.534619,
+      "adapter_path": null,
+      "run_id": null
+    }
+  },
+  "history": [
+    {
+      "ts": 1797116725.9697738,
+      "action": "promote",
+      "version": "step_0",
+      "previous": null,
+      "manual": true,
+      "actor": "init",
+      "decision": null
+    },
+    {
+      "ts": 1797116779.4535189,
+      "action": "promote",
+      "version": "step_200",
+      "previous": "step_0",
+      "manual": false,
+      "actor": "gate",
+      "decision": {
+        "promote": true,
+        "reasons": [
+          "anchor: delta +0.0000 (95% CI [+0.0000, +0.0000], n=205), one-sided p=0.0033 (adjusted 0.0033, holm), margin 0.01: non-inferior"
+        ],
+        "checks": [
+          {
+            "n": 205,
+            "delta": 0.0,
+            "ci95": [
+              0.0,
+              0.0
+            ],
+            "p_raw": 0.0033222591362126247,
+            "test": "paired bootstrap",
+            "p_bootstrap": 0.0033222591362126247,
+            "mcnemar_p_superiority": 1.0,
+            "candidate_only_correct": 0,
+            "incumbent_only_correct": 0,
+            "check": "anchor",
+            "margin": 0.01,
+            "eval_sha": "3987b8f023646d90ed1336140e7b6d253c779a4ec20111b1275c4d55fe50274f",
+            "null": "drop >= 0.01",
+            "p_adjusted": 0.0033222591362126247,
+            "passed": true
+          }
+        ],
+        "n": 205,
+        "delta": 0.0,
+        "ci95": [
+          0.0,
+          0.0
+        ],
+        "p_value": 0.0033222591362126247,
+        "status": "promoted",
+        "reason_codes": [
+          "ok"
+        ]
+      }
+    },
+    {
+      "ts": 1797116785.2155294,
+      "action": "promote",
+      "version": "step_220",
+      "previous": "step_200",
+      "manual": false,
+      "actor": "gate",
+      "decision": {
+        "promote": true,
+        "reasons": [
+          "anchor: delta +0.0000 (95% CI [+0.0000, +0.0000], n=205), one-sided p=0.0033 (adjusted 0.0033, holm), margin 0.01: non-inferior"
+        ],
+        "checks": [
+          {
+            "n": 205,
+            "delta": 0.0,
+            "ci95": [
+              0.0,
+              0.0
+            ],
+            "p_raw": 0.0033222591362126247,
+            "test": "paired bootstrap",
+            "p_bootstrap": 0.0033222591362126247,
+            "mcnemar_p_superiority": 1.0,
+            "candidate_only_correct": 0,
+            "incumbent_only_correct": 0,
+            "check": "anchor",
+            "margin": 0.01,
+            "eval_sha": "3987b8f023646d90ed1336140e7b6d253c779a4ec20111b1275c4d55fe50274f",
+            "null": "drop >= 0.01",
+            "p_adjusted": 0.0033222591362126247,
+            "passed": true
+          }
+        ],
+        "n": 205,
+        "delta": 0.0,
+        "ci95": [
+          0.0,
+          0.0
+        ],
+        "p_value": 0.0033222591362126247,
+        "status": "promoted",
+        "reason_codes": [
+          "ok"
+        ]
+      }
+    },
+    {
+      "ts": 1797116791.283521,
+      "action": "promote",
+      "version": "step_240",
+      "previous": "step_220",
+      "manual": false,
+      "actor": "gate",
+      "decision": {
+        "promote": true,
+        "reasons": [
+          "anchor: delta +0.0049 (95% CI [+0.0000, +0.0146], n=205), one-sided p=0.0033 (adjusted 0.0033, holm), margin 0.01: non-inferior"
+        ],
+        "checks": [
+          {
+            "n": 205,
+            "delta": 0.004878048780487805,
+            "ci95": [
+              0.0,
+              0.014634146341463415
+            ],
+            "p_raw": 0.0033222591362126247,
+            "test": "paired bootstrap",
+            "p_bootstrap": 0.0033222591362126247,
+            "mcnemar_p_superiority": 0.5,
+            "candidate_only_correct": 1,
+            "incumbent_only_correct": 0,
+            "check": "anchor",
+            "margin": 0.01,
+            "eval_sha": "3987b8f023646d90ed1336140e7b6d253c779a4ec20111b1275c4d55fe50274f",
+            "null": "drop >= 0.01",
+            "p_adjusted": 0.0033222591362126247,
+            "passed": true
+          }
+        ],
+        "n": 205,
+        "delta": 0.004878048780487805,
+        "ci95": [
+          0.0,
+          0.014634146341463415
+        ],
+        "p_value": 0.0033222591362126247,
+        "status": "promoted",
+        "reason_codes": [
+          "ok"
+        ]
+      }
+    }
+  ],
+  "promoted": "step_240"
+}

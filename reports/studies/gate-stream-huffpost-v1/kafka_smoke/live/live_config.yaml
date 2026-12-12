@@ -1,0 +1,105 @@
+dataset:
+  column_mapping:
+    input_col: input
+    target_col: target
+  data_files: /tmp/smoke3/data/streams/main_seed7.jsonl
+  label_map: null
+  name: json
+  passthrough_columns:
+  - id
+  - date
+  shuffle: false
+  split: train
+evaluation: {}
+gate:
+  alpha: 0.05
+  batch_size: 16
+  draws: 300
+  enabled: true
+  eval_sets_dir: /tmp/smoke3/data/eval_sets
+  every_k_steps: 20
+  max_staleness_steps: 10000
+  multiplicity: holm
+  n_anchor: 40
+  n_fresh: 40
+  n_fresh_max: 60
+  out_dir: /tmp/smoke3/kafka/seed_7/gate
+  policies:
+  - name: A_no_gate
+    publish: false
+    type: publish_all
+  - m_a: 0.01
+    m_f: 0.01
+    name: B_anchor_only
+    publish: false
+    type: anchor_only
+  - m_a: 0.01
+    m_f: 0.01
+    name: C_two_set
+    publish: true
+    type: two_set
+  - m_a: 0.01
+    m_f: 0.01
+    name: D_fresh_only
+    publish: false
+    type: fresh_only
+  resume: false
+  save_run_state: false
+inference:
+  auto_load_latest_checkpoint: false
+  do_sample: false
+  host: 127.0.0.1
+  max_new_tokens: 8
+  port: 18000
+kafka:
+  bootstrap_servers: 127.0.0.1:19092
+  client:
+    max_partition_fetch_bytes: 8388608
+    max_request_size: 8388608
+  consumer_group_inference: gate-infer-20261212230504-3e1b4c
+  consumer_group_trainer: gate-trainer-20261212230504-3e1b4c
+  enable_lora_streaming: true
+  integrity: sha256
+  lora_updates_topic: gate-lora-20261212230504-3e1b4c
+  poll_timeout_ms: 500
+  producer_send_interval: 0
+  require_gate: true
+  training_topic: gate-train-20261212230504-3e1b4c
+lora:
+  alpha: 32
+  dropout: 0.05
+  r: 16
+  target_modules:
+  - c_attn
+  - c_proj
+  - c_fc
+model:
+  device: cpu
+  max_seq_length: 96
+  name: /tmp/smoke3/model
+  precision: fp32
+preprocessing:
+  prompt_template: 'Headline: {{ input }}
+
+    Category:'
+  response_template: ' {{ target }}'
+project:
+  name: gate_stream
+  output_dir: /tmp/smoke3/kafka/seed_7/trainer_out
+training:
+  batch_size: 4
+  eof_empty_polls: 2
+  gradient_accumulation_steps: 4
+  gradient_checkpointing: false
+  learning_rate: 0.005
+  logging_steps: 25
+  lr_scheduler:
+    type: constant_with_warmup
+    warmup_steps: 3
+  max_steps: 1000000000
+  save_checkpoints:
+    enabled: false
+  seed: 7
+  stream_source: kafka
+  test_mode: true
+  weight_push_interval: 1000000000

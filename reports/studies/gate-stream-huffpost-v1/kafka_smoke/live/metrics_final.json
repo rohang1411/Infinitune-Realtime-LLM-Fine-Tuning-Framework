@@ -1,0 +1,31 @@
+{
+ "active_version": "step_280",
+ "avg_latency_ms": 72.23,
+ "avg_swap_duration_ms": 0.11,
+ "dropped_requests": 0,
+ "in_flight_requests": 0,
+ "last_swap_duration_ms": 0.08,
+ "p50_latency_ms": 75.56,
+ "p95_latency_ms": 98.56,
+ "p99_latency_ms": 119.67,
+ "requests_served": 313,
+ "stream": {
+  "applier_error": null,
+  "consumer_error": null,
+  "consumer_ready": false,
+  "counters": {
+   "rejected_by_reason": {},
+   "rejected_frames": 0
+  },
+  "enabled": true
+ },
+ "swap_count": 3,
+ "swap_lock_held_ms_max": 0.16,
+ "swap_lock_held_ms_p50": 0.08,
+ "swap_lock_held_ms_p95": 0.16,
+ "swap_lock_wait_ms_max": 0.01,
+ "swap_lock_wait_ms_p50": 0.0,
+ "swap_lock_wait_ms_p95": 0.01,
+ "swap_prepare_ms_p50": 2.7,
+ "swap_prepare_ms_p95": 3.84
+}

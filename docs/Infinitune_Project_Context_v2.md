@@ -35,6 +35,12 @@ All GPU numbers come from one free Colab Tesla T4. Sources: `reports/RESULTS.md`
 | Tested codebase | 695 tests passed on 2026-12-10 (52 skipped, 4 failing only because the model hub was blocked in that container, §8.1); CI on Linux, macOS and Windows | A passing suite shows the code does what the tests check |
 | Found an evaluation bug that moved a headline number | right-truncation dropped the task cue: the same adapter scores 0.8265 that way and 0.9055 with left truncation (4,000 rows, §1.4) | |
 
+### Gate in the live stream (added 2026-12-12; status in `docs/GateStream_Results.md`)
+
+- **MEASURED, toy model and synthetic data only:** a real Kafka broker with the repository's own producer, trainer (gate inside) and inference server, and a client asking throughout: 10 of 10 delivery checks passed (every served version was the base or an approved one, no refused version reached the topic or a client, server adapter digest equals the registry digest), and the run agreed with the in-process run of the same seed on all 120 gate decisions and all 124 candidate adapters. This proves the plumbing. It says nothing about HuffPost, Qwen or how much accuracy the gate protects.
+- **NOT RUN:** the drift probe, calibration, arms A/B/C on HuffPost with Qwen2.5-0.5B, the damage injections, the Kafka run on that data. Say "built and tested, experiment prepared", not "shown to improve accuracy".
+- A bug found on the way: `trainer.py` on `main` could not publish a protocol v2 adapter after 2026-10-15 (`import hashlib` was removed); fixed with round-trip tests. No Kafka run made on `main` after that date can have pushed an adapter.
+
 ### Mention only with the caveat attached
 
 - Alpaca (Qwen2.5-0.5B): held-out loss 1.376 (mean of 3 seeds) against 1.551 untuned. Zero-shot comparison only, and loss is not answer quality.
@@ -82,7 +88,7 @@ Evidence for every row is in `docs/SystemReview/02_Code_Architecture_and_Evaluat
 | ID | v1 problem | v2 response | Status |
 |---|---|---|---|
 | A2 | `kafka-python==2.0.2` does not import on Python 3.12+. | `kafka-python>=2.1,<4`; Python 3.11+ only; `pyproject.toml` with extras. The older colab-requirements test was updated to the new range. | MEASURED: full suite collects and runs on Python 3.13 |
-| A3 | No promotion gate; the trainer pushed whatever it had every 60 s. | `infinitune/eval/gate.py` (paired bootstrap + exact McNemar + guard metrics + regression budget) and a `ModelRegistry` with promote/rollback. | TESTED, and measured on real fine-tunes through `run_cycle` (§4.16); not wired into the v1 Kafka trainer |
+| A3 | No promotion gate; the trainer pushed whatever it had every 60 s. | `infinitune/eval/gate.py` (paired bootstrap + exact McNemar + guard metrics + regression budget) and a `ModelRegistry` with promote/rollback. | TESTED, and measured on real fine-tunes through `run_cycle` (§4.16). Now also wired into the Kafka trainer's live loop (two-set gate, approval inside the v2 manifest, optional `kafka.require_gate`): TESTED, and MEASURED on a toy model through a real broker; the HuffPost/Qwen experiment is NOT RUN (`docs/GateStream_Results.md`) |
 | A4 | Serving could not batch. | `infinitune/serve`: micro-batcher, per-adapter grouping, OpenAI-compatible API. | TESTED; throughput gain NOT MEASURED |
 | A5 | No crash recovery (no optimizer/offset state; auto-commit). | Run store state machine with resume-needs-checkpoint rule, torn-line-safe event log, `recover()` marks dead runs `stopped`. | TESTED; Kafka offset-in-checkpoint NOT IMPLEMENTED |
 | A6 | Weight frames unauthenticated by default. | Adapters move as **bundles** with a SHA-256 manifest verified before load; Kafka path unchanged. | TESTED |

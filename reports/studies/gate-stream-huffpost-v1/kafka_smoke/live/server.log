@@ -1,0 +1,1023 @@
+[2026-12-12 23:05:20][INFERENCE] Loaded config: /tmp/smoke3/kafka/seed_7/live/live_config.yaml
+[2026-12-12 23:05:20][INFERENCE] Serving mode configured: 'router'
+[2026-12-12 23:05:20][CHECKPOINT] CheckpointManager initialised. Root: /tmp/smoke3/kafka/seed_7/trainer_out/checkpoints/model__json
+[2026-12-12 23:05:20][CHECKPOINT] Run directory: run_20261212-230520_be2d
+[2026-12-12 23:05:20][INFERENCE] Initializing inference server with API endpoint...
+[2026-12-12 23:05:20][INFERENCE] Using device: cpu
+[2026-12-12 23:05:20][INFERENCE] Kafka bootstrap_servers=127.0.0.1:19092, lora_updates_topic='gate-lora-20261212230504-3e1b4c', consumer_group='gate-infer-20261212230504-3e1b4c'
+[2026-12-12 23:05:20][INFERENCE] Loading base model: /tmp/smoke3/model revision=default with dtype torch.float32
+`torch_dtype` is deprecated! Use `dtype` instead!
+Loading weights:   0%|          | 0/28 [00:00<?, ?it/s]Loading weights: 100%|██████████| 28/28 [00:00<00:00, 4311.80it/s]
+[2026-12-12 23:05:20][INFERENCE] Applying initial LoRA configuration...
+/usr/local/lib/python3.13/site-packages/peft/tuners/lora/layer.py:2285: UserWarning: fan_in_fan_out is set to False but the target module is `Conv1D`. Setting fan_in_fan_out to True.
+  warnings.warn(
+trainable params: 16,384 || all params: 58,752 || trainable%: 27.8867
+[2026-12-12 23:05:20][INFERENCE] Adapter router initialized with single-model read/write locking.
+[2026-12-12 23:05:20][INFERENCE] Kafka update listener enabled (checkpoint_source='None'). Starting Kafka consumer and applier threads.
+[2026-12-12 23:05:20][INFERENCE] Consumer thread started, listening to topic 'gate-lora-20261212230504-3e1b4c'...[2026-12-12 23:05:20][INFERENCE] Weight application thread started...
+[2026-12-12 23:05:20][INFERENCE] Starting Flask server on http://127.0.0.1:18000
+
+[2026-12-12 23:05:20][INFERENCE] Connecting KafkaConsumer: kwargs={'bootstrap_servers': '127.0.0.1:19092', 'max_partition_fetch_bytes': 8388608}, group_id='gate-infer-20261212230504-3e1b4c', consumer_timeout_ms=1000, poll_timeout_ms=500
+[2026-12-12 23:05:20][INFERENCE] Send POST requests to /generate with JSON body: {'prompt': 'your prompt here'}
+[2026-12-12 23:05:20][INFERENCE] GET /health for health check.
+ * Serving Flask app 'inference'
+ * Debug mode: off
+WARNING: This is a development server. Do not use it in a production deployment. Use a production WSGI server instead.
+ * Running on http://127.0.0.1:18000
+Press CTRL+C to quit
+/home/claude/repo/inference.py:232: DeprecationWarning: key_deserializer does not implement kafka.serializer.Deserializer
+  consumer = KafkaConsumer(
+127.0.0.1 - - [12/Dec/2026 23:05:20] "GET /health HTTP/1.1" 200 -
+127.0.0.1 - - [12/Dec/2026 23:05:20] "GET /metrics HTTP/1.1" 200 -
+[2026-12-12 23:05:21][INFERENCE] Kafka listener ready: assignment={TopicPartition(topic='gate-lora-20261212230504-3e1b4c', partition=0)}
+127.0.0.1 - - [12/Dec/2026 23:05:21] "GET /health HTTP/1.1" 200 -
+127.0.0.1 - - [12/Dec/2026 23:05:21] "GET /metrics HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w6 nofa w20 nofa w4 w27 n8575
+Category:...' [mode=router]
+The following generation flags are not valid and may be ignored: ['temperature', 'top_p']. Set `TRANSFORMERS_VERBOSITY=info` for more details.
+127.0.0.1 - - [12/Dec/2026 23:05:21] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: nofa w29 w32 w11 nofa w23 n11104
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:05:22] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w17 quaa w16 quaa w15 w13 n10751
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:05:23] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: roka w30 roka w19 w27 w14 n6220
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:05:23] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w32 w31 w1 woba w29 woba n2937
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:05:24] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: quaa w20 w10 quaa w15 w8 n542
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:05:24] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w10 w38 w3 roka w18 roka n6817
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:05:25] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w33 w30 tava tava w11 w36 n11264
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:05:26] "POST /generate HTTP/1.1" 200 -
+[2026-12-12 23:05:26][INFERENCE] Waiting for LoRA updates... received_count=0, queue_size=0
+Received generation request for prompt: 'Headline: w27 zuba w28 w22 w16 zuba n885
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:05:26] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w36 mipa w14 w24 w23 mipa n9553
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:05:27] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: nofa nofa w11 w23 w25 w18 n7941
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:05:27] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w19 w27 seva w10 seva w26 n3184
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:05:28] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w31 deka deka w0 w25 w27 n7403
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:05:28] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w5 w23 mipa mipa w28 w20 n9506
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:05:29] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w27 w38 seva w29 w3 seva n1123
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:05:30] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w19 w25 tava tava w38 w29 n168
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:05:30] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: roka w35 w16 w20 w19 roka n2085
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:05:31] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w11 tava w22 w26 w29 tava n10095
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:05:31] "POST /generate HTTP/1.1" 200 -
+[2026-12-12 23:05:31][INFERENCE] Waiting for LoRA updates... received_count=0, queue_size=0
+Received generation request for prompt: 'Headline: w4 w16 w19 nofa w36 nofa n7368
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:05:32] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: mipa w19 w12 w13 mipa w18 n7334
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:05:33] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: nofa w34 nofa w39 w27 w35 n2932
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:05:33] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w13 w16 w26 deka w5 deka n12375
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:05:34] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w6 w33 zuba w27 zuba w7 n10723
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:05:34] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: quaa quaa w6 w39 w39 w38 n6868
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:05:35] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: woba w38 woba w25 w39 w21 n1521
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:05:35] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: tava w25 tava w20 w4 w16 n12401
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:05:36] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: quaa w38 w15 w32 w15 quaa n297
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:05:37] "POST /generate HTTP/1.1" 200 -
+[2026-12-12 23:05:37][INFERENCE] Waiting for LoRA updates... received_count=0, queue_size=0
+Received generation request for prompt: 'Headline: w8 nofa w8 w1 nofa w10 n12122
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:05:37] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w30 w12 w5 roka w15 roka n13584
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:05:38] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: deka w16 w19 deka w25 w35 n3799
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:05:38] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w20 w9 w2 w17 pyga pyga n6989
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:05:39] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w5 w36 w38 w23 nofa nofa n13273
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:05:40] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: pyga pyga w7 w9 w16 w0 n479
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:05:40] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w32 w13 luxa luxa w31 w39 n930
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:05:41] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w12 w32 nofa w25 w10 nofa n7676
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:05:41] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w32 zuba w6 w29 zuba w28 n10293
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:05:42] "POST /generate HTTP/1.1" 200 -
+[2026-12-12 23:05:42][INFERENCE] Waiting for LoRA updates... received_count=0, queue_size=0
+Received generation request for prompt: 'Headline: w14 deka w3 deka w12 w25 n8558
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:05:42] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w13 w27 pyga pyga w39 w13 n11930
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:05:43] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: mipa w14 mipa w17 w7 w6 n828
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:05:44] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w24 w15 woba w29 w23 woba n610
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:05:44] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w6 nofa w20 nofa w4 w27 n8575
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:05:45] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: nofa w29 w32 w11 nofa w23 n11104
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:05:45] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w17 quaa w16 quaa w15 w13 n10751
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:05:46] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: roka w30 roka w19 w27 w14 n6220
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:05:47] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w32 w31 w1 woba w29 woba n2937
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:05:47] "POST /generate HTTP/1.1" 200 -
+[2026-12-12 23:05:48][INFERENCE] Waiting for LoRA updates... received_count=0, queue_size=0
+Received generation request for prompt: 'Headline: quaa w20 w10 quaa w15 w8 n542
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:05:48] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w10 w38 w3 roka w18 roka n6817
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:05:48] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w33 w30 tava tava w11 w36 n11264
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:05:49] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w27 zuba w28 w22 w16 zuba n885
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:05:49] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w36 mipa w14 w24 w23 mipa n9553
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:05:50] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: nofa nofa w11 w23 w25 w18 n7941
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:05:51] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w19 w27 seva w10 seva w26 n3184
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:05:51] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w31 deka deka w0 w25 w27 n7403
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:05:52] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w5 w23 mipa mipa w28 w20 n9506
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:05:52] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w27 w38 seva w29 w3 seva n1123
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:05:53] "POST /generate HTTP/1.1" 200 -
+[2026-12-12 23:05:53][INFERENCE] Waiting for LoRA updates... received_count=0, queue_size=0
+Received generation request for prompt: 'Headline: w19 w25 tava tava w38 w29 n168
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:05:53] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: roka w35 w16 w20 w19 roka n2085
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:05:54] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w11 tava w22 w26 w29 tava n10095
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:05:55] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w4 w16 w19 nofa w36 nofa n7368
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:05:55] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: mipa w19 w12 w13 mipa w18 n7334
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:05:56] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: nofa w34 nofa w39 w27 w35 n2932
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:05:56] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w13 w16 w26 deka w5 deka n12375
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:05:57] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w6 w33 zuba w27 zuba w7 n10723
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:05:58] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: quaa quaa w6 w39 w39 w38 n6868
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:05:58] "POST /generate HTTP/1.1" 200 -
+[2026-12-12 23:05:58][INFERENCE] Waiting for LoRA updates... received_count=0, queue_size=0
+Received generation request for prompt: 'Headline: woba w38 woba w25 w39 w21 n1521
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:05:59] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: tava w25 tava w20 w4 w16 n12401
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:05:59] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: quaa w38 w15 w32 w15 quaa n297
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:06:00] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w8 nofa w8 w1 nofa w10 n12122
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:06:00] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w30 w12 w5 roka w15 roka n13584
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:06:01] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: deka w16 w19 deka w25 w35 n3799
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:06:02] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w20 w9 w2 w17 pyga pyga n6989
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:06:02] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w5 w36 w38 w23 nofa nofa n13273
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:06:03] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: pyga pyga w7 w9 w16 w0 n479
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:06:03] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w32 w13 luxa luxa w31 w39 n930
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:06:04] "POST /generate HTTP/1.1" 200 -
+[2026-12-12 23:06:04][INFERENCE] Waiting for LoRA updates... received_count=0, queue_size=0
+Received generation request for prompt: 'Headline: w12 w32 nofa w25 w10 nofa n7676
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:06:04] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w32 zuba w6 w29 zuba w28 n10293
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:06:05] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w14 deka w3 deka w12 w25 n8558
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:06:05] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w13 w27 pyga pyga w39 w13 n11930
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:06:06] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: mipa w14 mipa w17 w7 w6 n828
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:06:07] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w24 w15 woba w29 w23 woba n610
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:06:07] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w6 nofa w20 nofa w4 w27 n8575
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:06:08] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: nofa w29 w32 w11 nofa w23 n11104
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:06:08] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w17 quaa w16 quaa w15 w13 n10751
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:06:09] "POST /generate HTTP/1.1" 200 -
+[2026-12-12 23:06:09][INFERENCE] Waiting for LoRA updates... received_count=0, queue_size=0
+Received generation request for prompt: 'Headline: roka w30 roka w19 w27 w14 n6220
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:06:10] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w32 w31 w1 woba w29 woba n2937
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:06:10] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: quaa w20 w10 quaa w15 w8 n542
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:06:11] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w10 w38 w3 roka w18 roka n6817
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:06:11] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w33 w30 tava tava w11 w36 n11264
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:06:12] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w27 zuba w28 w22 w16 zuba n885
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:06:12] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w36 mipa w14 w24 w23 mipa n9553
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:06:13] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: nofa nofa w11 w23 w25 w18 n7941
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:06:14] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w19 w27 seva w10 seva w26 n3184
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:06:14] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w31 deka deka w0 w25 w27 n7403
+Category:...' [mode=router]
+[2026-12-12 23:06:15][INFERENCE] Waiting for LoRA updates... received_count=0, queue_size=0
+127.0.0.1 - - [12/Dec/2026 23:06:15] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w5 w23 mipa mipa w28 w20 n9506
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:06:15] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w27 w38 seva w29 w3 seva n1123
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:06:16] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w19 w25 tava tava w38 w29 n168
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:06:16] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: roka w35 w16 w20 w19 roka n2085
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:06:17] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w11 tava w22 w26 w29 tava n10095
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:06:18] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w4 w16 w19 nofa w36 nofa n7368
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:06:18] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: mipa w19 w12 w13 mipa w18 n7334
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:06:19] "POST /generate HTTP/1.1" 200 -
+[2026-12-12 23:06:19][INFERENCE] Committed complete adapter step 200: tensors=16[2026-12-12 23:06:19][INFERENCE] Applying weight updates: tensors=16, queue_size_before_apply=0
+
+[2026-12-12 23:06:19][INFERENCE] Weight updates applied via DoubleBufferedAdapterRouter in 0.17ms. version='step_200', applied_batches=1
+Received generation request for prompt: 'Headline: nofa w34 nofa w39 w27 w35 n2932
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:06:19] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w13 w16 w26 deka w5 deka n12375
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:06:20] "POST /generate HTTP/1.1" 200 -
+[2026-12-12 23:06:20][INFERENCE] Waiting for LoRA updates... received_count=1, queue_size=0
+Received generation request for prompt: 'Headline: w6 w33 zuba w27 zuba w7 n10723
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:06:20] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: quaa quaa w6 w39 w39 w38 n6868
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:06:21] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: woba w38 woba w25 w39 w21 n1521
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:06:22] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: tava w25 tava w20 w4 w16 n12401
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:06:22] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: quaa w38 w15 w32 w15 quaa n297
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:06:23] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w8 nofa w8 w1 nofa w10 n12122
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:06:23] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w30 w12 w5 roka w15 roka n13584
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:06:24] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: deka w16 w19 deka w25 w35 n3799
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:06:25] "POST /generate HTTP/1.1" 200 -
+[2026-12-12 23:06:25][INFERENCE] Committed complete adapter step 220: tensors=16
+[2026-12-12 23:06:25][INFERENCE] Applying weight updates: tensors=16, queue_size_before_apply=0
+[2026-12-12 23:06:25][INFERENCE] Weight updates applied via DoubleBufferedAdapterRouter in 0.09ms. version='step_220', applied_batches=2
+Received generation request for prompt: 'Headline: w20 w9 w2 w17 pyga pyga n6989
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:06:25] "POST /generate HTTP/1.1" 200 -
+[2026-12-12 23:06:25][INFERENCE] Waiting for LoRA updates... received_count=2, queue_size=0
+Received generation request for prompt: 'Headline: w5 w36 w38 w23 nofa nofa n13273
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:06:26] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: pyga pyga w7 w9 w16 w0 n479
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:06:26] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w32 w13 luxa luxa w31 w39 n930
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:06:27] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w12 w32 nofa w25 w10 nofa n7676
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:06:27] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w32 zuba w6 w29 zuba w28 n10293
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:06:28] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w14 deka w3 deka w12 w25 n8558
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:06:29] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w13 w27 pyga pyga w39 w13 n11930
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:06:29] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: mipa w14 mipa w17 w7 w6 n828
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:06:30] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w24 w15 woba w29 w23 woba n610
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:06:30] "POST /generate HTTP/1.1" 200 -
+[2026-12-12 23:06:31][INFERENCE] Waiting for LoRA updates... received_count=2, queue_size=0
+Received generation request for prompt: 'Headline: w6 nofa w20 nofa w4 w27 n8575
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:06:31] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: nofa w29 w32 w11 nofa w23 n11104
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:06:32] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w17 quaa w16 quaa w15 w13 n10751
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:06:32] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: roka w30 roka w19 w27 w14 n6220
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:06:33] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w32 w31 w1 woba w29 woba n2937
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:06:33] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: quaa w20 w10 quaa w15 w8 n542
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:06:34] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w10 w38 w3 roka w18 roka n6817
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:06:34] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w33 w30 tava tava w11 w36 n11264
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:06:35] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w27 zuba w28 w22 w16 zuba n885
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:06:36] "POST /generate HTTP/1.1" 200 -
+[2026-12-12 23:06:36][INFERENCE] Waiting for LoRA updates... received_count=2, queue_size=0
+Received generation request for prompt: 'Headline: w36 mipa w14 w24 w23 mipa n9553
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:06:36] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: nofa nofa w11 w23 w25 w18 n7941
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:06:37] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w19 w27 seva w10 seva w26 n3184
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:06:37] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w31 deka deka w0 w25 w27 n7403
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:06:38] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w5 w23 mipa mipa w28 w20 n9506
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:06:39] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w27 w38 seva w29 w3 seva n1123
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:06:39] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w19 w25 tava tava w38 w29 n168
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:06:40] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: roka w35 w16 w20 w19 roka n2085
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:06:40] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w11 tava w22 w26 w29 tava n10095
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:06:41] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w4 w16 w19 nofa w36 nofa n7368
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:06:41] "POST /generate HTTP/1.1" 200 -
+[2026-12-12 23:06:41][INFERENCE] Waiting for LoRA updates... received_count=2, queue_size=0
+Received generation request for prompt: 'Headline: mipa w19 w12 w13 mipa w18 n7334
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:06:42] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: nofa w34 nofa w39 w27 w35 n2932
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:06:43] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w13 w16 w26 deka w5 deka n12375
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:06:43] "POST /generate HTTP/1.1" 200 -
+[2026-12-12 23:06:43][INFERENCE] Committed complete adapter step 280: tensors=16
+[2026-12-12 23:06:43][INFERENCE] Applying weight updates: tensors=16, queue_size_before_apply=0
+[2026-12-12 23:06:43][INFERENCE] Weight updates applied via DoubleBufferedAdapterRouter in 0.08ms. version='step_280', applied_batches=3
+Received generation request for prompt: 'Headline: w6 w33 zuba w27 zuba w7 n10723
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:06:44] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: quaa quaa w6 w39 w39 w38 n6868
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:06:44] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: woba w38 woba w25 w39 w21 n1521
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:06:45] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: tava w25 tava w20 w4 w16 n12401
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:06:45] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: quaa w38 w15 w32 w15 quaa n297
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:06:46] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w8 nofa w8 w1 nofa w10 n12122
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:06:47] "POST /generate HTTP/1.1" 200 -
+[2026-12-12 23:06:47][INFERENCE] Waiting for LoRA updates... received_count=3, queue_size=0
+Received generation request for prompt: 'Headline: w30 w12 w5 roka w15 roka n13584
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:06:47] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: deka w16 w19 deka w25 w35 n3799
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:06:48] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w20 w9 w2 w17 pyga pyga n6989
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:06:48] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w5 w36 w38 w23 nofa nofa n13273
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:06:49] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: pyga pyga w7 w9 w16 w0 n479
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:06:49] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w32 w13 luxa luxa w31 w39 n930
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:06:50] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w12 w32 nofa w25 w10 nofa n7676
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:06:51] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w32 zuba w6 w29 zuba w28 n10293
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:06:51] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w14 deka w3 deka w12 w25 n8558
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:06:52] "POST /generate HTTP/1.1" 200 -
+[2026-12-12 23:06:52][INFERENCE] Waiting for LoRA updates... received_count=3, queue_size=0
+Received generation request for prompt: 'Headline: w13 w27 pyga pyga w39 w13 n11930
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:06:52] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: mipa w14 mipa w17 w7 w6 n828
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:06:53] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w24 w15 woba w29 w23 woba n610
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:06:54] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w6 nofa w20 nofa w4 w27 n8575
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:06:54] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: nofa w29 w32 w11 nofa w23 n11104
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:06:55] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w17 quaa w16 quaa w15 w13 n10751
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:06:55] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: roka w30 roka w19 w27 w14 n6220
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:06:56] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w32 w31 w1 woba w29 woba n2937
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:06:56] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: quaa w20 w10 quaa w15 w8 n542
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:06:57] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w10 w38 w3 roka w18 roka n6817
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:06:57] "POST /generate HTTP/1.1" 200 -
+[2026-12-12 23:06:57][INFERENCE] Waiting for LoRA updates... received_count=3, queue_size=0
+Received generation request for prompt: 'Headline: w33 w30 tava tava w11 w36 n11264
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:06:58] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w27 zuba w28 w22 w16 zuba n885
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:06:59] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w36 mipa w14 w24 w23 mipa n9553
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:06:59] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: nofa nofa w11 w23 w25 w18 n7941
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:07:00] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w19 w27 seva w10 seva w26 n3184
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:07:00] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w31 deka deka w0 w25 w27 n7403
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:07:01] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w5 w23 mipa mipa w28 w20 n9506
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:07:02] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w27 w38 seva w29 w3 seva n1123
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:07:02] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w19 w25 tava tava w38 w29 n168
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:07:03] "POST /generate HTTP/1.1" 200 -
+[2026-12-12 23:07:03][INFERENCE] Waiting for LoRA updates... received_count=3, queue_size=0
+Received generation request for prompt: 'Headline: roka w35 w16 w20 w19 roka n2085
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:07:03] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w11 tava w22 w26 w29 tava n10095
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:07:04] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w4 w16 w19 nofa w36 nofa n7368
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:07:04] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: mipa w19 w12 w13 mipa w18 n7334
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:07:05] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: nofa w34 nofa w39 w27 w35 n2932
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:07:06] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w13 w16 w26 deka w5 deka n12375
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:07:06] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w6 w33 zuba w27 zuba w7 n10723
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:07:07] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: quaa quaa w6 w39 w39 w38 n6868
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:07:07] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: woba w38 woba w25 w39 w21 n1521
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:07:08] "POST /generate HTTP/1.1" 200 -
+[2026-12-12 23:07:08][INFERENCE] Waiting for LoRA updates... received_count=3, queue_size=0
+Received generation request for prompt: 'Headline: tava w25 tava w20 w4 w16 n12401
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:07:08] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: quaa w38 w15 w32 w15 quaa n297
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:07:09] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w8 nofa w8 w1 nofa w10 n12122
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:07:10] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w30 w12 w5 roka w15 roka n13584
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:07:10] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: deka w16 w19 deka w25 w35 n3799
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:07:11] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w20 w9 w2 w17 pyga pyga n6989
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:07:11] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w5 w36 w38 w23 nofa nofa n13273
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:07:12] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: pyga pyga w7 w9 w16 w0 n479
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:07:13] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w32 w13 luxa luxa w31 w39 n930
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:07:13] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w12 w32 nofa w25 w10 nofa n7676
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:07:14] "POST /generate HTTP/1.1" 200 -
+[2026-12-12 23:07:14][INFERENCE] Waiting for LoRA updates... received_count=3, queue_size=0
+Received generation request for prompt: 'Headline: w32 zuba w6 w29 zuba w28 n10293
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:07:14] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w14 deka w3 deka w12 w25 n8558
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:07:15] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w13 w27 pyga pyga w39 w13 n11930
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:07:15] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: mipa w14 mipa w17 w7 w6 n828
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:07:16] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w24 w15 woba w29 w23 woba n610
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:07:17] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w6 nofa w20 nofa w4 w27 n8575
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:07:17] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: nofa w29 w32 w11 nofa w23 n11104
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:07:18] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w17 quaa w16 quaa w15 w13 n10751
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:07:18] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: roka w30 roka w19 w27 w14 n6220
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:07:19] "POST /generate HTTP/1.1" 200 -
+[2026-12-12 23:07:19][INFERENCE] Waiting for LoRA updates... received_count=3, queue_size=0
+Received generation request for prompt: 'Headline: w32 w31 w1 woba w29 woba n2937
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:07:19] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: quaa w20 w10 quaa w15 w8 n542
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:07:20] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w10 w38 w3 roka w18 roka n6817
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:07:21] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w33 w30 tava tava w11 w36 n11264
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:07:21] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w27 zuba w28 w22 w16 zuba n885
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:07:22] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w36 mipa w14 w24 w23 mipa n9553
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:07:22] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: nofa nofa w11 w23 w25 w18 n7941
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:07:23] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w19 w27 seva w10 seva w26 n3184
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:07:24] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w31 deka deka w0 w25 w27 n7403
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:07:24] "POST /generate HTTP/1.1" 200 -
+[2026-12-12 23:07:25][INFERENCE] Waiting for LoRA updates... received_count=3, queue_size=0
+Received generation request for prompt: 'Headline: w5 w23 mipa mipa w28 w20 n9506
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:07:25] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w27 w38 seva w29 w3 seva n1123
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:07:25] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w19 w25 tava tava w38 w29 n168
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:07:26] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: roka w35 w16 w20 w19 roka n2085
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:07:26] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w11 tava w22 w26 w29 tava n10095
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:07:27] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w4 w16 w19 nofa w36 nofa n7368
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:07:28] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: mipa w19 w12 w13 mipa w18 n7334
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:07:28] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: nofa w34 nofa w39 w27 w35 n2932
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:07:29] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w13 w16 w26 deka w5 deka n12375
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:07:29] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w6 w33 zuba w27 zuba w7 n10723
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:07:30] "POST /generate HTTP/1.1" 200 -
+[2026-12-12 23:07:30][INFERENCE] Waiting for LoRA updates... received_count=3, queue_size=0
+Received generation request for prompt: 'Headline: quaa quaa w6 w39 w39 w38 n6868
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:07:31] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: woba w38 woba w25 w39 w21 n1521
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:07:31] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: tava w25 tava w20 w4 w16 n12401
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:07:32] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: quaa w38 w15 w32 w15 quaa n297
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:07:32] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w8 nofa w8 w1 nofa w10 n12122
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:07:33] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w30 w12 w5 roka w15 roka n13584
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:07:33] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: deka w16 w19 deka w25 w35 n3799
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:07:34] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w20 w9 w2 w17 pyga pyga n6989
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:07:35] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w5 w36 w38 w23 nofa nofa n13273
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:07:35] "POST /generate HTTP/1.1" 200 -
+[2026-12-12 23:07:35][INFERENCE] Waiting for LoRA updates... received_count=3, queue_size=0
+Received generation request for prompt: 'Headline: pyga pyga w7 w9 w16 w0 n479
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:07:36] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w32 w13 luxa luxa w31 w39 n930
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:07:36] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w12 w32 nofa w25 w10 nofa n7676
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:07:37] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w32 zuba w6 w29 zuba w28 n10293
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:07:37] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w14 deka w3 deka w12 w25 n8558
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:07:38] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w13 w27 pyga pyga w39 w13 n11930
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:07:39] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: mipa w14 mipa w17 w7 w6 n828
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:07:39] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w24 w15 woba w29 w23 woba n610
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:07:40] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w6 nofa w20 nofa w4 w27 n8575
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:07:40] "POST /generate HTTP/1.1" 200 -
+[2026-12-12 23:07:41][INFERENCE] Waiting for LoRA updates... received_count=3, queue_size=0
+Received generation request for prompt: 'Headline: nofa w29 w32 w11 nofa w23 n11104
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:07:41] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w17 quaa w16 quaa w15 w13 n10751
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:07:41] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: roka w30 roka w19 w27 w14 n6220
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:07:42] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w32 w31 w1 woba w29 woba n2937
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:07:43] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: quaa w20 w10 quaa w15 w8 n542
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:07:43] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w10 w38 w3 roka w18 roka n6817
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:07:44] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w33 w30 tava tava w11 w36 n11264
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:07:44] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w27 zuba w28 w22 w16 zuba n885
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:07:45] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w36 mipa w14 w24 w23 mipa n9553
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:07:45] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: nofa nofa w11 w23 w25 w18 n7941
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:07:46] "POST /generate HTTP/1.1" 200 -
+[2026-12-12 23:07:46][INFERENCE] Waiting for LoRA updates... received_count=3, queue_size=0
+Received generation request for prompt: 'Headline: w19 w27 seva w10 seva w26 n3184
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:07:47] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w31 deka deka w0 w25 w27 n7403
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:07:47] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w5 w23 mipa mipa w28 w20 n9506
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:07:48] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w27 w38 seva w29 w3 seva n1123
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:07:48] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w19 w25 tava tava w38 w29 n168
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:07:49] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: roka w35 w16 w20 w19 roka n2085
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:07:49] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w11 tava w22 w26 w29 tava n10095
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:07:50] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w4 w16 w19 nofa w36 nofa n7368
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:07:50] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: mipa w19 w12 w13 mipa w18 n7334
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:07:51] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: nofa w34 nofa w39 w27 w35 n2932
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:07:52] "POST /generate HTTP/1.1" 200 -
+[2026-12-12 23:07:52][INFERENCE] Waiting for LoRA updates... received_count=3, queue_size=0
+Received generation request for prompt: 'Headline: w13 w16 w26 deka w5 deka n12375
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:07:52] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w6 w33 zuba w27 zuba w7 n10723
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:07:53] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: quaa quaa w6 w39 w39 w38 n6868
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:07:53] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: woba w38 woba w25 w39 w21 n1521
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:07:54] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: tava w25 tava w20 w4 w16 n12401
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:07:54] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: quaa w38 w15 w32 w15 quaa n297
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:07:55] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w8 nofa w8 w1 nofa w10 n12122
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:07:56] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w30 w12 w5 roka w15 roka n13584
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:07:56] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: deka w16 w19 deka w25 w35 n3799
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:07:57] "POST /generate HTTP/1.1" 200 -
+[2026-12-12 23:07:57][INFERENCE] Waiting for LoRA updates... received_count=3, queue_size=0
+Received generation request for prompt: 'Headline: w20 w9 w2 w17 pyga pyga n6989
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:07:57] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w5 w36 w38 w23 nofa nofa n13273
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:07:58] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: pyga pyga w7 w9 w16 w0 n479
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:07:59] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w32 w13 luxa luxa w31 w39 n930
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:07:59] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w12 w32 nofa w25 w10 nofa n7676
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:08:00] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w32 zuba w6 w29 zuba w28 n10293
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:08:00] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w14 deka w3 deka w12 w25 n8558
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:08:01] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w13 w27 pyga pyga w39 w13 n11930
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:08:02] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: mipa w14 mipa w17 w7 w6 n828
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:08:02] "POST /generate HTTP/1.1" 200 -
+[2026-12-12 23:08:02][INFERENCE] Waiting for LoRA updates... received_count=3, queue_size=0
+Received generation request for prompt: 'Headline: w24 w15 woba w29 w23 woba n610
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:08:03] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w6 nofa w20 nofa w4 w27 n8575
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:08:03] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: nofa w29 w32 w11 nofa w23 n11104
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:08:04] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w17 quaa w16 quaa w15 w13 n10751
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:08:04] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: roka w30 roka w19 w27 w14 n6220
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:08:05] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w32 w31 w1 woba w29 woba n2937
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:08:06] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: quaa w20 w10 quaa w15 w8 n542
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:08:06] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w10 w38 w3 roka w18 roka n6817
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:08:07] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w33 w30 tava tava w11 w36 n11264
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:08:07] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w27 zuba w28 w22 w16 zuba n885
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:08:08] "POST /generate HTTP/1.1" 200 -
+[2026-12-12 23:08:08][INFERENCE] Waiting for LoRA updates... received_count=3, queue_size=0
+Received generation request for prompt: 'Headline: w36 mipa w14 w24 w23 mipa n9553
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:08:08] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: nofa nofa w11 w23 w25 w18 n7941
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:08:09] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w19 w27 seva w10 seva w26 n3184
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:08:10] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w31 deka deka w0 w25 w27 n7403
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:08:10] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w5 w23 mipa mipa w28 w20 n9506
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:08:11] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w27 w38 seva w29 w3 seva n1123
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:08:11] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w19 w25 tava tava w38 w29 n168
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:08:12] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: roka w35 w16 w20 w19 roka n2085
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:08:13] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w11 tava w22 w26 w29 tava n10095
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:08:13] "POST /generate HTTP/1.1" 200 -
+[2026-12-12 23:08:13][INFERENCE] Waiting for LoRA updates... received_count=3, queue_size=0
+Received generation request for prompt: 'Headline: w4 w16 w19 nofa w36 nofa n7368
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:08:14] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: mipa w19 w12 w13 mipa w18 n7334
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:08:14] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: nofa w34 nofa w39 w27 w35 n2932
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:08:15] "POST /generate HTTP/1.1" 200 -
+[2026-12-12 23:08:15][INFERENCE] Received training-done signal from trainer. Stopping LoRA listener.
+[2026-12-12 23:08:15][INFERENCE] Weight application thread received done signal. Stopping.
+[2026-12-12 23:08:15][INFERENCE] Consumer thread finished.
+Received generation request for prompt: 'Headline: w13 w16 w26 deka w5 deka n12375
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:08:15] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w6 w33 zuba w27 zuba w7 n10723
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:08:16] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: quaa quaa w6 w39 w39 w38 n6868
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:08:16] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: woba w38 woba w25 w39 w21 n1521
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:08:17] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: tava w25 tava w20 w4 w16 n12401
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:08:18] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: quaa w38 w15 w32 w15 quaa n297
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:08:18] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w8 nofa w8 w1 nofa w10 n12122
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:08:19] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w30 w12 w5 roka w15 roka n13584
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:08:19] "POST /generate HTTP/1.1" 200 -
+127.0.0.1 - - [12/Dec/2026 23:08:19] "GET /adapter HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: deka w16 w19 deka w25 w35 n3799
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:08:20] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w20 w9 w2 w17 pyga pyga n6989
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:08:20] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: w5 w36 w38 w23 nofa nofa n13273
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:08:21] "POST /generate HTTP/1.1" 200 -
+Received generation request for prompt: 'Headline: pyga pyga w7 w9 w16 w0 n479
+Category:...' [mode=router]
+127.0.0.1 - - [12/Dec/2026 23:08:21] "POST /generate HTTP/1.1" 200 -
+127.0.0.1 - - [12/Dec/2026 23:08:21] "GET /adapter HTTP/1.1" 200 -
+127.0.0.1 - - [12/Dec/2026 23:08:21] "GET /adapter/history HTTP/1.1" 200 -
+127.0.0.1 - - [12/Dec/2026 23:08:21] "GET /metrics HTTP/1.1" 200 -
+127.0.0.1 - - [12/Dec/2026 23:08:21] "GET /health HTTP/1.1" 200 -
