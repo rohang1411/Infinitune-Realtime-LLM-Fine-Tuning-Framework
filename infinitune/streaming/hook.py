@@ -58,11 +58,8 @@ def _set_rng_state(st: Dict[str, Any]) -> None:
     torch.set_rng_state(st["torch"])
     random.setstate(st["python"])
     np.random.set_state(st["numpy"])
-    if "cuda" in st and torch.cuda.is_available():
-        try:
-            torch.cuda.set_rng_state_all(st["cuda"])
-        except Exception:
-            pass
+    if "cuda" in st and torch.cuda.is_available() and len(st["cuda"]) == torch.cuda.device_count():
+        torch.cuda.set_rng_state_all(st["cuda"])      # a different GPU count (new Colab machine): keep the fresh generators, the run is flagged as resumed anyway
 
 
 def save_run_state(path: Any, *, model_state, optimizer, scheduler, scaler, counters: Dict[str, Any], gate: Optional[GateController]) -> None:

@@ -253,6 +253,7 @@ def kafka_consumer_thread(update_queue: queue.Queue, config: dict):
         assembler = SnapshotAssembler(
             integrity=kafka_cfg.get("integrity", "sha256"),
             initial_active=initial_active_global,
+            require_gate=bool(kafka_cfg.get("require_gate", False)),
         )
 
         while True:
