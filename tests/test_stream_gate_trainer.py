@@ -15,7 +15,7 @@ import stream_harness as H
 
 @pytest.fixture(scope="module")
 def model_dir(tmp_path_factory):
-    return H.tiny_model_dir(tmp_path_factory.mktemp("model"))
+    return H.pretrained_model_dir(tmp_path_factory.mktemp("model"))
 
 
 def _sets():

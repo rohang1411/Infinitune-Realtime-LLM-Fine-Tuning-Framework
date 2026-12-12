@@ -79,6 +79,19 @@ def tiny_model_dir(tmp: Path) -> Path:
     return save_tiny_model(tmp / "model", corpus=CORPUS, n_layer=2, n_embd=32, n_positions=128)
 
 
+def pretrained_model_dir(tmp: Path, *, steps: int = 300) -> Path:
+    """A tiny model folder whose weights already know the mapping shifted by one label (see ``pretrain_rotated``); LoRA then remaps it the same way on every library version."""
+    from transformers import AutoModelForCausalLM, AutoTokenizer
+    from infinitune.streaming import scoring as S
+    d = tiny_model_dir(tmp)
+    tok = AutoTokenizer.from_pretrained(d)
+    tok.pad_token = tok.eos_token
+    model = AutoModelForCausalLM.from_pretrained(d)
+    pretrain_rotated(model, tok, LABELS, S.ScorerSpec(labels=LABELS, max_seq_length=48), steps=steps)
+    model.save_pretrained(d, safe_serialization=True)
+    return d
+
+
 def write_stream(path: Path, rows: List[Dict[str, Any]]) -> Path:
     P.write_jsonl(path, rows)
     return path
@@ -130,3 +143,33 @@ def gate_cfg(tmp: Path, fresh, anchor, monitor, policies, **kw) -> Dict[str, Any
             "n_anchor": 40, "draws": 500, "batch_size": 16, "policies": policies}
     base.update(kw)
     return base
+
+
+def pretrain_rotated(model, tok, labels, spec, *, shift: int = 1, steps: int = 400, seed: int = 0, lr: float = 3e-3):
+    """Full-fine-tune a tiny GPT-2 so it already "knows" the keyword -> label mapping *shifted by ``shift`` labels* (the pre-drift regime).
+
+    Why: LoRA alone on a random tiny model learns too slowly and too seed-dependently (it passed on one peft release and not on the next), so tests built on "a
+    good adapter beats the base" were luck. A base that knows an older mapping makes the adaptation the same easy remapping every time. The loss is on the answer
+    (label + end of text) only and uses the scorer's own prompt/label token ids, so the scorer sees exactly what was trained.
+    """
+    from infinitune.streaming import scoring as S
+    lab_ids = S.label_token_ids(tok, spec)
+    width = max(len(x) for x in lab_ids)
+    rng = random.Random(seed)
+    torch.manual_seed(seed)
+    opt = torch.optim.AdamW(model.parameters(), lr=lr)
+    model.train()
+    for _ in range(steps):
+        total = 0.0
+        for _j in range(16):
+            label = rng.choice(labels)
+            text = f"{rng.choice(KEY[label])} {rng.choice(FILL)} {rng.choice(FILL)} item{rng.randrange(10 ** 6)}"
+            ans = lab_ids[(labels.index(label) + shift) % len(labels)]
+            p_ids = S.prompt_token_ids(tok, spec, text, width)
+            logits = model(input_ids=torch.tensor([p_ids + ans])).logits[0, len(p_ids) - 1:-1]
+            total = total + torch.nn.functional.cross_entropy(logits, torch.tensor(ans))
+        opt.zero_grad()
+        (total / 16).backward()
+        opt.step()
+    model.eval()
+    return model

@@ -14,6 +14,7 @@ from infinitune.streaming import controller as C
 from infinitune.streaming import pools as P
 from infinitune.streaming import scoring as S
 from infinitune.testing import build_tiny_lm, build_tiny_tokenizer
+import stream_harness as H
 
 LABELS = ["Sports", "Business", "Tech", "Voices"]
 KEY = {"Sports": ["game", "team", "coach"], "Business": ["market", "trade", "stock"], "Tech": ["rocket", "robot", "chip"], "Voices": ["pride", "story", "voice"]}
@@ -42,8 +43,18 @@ def tok():
     return t
 
 
+_PRETRAINED = {}
+
+
 def _fresh_base(tok):
-    return build_tiny_lm(len(tok), n_layer=2, n_embd=32, n_positions=128, seed=0)
+    """A tiny GPT-2 that already knows the mapping shifted by one label (the old regime); built once per test run, copied on every call."""
+    key = len(tok)
+    if key not in _PRETRAINED:
+        m = H.pretrain_rotated(build_tiny_lm(key, n_layer=2, n_embd=32, n_positions=128, seed=0), tok, LABELS, SPEC, steps=300)
+        _PRETRAINED[key] = copy.deepcopy(m.state_dict())
+    m = build_tiny_lm(key, n_layer=2, n_embd=32, n_positions=128, seed=0)
+    m.load_state_dict(_PRETRAINED[key])
+    return m
 
 
 LR = 5e-3
