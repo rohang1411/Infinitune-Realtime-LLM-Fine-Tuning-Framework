@@ -87,6 +87,8 @@ class GateSettings:
     max_consecutive_errors: int = 3
     batch_size: int = 32
     record_lags: int = 3
+    save_run_state: bool = True          # write run_state.pt at every gate check so a disconnected run can resume
+    resume: bool = False                 # continue from out_dir/run_state.pt when it exists
     monitor: Dict[str, Any] = field(default_factory=lambda: {"enabled": True, "horizon_days": 183})
     policies: List[PolicySpec] = field(default_factory=list)
     out_dir: str = ""
@@ -416,6 +418,18 @@ class GateController:
         with (self.out / name).open("a", encoding="utf-8", newline="\n") as fh:
             fh.write(json.dumps(row, default=str, sort_keys=True) + "\n")
             fh.flush()
+
+    def truncate_logs_after(self, step: int) -> None:
+        """On resume: drop log lines written after the saved boundary, so the replayed steps are not recorded twice."""
+        for name in ("gate_decisions.jsonl", "checks.jsonl"):
+            path = self.out / name
+            if not path.is_file():
+                continue
+            kept = [ln for ln in path.read_text(encoding="utf-8").splitlines() if ln.strip() and json.loads(ln).get("step", 0) <= step]
+            path.write_text("".join(ln + "\n" for ln in kept), encoding="utf-8")
+        for f in (self.out / "scores").glob("check_*.npz"):
+            if int(f.stem.split("_")[1]) > step:
+                f.unlink()
 
     def summary(self) -> Dict[str, Any]:
         return {"checks": self.n_checks, "gate_time_total_s": self.gate_time_total, "consecutive_errors": self.consecutive_errors, "unhealthy": self.unhealthy,

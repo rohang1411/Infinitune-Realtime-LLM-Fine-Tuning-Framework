@@ -208,6 +208,21 @@ def file_sha256(path: Any) -> str:
     return h.hexdigest()
 
 
+def write_eval_sets(directory: Any, *, fresh: Sequence[Dict[str, Any]], anchor: Sequence[Dict[str, Any]], monitor: Sequence[Dict[str, Any]],
+                    labels: Sequence[str], extra: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """Write ``fresh.jsonl``, ``anchor.jsonl``, ``monitor.jsonl`` and ``manifest.json`` (labels, counts, SHA-256 of every file).
+    The trainer refuses to start if any file differs from its manifest entry."""
+    d = Path(directory)
+    d.mkdir(parents=True, exist_ok=True)
+    files: Dict[str, Any] = {}
+    for name, rows in (("fresh", fresh), ("anchor", anchor), ("monitor", monitor)):
+        sha = write_jsonl(d / f"{name}.jsonl", rows)
+        files[f"{name}.jsonl"] = {"sha256": sha, "rows": len(rows), "ids_sha256": rows_sha256(rows)}
+    manifest = {"labels": list(labels), "files": files, "anchor_ready_after": anchor_ready_after(anchor), **(extra or {})}
+    (d / "manifest.json").write_text(json.dumps(manifest, indent=2, sort_keys=True), encoding="utf-8")
+    return manifest
+
+
 class LeakGuard:
     """Runtime check, independent of how the files were prepared: has a held-out row reached training?"""
 

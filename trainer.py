@@ -297,7 +297,7 @@ class MetricsLogger:
 # LoRAProducer: sends adapter weights via Kafka
 # --------------------------------------------------
 class LoRAProducer:
-    def __init__(self, config, run_id=None):
+    def __init__(self, config, run_id=None, producer=None):
         kafka_cfg = config['kafka']
         self.topic = kafka_cfg['lora_updates_topic']
         self.integrity = kafka_cfg.get('integrity', 'sha256')
@@ -307,7 +307,8 @@ class LoRAProducer:
         self.hmac_key = os.environ.get("INFINITUNE_ADAPTER_HMAC_KEY")
         if self.integrity == "hmac" and not self.hmac_key:
             raise ValueError("HMAC integrity mode requested but INFINITUNE_ADAPTER_HMAC_KEY is missing")
-        self.producer = KafkaProducer(
+        # ``producer`` lets a test or an offline replay supply anything with send()/flush(); frames are identical to a broker run.
+        self.producer = producer if producer is not None else KafkaProducer(
             value_serializer=lambda v: self.serialize_payload(v),
             key_serializer=lambda k: k if isinstance(k, bytes) else (k.encode("utf-8") if k is not None else None),
             **producer_kwargs,
@@ -327,10 +328,13 @@ class LoRAProducer:
     def serialize_tensor(self, tensor):
         return self.serialize_payload(tensor)
 
-    def send_weights(self, adapter_weights, step_id=None, run_id=None, seq=None):
+    def send_weights(self, adapter_weights, step_id=None, run_id=None, seq=None, gate=None):
         """
         Sends adapter weights with versioning, step_id, and commit markers to prevent torn updates.
         Supports Protocol v2 (per-tensor SHA-256, manifest digest, HMAC, size guard).
+
+        ``gate`` is the promotion gate's approval record. It goes into the manifest BEFORE the digest and the HMAC are computed,
+        so it cannot be altered or detached without breaking verification. Without it the manifest is byte-identical to before.
         """
         num_tensors = len(adapter_weights)
         step_tag = str(step_id) if step_id is not None else str(int(time.time()))
@@ -341,6 +345,8 @@ class LoRAProducer:
         _log(f"Sending weights update... step={step_tag}, tensors={num_tensors}, topic='{self.topic}', run_id='{active_run_id}', seq={active_seq}")
 
         if self.integrity == "none_v1_compat":
+            if gate is not None:
+                raise ValueError("a gate approval cannot be carried by the v1-compat protocol; use protocol v2 (kafka.integrity: sha256 or hmac)")
             manifest_meta = {
                 "step_id": step_tag,
                 "num_tensors": num_tensors,
@@ -413,6 +419,8 @@ class LoRAProducer:
             "integrity": self.integrity if self.integrity in ("sha256", "hmac") else "sha256",
             "hmac_sha256": None,
         }
+        if gate is not None:
+            manifest_meta["gate"] = gate
         if self.integrity == "hmac":
             manifest_meta["hmac_sha256"] = compute_manifest_hmac(manifest_meta, self.hmac_key)
 
@@ -659,6 +667,14 @@ def build_lr_scheduler(optimizer, config):
     min_lr_ratio = sched_cfg.get('min_lr_ratio', 0.0)
     T_max = sched_cfg.get('T_max', 1000)
 
+    if sched_type == 'constant_with_warmup':
+        # Linear warmup to the base learning rate, then flat. A stream has no known end, so no decay horizon is needed.
+        def lr_lambda(current_step):
+            return min(1.0, (current_step + 1) / max(warmup_steps, 1)) if warmup_steps > 0 else 1.0
+
+        _log(f"LR scheduler: constant_with_warmup (warmup={warmup_steps})")
+        return torch.optim.lr_scheduler.LambdaLR(optimizer, lr_lambda=lr_lambda)
+
     if sched_type == 'cosine_with_warmup':
         def lr_lambda(current_step):
             if current_step < warmup_steps:
@@ -692,7 +708,9 @@ def build_lr_scheduler(optimizer, config):
 # --------------------------------------------------
 # Manual training loop function
 # --------------------------------------------------
-def train_model(config, config_path: str = "(unknown)", cli_device: Optional[str] = None):
+def train_model(config, config_path: str = "(unknown)", cli_device: Optional[str] = None, consumer=None, lora_producer=None):
+    """Train from a stream. ``consumer`` / ``lora_producer`` may be supplied (tests, offline replay); otherwise they are built from
+    the config exactly as before. With ``training.stream_source: replay`` the stream comes from ``training.replay_path`` instead of Kafka."""
     _log("Starting preparation for training")
 
     model_cfg = config['model']
@@ -772,6 +790,16 @@ def train_model(config, config_path: str = "(unknown)", cli_device: Optional[str
 
     _log("Loaded model; applying PEFT and LoRA adapter configuration...")
 
+    # Optional reproducibility: with training.seed the adapter init and dropout are repeatable. Absent, behaviour is unchanged.
+    if training_cfg.get('seed') is not None:
+        import random as _random
+        import numpy as _np
+        _seed = int(training_cfg['seed'])
+        _random.seed(_seed); _np.random.seed(_seed); torch.manual_seed(_seed)
+        if torch.cuda.is_available():
+            torch.cuda.manual_seed_all(_seed)
+        _log(f"training.seed={_seed}: Python, NumPy and torch generators seeded")
+
     model = get_peft_model(model, lora_config)
     model.print_trainable_parameters()
     
@@ -790,6 +818,33 @@ def train_model(config, config_path: str = "(unknown)", cli_device: Optional[str
     # Set the model to training mode.
     model.train()
     
+    # Gate runs can resume: read the saved run state first, because the consumer must start at its recorded offset.
+    gate_cfg_raw = config.get("gate") or {}
+    resume_state = None
+    gate_run_state_path = None
+    if gate_cfg_raw.get("enabled"):
+        from infinitune.streaming import hook as _gate_hook
+        gate_run_state_path = os.path.join(gate_cfg_raw.get("out_dir") or os.path.join(output_dir, "gate"), _gate_hook.RUN_STATE)
+        if gate_cfg_raw.get("resume"):
+            resume_state = _gate_hook.load_run_state(gate_run_state_path)
+            if resume_state is not None:
+                _log(f"Resuming from {gate_run_state_path} at optimization step {resume_state['counters']['optimization_step']}")
+            else:
+                _log("gate.resume is set but no run_state.pt exists: starting from the beginning.")
+
+    # The record source: Kafka (default), a replay file, or an injected consumer.
+    stream_source = training_cfg.get('stream_source', 'kafka')
+    if stream_source not in ('kafka', 'replay'):
+        raise ValueError(f"training.stream_source must be 'kafka' or 'replay', got {stream_source!r}")
+    if consumer is None and stream_source == 'replay':
+        from infinitune.streaming.replay import ReplayConsumer
+        replay_path = training_cfg.get('replay_path')
+        if not replay_path:
+            raise ValueError("training.stream_source: replay needs training.replay_path")
+        consumer = ReplayConsumer(replay_path, start_offset=int(resume_state['counters']['consumer_offset']) if resume_state else 0)
+        _log(f"Replay source: {replay_path} ({len(consumer)} messages, starting at offset {consumer.position()})")
+    external_consumer = consumer is not None
+
     # Set up Kafka consumer to stream training data.
     poll_timeout_ms = int(kafka_cfg.get('poll_timeout_ms', 1000))
     consumer_group = kafka_cfg.get('consumer_group_trainer', 'trainer-group')
@@ -801,25 +856,26 @@ def train_model(config, config_path: str = "(unknown)", cli_device: Optional[str
         unique_suffix = uuid.uuid4().hex[:8]
         consumer_group = f"{consumer_group}-{unique_suffix}"
         _log(f"Test mode: unique consumer group '{consumer_group}' (no stale offset risk)")
-    _log(f"Connecting Kafka consumer: topic='{kafka_cfg['training_topic']}', consumer_group='{consumer_group}', poll_timeout_ms={poll_timeout_ms}")
-    consumer_kwargs = build_client_kwargs(kafka_cfg, "consumer")
-    consumer = KafkaConsumer(
-        kafka_cfg['training_topic'],
-        group_id=consumer_group,
-        auto_offset_reset="earliest",
-        # max_poll_interval_ms: how long poll() can be absent before the broker
-        # evicts this consumer from the group. Training pauses during eval
-        # (especially qualitative eval with consistency_runs), so we set this
-        # generously. Default is 300,000 ms (5 min) which is too short.
-        max_poll_interval_ms=int(kafka_cfg.get('max_poll_interval_ms', 1800000)),   # 30 min
-        session_timeout_ms=int(kafka_cfg.get('session_timeout_ms', 30000)),          # 30 sec
-        heartbeat_interval_ms=int(kafka_cfg.get('heartbeat_interval_ms', 10000)),    # 10 sec
-        **consumer_kwargs,
-    )
+    if not external_consumer:
+        _log(f"Connecting Kafka consumer: topic='{kafka_cfg['training_topic']}', consumer_group='{consumer_group}', poll_timeout_ms={poll_timeout_ms}")
+        consumer_kwargs = build_client_kwargs(kafka_cfg, "consumer")
+        consumer = KafkaConsumer(
+            kafka_cfg['training_topic'],
+            group_id=consumer_group,
+            auto_offset_reset="earliest",
+            # max_poll_interval_ms: how long poll() can be absent before the broker
+            # evicts this consumer from the group. Training pauses during eval
+            # (especially qualitative eval with consistency_runs), so we set this
+            # generously. Default is 300,000 ms (5 min) which is too short.
+            max_poll_interval_ms=int(kafka_cfg.get('max_poll_interval_ms', 1800000)),   # 30 min
+            session_timeout_ms=int(kafka_cfg.get('session_timeout_ms', 30000)),          # 30 sec
+            heartbeat_interval_ms=int(kafka_cfg.get('heartbeat_interval_ms', 10000)),    # 10 sec
+            **consumer_kwargs,
+        )
 
-    # Force partition assignment and log it (otherwise first poll() does it silently)
-    _log("Waiting for Kafka partition assignment...")
-    consumer.poll(timeout_ms=0)  # triggers group join / rebalance
+        # Force partition assignment and log it (otherwise first poll() does it silently)
+        _log("Waiting for Kafka partition assignment...")
+        consumer.poll(timeout_ms=0)  # triggers group join / rebalance
     assigned = consumer.assignment()
     _log(f"Partition assignment: {assigned if assigned else '(none yet — will assign on next poll)'}")
 
@@ -859,7 +915,8 @@ def train_model(config, config_path: str = "(unknown)", cli_device: Optional[str
     scheduler = build_lr_scheduler(optimizer, config)
     
     # Instantiate our Kafka producer for LoRA updates.
-    lora_producer = LoRAProducer(config) if kafka_cfg.get('enable_lora_streaming', True) else None
+    if lora_producer is None:
+        lora_producer = LoRAProducer(config) if kafka_cfg.get('enable_lora_streaming', True) else None
 
     # Dead-letter producer if dead_letter_topic is configured
     dead_letter_topic = kafka_cfg.get("dead_letter_topic")
@@ -919,6 +976,14 @@ def train_model(config, config_path: str = "(unknown)", cli_device: Optional[str
     else:
         _log("Checkpoint saving disabled (save_checkpoints.enabled: false).")
     
+    # Promotion gate (optional). Disabled or absent: gate_ctl is None and nothing below changes behaviour.
+    gate_ctl = None
+    if gate_cfg_raw.get("enabled"):
+        gate_ctl = _gate_hook.build_gate(
+            config, tokenizer=tokenizer, device=device, lora_config=lora_config, model_name=model_name, log=_log,
+            load_base=lambda: AutoModelForCausalLM.from_pretrained(model_name, torch_dtype=dtype, device_map="auto", revision=model_revision))
+    last_gate_step = 0
+
     # Set up timing for sending weights
     last_send_time = time.time()
     weight_push_interval = training_cfg.get('weight_push_interval', 60)
@@ -957,6 +1022,41 @@ def train_model(config, config_path: str = "(unknown)", cli_device: Optional[str
         _log(f"Test mode: will train until all data is consumed (max_steps ignored, EOF is the stop signal).")
     else:
         _log(f"Normal mode: will train up to {training_args.max_steps} steps.")
+
+    if gate_ctl is not None:
+        if resume_state is not None:
+            _c = _gate_hook.restore_into(resume_state, model=model, optimizer=optimizer, scheduler=scheduler, scaler=precision_mgr.scaler, gate=gate_ctl)
+            optimization_step, total_messages_seen = int(_c["optimization_step"]), int(_c["total_messages_seen"])
+            grad_accum_counter, last_gate_step = int(_c["grad_accum_counter"]), optimization_step
+            _tp = next(iter(consumer.assignment()))
+            if consumer.position(_tp) >= consumer.end_offsets([_tp]).get(_tp, 0):
+                eof_received = True          # the saved boundary was at the very end: nothing is left, and the marker was already seen
+            _log(f"Resumed: optimization_step={optimization_step}, records seen={total_messages_seen}, consumer offset={consumer.position(_tp)}. "
+                 "GPU kernels are not bit-deterministic, so the continuation can differ from an uninterrupted run in the last digits.")
+        else:
+            gate_ctl.start(_gate_hook.S.snapshot_adapter(model), step=0)
+
+    def _run_gate(step, final=False):
+        """Gate check at an optimizer-step boundary: score the candidate on a separate model, publish only an approved version."""
+        nonlocal last_gate_step
+        state = _gate_hook.S.snapshot_adapter(model)
+        outcome = gate_ctl.check(step, state)
+        last_gate_step = step
+        verdicts = {name: d.get("status") for name, d in outcome.decisions.items()}
+        _log(f"[GATE] step {step}: {verdicts} served={outcome.served} wall={outcome.wall_s:.1f}s" + (f" ERROR={outcome.error}" if outcome.error else ""))
+        if outcome.publish is not None:
+            if lora_producer is None:
+                _log(f"[GATE] {outcome.publish.version} approved but LoRA streaming is off: nothing published.")
+            else:
+                lora_producer.send_weights(outcome.publish.state, step_id=step, run_id=getattr(lora_producer, "run_id", None), seq=step,
+                                           gate=outcome.publish.gate_block)
+        if gate_ctl.s.save_run_state and not final and gate_run_state_path:
+            _tp = next(iter(consumer.assignment()))
+            _gate_hook.save_run_state(
+                gate_run_state_path, model_state=state, optimizer=optimizer, scheduler=scheduler, scaler=precision_mgr.scaler, gate=gate_ctl,
+                counters={"optimization_step": step, "total_messages_seen": total_messages_seen, "grad_accum_counter": grad_accum_counter,
+                          "consumer_offset": int(consumer.position(_tp))})
+        return outcome
 
     def _log_eval(step):
         """Run quantitative evaluation and write its metrics to the CSV.
@@ -1104,6 +1204,9 @@ def train_model(config, config_path: str = "(unknown)", cli_device: Optional[str
                                 _log("Received end-of-stream marker from producer.")
                             continue
 
+                        if gate_ctl is not None:
+                            gate_ctl.observe(sample_data)
+
                         if "target" in sample_data:
                             sample_data["target"] = _apply_label_map_if_configured(
                                 sample_data.get("target"),
@@ -1224,6 +1327,11 @@ def train_model(config, config_path: str = "(unknown)", cli_device: Optional[str
                 accumulated_loss = 0.0
                 step_start = time.time()
 
+                # Promotion gate: only at an optimizer-step boundary (gradients are zeroed), never inside accumulation.
+                if gate_ctl is not None and gate_ctl.due(optimization_step):
+                    _run_gate(optimization_step)
+                    step_start = time.time()
+
                 # Periodic quantitative evaluation
                 if evaluator.enabled and optimization_step % evaluator.eval_interval == 0:
                     _log_eval(optimization_step)
@@ -1242,8 +1350,9 @@ def train_model(config, config_path: str = "(unknown)", cli_device: Optional[str
                     torch.cuda.empty_cache()
 
             # Every weight_push_interval seconds, send the current LoRA adapter weights.
-            if time.time() - last_send_time >= weight_push_interval:
-                if kafka_cfg.get('enable_lora_streaming', True):
+            # With the gate on, publishing is decided by the gate at step boundaries; the unconditional timer push is off.
+            if gate_ctl is None and time.time() - last_send_time >= weight_push_interval:
+                if lora_producer is not None:
                     _log(f"{weight_push_interval}s elapsed at optimization step {optimization_step}. Sending adapter weights...")
                     lora_producer.send_weights(
                         get_peft_model_state_dict(model),
@@ -1294,14 +1403,21 @@ def train_model(config, config_path: str = "(unknown)", cli_device: Optional[str
 
     # 2. Send final LoRA weights + done signal to inference server via Kafka (if enabled).
     try:
-        if kafka_cfg.get('enable_lora_streaming', True) and loop_error is None:
-            _log("Training complete. Sending final adapter weights.")
-            lora_producer.send_weights(
-                get_peft_model_state_dict(model),
-                step_id=optimization_step,
-                run_id=getattr(lora_producer, "run_id", None),
-                seq=optimization_step,
-            )
+        if lora_producer is not None and loop_error is None:
+            if gate_ctl is not None:
+                if optimization_step > last_gate_step and not interrupted:
+                    _log("Training complete. Final gate check on the last candidate.")
+                    _run_gate(optimization_step, final=True)
+                else:
+                    _log("Training complete. The last candidate was already checked (or the run was interrupted): no further push.")
+            else:
+                _log("Training complete. Sending final adapter weights.")
+                lora_producer.send_weights(
+                    get_peft_model_state_dict(model),
+                    step_id=optimization_step,
+                    run_id=getattr(lora_producer, "run_id", None),
+                    seq=optimization_step,
+                )
             lora_producer.send_done_signal()
         else:
             _log("Training complete. LoRA streaming disabled, skipping final Kafka push.")
