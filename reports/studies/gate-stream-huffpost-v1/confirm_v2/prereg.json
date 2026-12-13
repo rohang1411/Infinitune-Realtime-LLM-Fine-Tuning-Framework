@@ -1,0 +1,141 @@
+{
+  "R": 6,
+  "alpha": 0.05,
+  "calibration_caveat": "A small sample (about 8 candidates x 3 lags) chose these margins; they are pre-declared, not optimised on the evaluation segment.",
+  "code_commit": "b86e04ab2864f8cdf220c0a585529b3cdcdf8b4a",
+  "data_check_vs_v1": {
+    "compared": true,
+    "files": [
+      "eval_sets/anchor.jsonl",
+      "eval_sets/fresh.jsonl",
+      "eval_sets/monitor.jsonl",
+      "streams/train_clean.jsonl"
+    ],
+    "raw_sha256": "2cfc51fa4a82a96ecbe251fa383737aa1dea2e0a517f61dece633fcc25a4a065"
+  },
+  "design": "v2",
+  "design_note": "designed after seeing the first experiment's seeds 42-44; the seeds here are new, the dataset and the injected-damage windows' construction are the same",
+  "draws": 4000,
+  "every_k_steps": 100,
+  "experiment": "gate-stream-huffpost-v2",
+  "frozen_at": "2026-12-13 09:36:20",
+  "inherits": {
+    "prereg": "reports/studies/gate-stream-huffpost-v1/main_run/prereg.json",
+    "sha256": "3aecee1dfe4475509f973fc9a88334df6198c3a80545ffd3bd9b567d9fe7fd61",
+    "what": "margins, R, drift probe (79.8% in 2012 to 46.5% in 2017), calibration; none of it is re-measured"
+  },
+  "injection_check": {
+    "all_reach": true,
+    "windows": [
+      {
+        "kind": "rotate60",
+        "n_candidates": 4,
+        "reaches_minus_3_points": true,
+        "start_step": 200,
+        "worst_delta_E": -0.26055045871559634
+      },
+      {
+        "kind": "single_shuffled",
+        "n_candidates": 5,
+        "reaches_minus_3_points": true,
+        "start_step": 400,
+        "worst_delta_E": -0.2220039292730845
+      }
+    ]
+  },
+  "margins": {
+    "A_no_gate": null,
+    "C_two_set": {
+      "inherited": true,
+      "m_a": 0.01,
+      "m_f": 0.01,
+      "status": "both_conditions_met"
+    },
+    "D_fresh_only": {
+      "inherited": true,
+      "m_f": 0.01,
+      "note": "ablation; uses C's fresh margin, not separately calibrated"
+    },
+    "F_two_set_lagged": {
+      "anchor": "lagged",
+      "lagged_width_days": 365,
+      "m_a": 0.01,
+      "m_f": 0.01,
+      "note": "the SAME margins as C; only the source of the anchor set differs"
+    },
+    "G_two_set_wide_anchor": {
+      "anchor": "fixed",
+      "exploratory": true,
+      "m_a": 0.2,
+      "m_f": 0.01,
+      "note": "anchor margin chosen after the first experiment (post hoc); descriptive only, not part of any hypothesis"
+    }
+  },
+  "multiplicity": "holm",
+  "n_anchor": 500,
+  "n_fresh": 500,
+  "prep_manifest_sha256": "96918821b00737f123fa2d3bfe727ab86d78245a5b8c513d9373d0dbf86f1a75",
+  "primary_endpoint": "mean served accuracy over the evaluation segment, paired by check, per seed",
+  "records_per_step": 16,
+  "seeds": [
+    45,
+    46,
+    47
+  ],
+  "settings": {
+    "ablation_d": true,
+    "accum": 2,
+    "alpha": 0.05,
+    "batch_size": 8,
+    "cleanup_every_steps": 50,
+    "design": "v2",
+    "device": null,
+    "draws": 4000,
+    "eof_empty_polls": 2,
+    "every_k_steps": 100,
+    "exploratory_arms": true,
+    "gate_batch_size": 32,
+    "gradient_checkpointing": false,
+    "inherit_prereg": "reports/studies/gate-stream-huffpost-v1/main_run/prereg.json",
+    "lagged_width_days": 365,
+    "lora_alpha": 32,
+    "lora_dropout": 0.05,
+    "lora_r": 16,
+    "lr": 0.0002,
+    "max_gpu_hours": 3.0,
+    "max_seq_length": 128,
+    "max_staleness_steps": 600,
+    "min_anchor_rows": 600,
+    "min_fresh_rows": 600,
+    "model": "Qwen/Qwen2.5-0.5B-Instruct",
+    "multiplicity": "holm",
+    "n_anchor": 500,
+    "n_fresh": 500,
+    "n_fresh_max": 800,
+    "precision": "fp16",
+    "probe_eval_rows": 600,
+    "probe_max_rows": 5760,
+    "prompt_template": "Headline: {{ input }}\nCategory:",
+    "response_template": " {{ target }}",
+    "seeds": [
+      45,
+      46,
+      47
+    ],
+    "speed": "auto",
+    "target_modules": [
+      "q_proj",
+      "k_proj",
+      "v_proj",
+      "o_proj",
+      "gate_proj",
+      "up_proj",
+      "down_proj"
+    ],
+    "warmup_steps": 20,
+    "wide_anchor_margin": 0.2
+  },
+  "sha256": "89395bc3262fe4221727348b3e5605813459afe1c5c7ad10deca8c8c0f7b7946",
+  "static_document": "docs/ImplementationPlan/PREREG-gate-stream-v2.md",
+  "static_document_sha256": "936ec040118b79fd4adb241dc3cab8808a664efc4e0cac9355919dc07d3c87e8"
+}

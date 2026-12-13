@@ -1,0 +1,9 @@
+{
+ "created_utc": "2026-12-13T10:34:13Z",
+ "files": 60,
+ "experiment": "v2",
+ "run_progress_last_check_step": {
+  "runs/seed_45": 2927
+ },
+ "note": "drop this zip into /content on a fresh VM and run the notebook again; it resumes from the saved boundary"
+}
