@@ -3,6 +3,8 @@ autosave, explain every exit code in plain words, and write the small results zi
 
 Campaigns: ``gate-stream`` (preflight, speed probe, drift probe, calibration, pre-registration, three seeds in-process, analysis), ``gate-stream-kafka`` (arm C through a real broker; the speed
 probe first, if it has not run on this machine) and ``gate-stream-analyze`` (re-run the analysis and the margin sweep from the saved scores: no GPU, a minute or two).
+``gate-stream-v2`` is the confirmation run (new seeds, a moving "recent past" anchor; docs/ImplementationPlan/PREREG-gate-stream-v2.md). It runs alone, in its own work folder, and never
+restores a progress zip of the first experiment.
 """
 
 from __future__ import annotations
@@ -25,8 +27,8 @@ EXIT_TEXT: Dict[int, str] = {
         "Nothing more was run. Send back gate_stream_results.zip: the probe numbers are the finding."),
     4: "The live Kafka run failed. The message above says which process failed and shows its log. Send back gate_stream_results.zip and the red text.",
     5: "The live Kafka run finished but one or more verification checks FAILED. That is a finding, not a crash: send back gate_stream_results.zip (LIVE_REPORT.md lists the checks).",
-    6: ("STOPPED BY THE GPU-HOURS CEILING. The speed measured on this GPU predicts more than the approved 4 hours. Nothing more was run. "
-        "Send back gate_stream_results.zip (budget_estimate.json has the numbers) and wait for a go-ahead."),
+    6: ("STOPPED BY THE GPU-HOURS CEILING. The speed measured on this GPU predicts more than the hours that were approved (4 for the first experiment, 3 for the confirmation run). "
+        "Nothing more was run. Send back the results zip (budget_estimate.json has the numbers) and wait for a go-ahead."),
     7: "STOPPED BY THE PREFLIGHT: a basic check on the real model failed (listed above). Send back the red text and gate_stream_results.zip; no long run was started.",
 }
 
@@ -50,13 +52,19 @@ def run_gate_stream(campaigns: Sequence[str], *, seeds: Sequence[int], work: Pat
                     java: Callable[[Sequence[str]], int] = lambda cmd: subprocess.call(list(cmd)), extra_settings: Optional[Dict[str, Any]] = None,
                     approved_gpu_hours: float = 4.0) -> int:
     """Returns the exit code of the first campaign that did not finish (or 0)."""
-    unknown = [c for c in campaigns if c not in ("gate-stream", "gate-stream-kafka", "gate-stream-analyze")]
+    unknown = [c for c in campaigns if c not in ("gate-stream", "gate-stream-kafka", "gate-stream-analyze", "gate-stream-v2")]
     if unknown:
-        raise ValueError(f"unknown gate-stream campaign(s) {unknown}; use 'gate-stream', 'gate-stream-kafka' and/or 'gate-stream-analyze'")
+        raise ValueError(f"unknown gate-stream campaign(s) {unknown}; use 'gate-stream', 'gate-stream-kafka', 'gate-stream-analyze' and/or 'gate-stream-v2'")
+    v2 = "gate-stream-v2" in campaigns
+    if v2 and list(campaigns) != ["gate-stream-v2"]:
+        raise ValueError("'gate-stream-v2' (the confirmation run) runs alone, in its own work folder: set CAMPAIGNS = [\"gate-stream-v2\"] and nothing else")
+    experiment = "v2" if v2 else "v1"
     work, saves = Path(work), Path(saves)
     saves.mkdir(parents=True, exist_ok=True)
     base = list(base_cmd or [sys.executable, "-m", "infinitune.streaming.experiment"])
-    zip_in = CR.newest_progress_zip(list(search_zips))
+    zip_in = CR.newest_progress_zip(list(search_zips), experiment=experiment)
+    if zip_in is None and CR.newest_progress_zip(list(search_zips)) is not None:
+        _say(f"[resume] progress zips of the OTHER experiment are in /content and are ignored (this campaign is the {'confirmation run' if v2 else 'first experiment'})")
     if (work / "stages").is_dir() and any((work / "stages").iterdir()):
         _say(f"[resume] {work} already holds progress from this session; continuing it" + (f" (the zip {zip_in.name} in /content is not used)" if zip_in else ""))
     elif zip_in is not None:
@@ -64,7 +72,11 @@ def run_gate_stream(campaigns: Sequence[str], *, seeds: Sequence[int], work: Pat
     else:
         _say("[resume] no progress zip found in /content: starting from the beginning")
     work.mkdir(parents=True, exist_ok=True)
-    settings = {"seeds": list(seeds), **(extra_settings or {})}
+    if v2:
+        if CR.experiment_of(work) != "v2" and (work / "stages").is_dir() and any((work / "stages").iterdir()):
+            raise RuntimeError(f"{work} holds progress of the first experiment, not of the confirmation run; use a different work folder")
+        (work / "EXPERIMENT.txt").write_text("v2\n", encoding="utf-8")
+    settings = {"seeds": list(seeds), **({"design": "v2", "max_gpu_hours": 3.0} if v2 else {}), **(extra_settings or {})}
     sj = work / "settings_notebook.json"
     sj.write_text(json.dumps(settings), encoding="utf-8")
     env = {**os.environ, "PYTHONUNBUFFERED": "1", "TOKENIZERS_PARALLELISM": "false", "INFINITUNE_BUDGET_APPROVED_H": str(float(approved_gpu_hours))}
@@ -73,7 +85,7 @@ def run_gate_stream(campaigns: Sequence[str], *, seeds: Sequence[int], work: Pat
     code = 0
     for camp in campaigns:
         common = ["--workdir", str(work), "--settings-json", str(sj)]
-        if camp == "gate-stream":
+        if camp in ("gate-stream", "gate-stream-v2"):
             cmd = base + ["all"] + common
             if not (work / "stages" / "prepare.done").is_file():
                 info = fetch(work / "raw", log=_say)
@@ -102,7 +114,7 @@ def run_gate_stream(campaigns: Sequence[str], *, seeds: Sequence[int], work: Pat
         _say(f"\n===== {camp}: exit code {code} after {(time.time() - t0) / 60:.1f} min: {EXIT_TEXT.get(code, 'FAILED (see the red text above)')} =====")
         if code != 0:
             break
-    z, size, n = CR.make_progress_zip(work, results_dir, "gate_stream_results.zip", results_only=True)
+    z, size, n = CR.make_progress_zip(work, results_dir, "gate_stream_v2_results.zip" if v2 else "gate_stream_results.zip", results_only=True)
     _say(f"\nresults zip for sending back: {z} ({size / 1e6:.1f} MB, {n} files)")
     if download is not None:
         try:

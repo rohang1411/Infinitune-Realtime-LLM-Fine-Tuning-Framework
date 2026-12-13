@@ -15,10 +15,11 @@ Found on the way: `trainer.py` on `main` could not publish any protocol v2 adapt
 | Data prep for HuffPost (pools by hash, near-duplicate removal, leak guard, injections), scorer, analysis, pre-registration freezing | TESTED on a synthetic file shaped like the release |
 | Real broker + `producer.py` + `trainer.py` + `inference.py` + client, checks V0 to V7 | **MEASURED on a toy model and synthetic data** (cloud container, CPU): 10 of 10 checks, decisions and adapters identical to the in-process run. `reports/studies/gate-stream-huffpost-v1/kafka_smoke/` |
 | Resume from a progress zip on a fresh folder | MEASURED (toy, CPU): identical decisions and digests to an uninterrupted run |
-| Colab notebook campaigns, autosave and download, GPU-hours ceiling, preflight | TESTED with stand-ins; **never run on Colab** |
+| Colab notebook campaigns, autosave and download, GPU-hours ceiling, preflight, speed probe, Kafka campaign | **MEASURED** (ran on a Colab L4 on 2026-12-12 and 2026-12-13) |
 | Drift probe on HuffPost | **MEASURED** (Colab T4, 2026-12-13): 79.8% in 2012 to 46.5% in 2017 for a model that is never updated; 72.7% when trained on 2016 |
 | Calibration, pre-registration, arms A/B/C/D on HuffPost with Qwen2.5-0.5B, 3 seeds (42, 43, 44), damage injections | **MEASURED** (in-process transport, not Kafka). Results below |
-| Arm C through a real broker on HuffPost | **NOT RUN** |
+| Arm C through a real broker on HuffPost (seed 42, Colab L4, 2026-12-13) | **MEASURED**: all 10 delivery checks passed; every gate decision identical to the in-process run. Results below |
+| Speed probe on the L4 | **MEASURED**: training 2.4 times faster per step with the same adapter. Below |
 | Hypotheses H1, H2, H3 | **MEASURED: none of the three holds** (below) |
 
 ## Results of the main run (MEASURED, in-process transport)
@@ -49,6 +50,36 @@ What the data say, without going beyond them:
 
 Limits: three seeds are shown one by one, never averaged into an interval; intervals above are test-sample noise only; the candidates are shared by all arms (one training run per seed), so B, C and D are what those policies would have served over the same candidates.
 
+## Through a real Kafka broker, and the speed probe (MEASURED, 2026-12-13, Colab L4)
+
+Raw files: `reports/studies/gate-stream-huffpost-v1/kafka_run/seed_42/` (`LIVE_REPORT.md`, `run_meta.json` with `transport: kafka`) and `.../speed_probe/`. Same pre-registration (`3aecee1dfe44`), seed 42.
+
+- **Delivery: 10 of 10 checks passed.** The client got 2105 answers with 0 failed requests; it was served `v0_base`, then `step_800`, the only version the two-set gate approved (29 refused). Every answer's header and body named the same version, no refused version reached the topic or a client, the server's adapter digest equalled the registry's, no rebalance, all 46,890 training records reached the trainer.
+- **Same decisions as the in-process run:** all 120 gate decisions identical and all 124 candidate adapters bit-identical, although this run used different speed settings (below). On a GPU that is stronger than expected; it is evidence that those settings do not change what is computed.
+- **Quality of the published arm C in this run:** served accuracy 67.2%, one promotion, 22 refusals, 0 of 6 harmful promoted, 13 of 14 improving candidates refused, 0 damaged-exposure checks, oldest served version 2000 steps behind. The same as the in-process seed 42 (this is the same decision sequence). So the finding does not depend on the transport.
+- **The looser-margin test did not help (exploratory, one seed, chosen after the main results):** two shadow arms with anchor margin 0.05 and 0.10 made exactly the same promotions as arm C (1 promotion, 22 refusals, 67.2%). So the "margin is too strict" explanation I offered earlier is **not supported** by a path-consistent run.
+- **What the data show instead:** the candidates that were refused for being worse on the 2012 to 2013 anchor are often much better on the current data. In 11 checks the only refusal reason was `anchor_inferior`; in those the candidate was +5.1 to +13.8 points better than the incumbent on the monitor set and 8.1 to 18.5 points worse on the anchor. A margin of 0.10 cannot cover that. Reading: under strong drift a good new model must forget some of the old regime, so an anchor built from the old regime blocks it. This is an interpretation from one seed (all numbers from `kafka_run/seed_42/gate/gate_decisions.jsonl`); it is not yet tested by a run that changes the anchor.
+- **Pair-level margin sweep** (`main_run/results/margin_sweep.md`, three seeds): at anchor margin 0.10 the two-set rule still promoted none of the 14, 16 and 13 harmful pairs and 10 of 32, 11 of 40 and 13 of 34 improving pairs. Pair level only, not a counterfactual path.
+
+**Speed probe (L4, 36 steps per variant, same data and seed):**
+
+| variant | seconds per step | adapter distance from the as-run adapter |
+|---|---|---|
+| as run in the pre-registered runs (cleanup and GPU-cache emptying every step, activations recomputed) | 1.085 | 0 |
+| cleanup every 50 steps | 0.773 | 0.0000 |
+| cleanup every 50 steps, no activation recomputation (adopted) | 0.452 | 0.0000 |
+| one micro-batch of 16 instead of two of 8 (changes the maths; measured only, not adopted) | 0.244 | not compared |
+
+Gate scoring at batch 32, 64, 128 took 2.1, 1.9 and 2.0 s for the probe rows with 100% identical predictions: no gain, so it stayed at 32. In the Kafka run the trainer logged about 0.46 s per step (against about 1.1 s) and the whole run took 45.5 minutes; the gate (1275 s, with two extra arms) is now the largest single cost.
+
+## Next: the confirmation run with a moving anchor (NOT RUN)
+
+Written down before any run in `docs/ImplementationPlan/PREREG-gate-stream-v2.md`. One change from the first experiment: arm F is the two-set gate with the same margins as C, but its second set is a moving
+window of the recent past (the 365 days before the fresh window) instead of the fixed 2012 to 2013 anchor. New seeds 45, 46, 47, same data, in-process (not Kafka). Arms A, C (reference), D (reference), F (under test)
+and G (fixed anchor, margin 0.20, exploratory). Hypotheses H4 (F still blocks damage), H5 (F no longer refuses most good updates) and H6 (F serves at least 2 points better than C in 2 of 3 seeds) are defined there;
+all three must hold for the run to count as a success. Estimated about 2.5 GPU-hours on an L4 with a stop at 3 h; started from the notebook with `CAMPAIGNS = ["gate-stream-v2"]`. **No number from it exists yet.**
+It tests an interpretation (the old anchor blocks adapting) that so far rests on one seed of one run.
+
 ## How to run the real experiment
 
 Click-by-click steps are at the top of `notebooks/infinitune_bench_colab.ipynb` (section "Promotion gate in the live stream"). In short: T4 runtime, `CAMPAIGNS = ["gate-stream"]`, Run all, allow the browser's multiple-download prompt, keep the newest `progress_*.zip`, send back `gate_stream_results.zip`. Then `CAMPAIGNS = ["gate-stream-analyze", "gate-stream-kafka"]` (restart the session first) for the margin sweep and the broker run (1 to 1.5 hours). The run stops and says why in four cases: the drift probe says there is not enough drift (exit 3), the speed predicts more than 4 GPU-hours (6), the preflight on the real model fails (7), the Kafka verification fails (5).
@@ -64,7 +95,7 @@ Same thing from a shell on a GPU machine: `python -m infinitune.streaming.experi
 
 ## Things to know before quoting anything
 
-- The HuffPost numbers are in the section above and in `reports/studies/gate-stream-huffpost-v1/main_run/`. The only measured statements about the Kafka path are the delivery checks (V0 to V7) on a toy model; no HuffPost run has gone through a broker yet.
+- The HuffPost numbers are in the sections above and in `reports/studies/gate-stream-huffpost-v1/main_run/` (in-process, three seeds) and `kafka_run/` (through a broker, seed 42 only).
 - Never pair a quality number with "via Kafka" unless the run's `run_meta.json` says `transport: kafka`. The report generator prints the transport beside every number.
 - The licence sources for the dataset disagree (Wild-Time README: CC0; Hugging Face mirror: cc-by-4.0). Both are recorded. Check the Kaggle page before redistributing the data.
 - Margins are chosen on a small calibration segment (2012 to 2013) by one rule for every arm; where the rule cannot be met, the shortfall is reported and not tuned away.

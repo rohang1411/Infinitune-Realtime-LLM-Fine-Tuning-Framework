@@ -58,6 +58,7 @@ class PolicySpec:
     publish: bool = False
     m_f: float = 0.03
     m_a: float = 0.03
+    anchor: str = "fixed"            # "fixed": the early anchor set; "lagged": a moving window of the recent past, just before the fresh window (pools.lagged_window)
 
     def two_set_config(self, s: "GateSettings") -> TwoSetGateConfig:
         return TwoSetGateConfig(m_f=self.m_f, m_a=self.m_a, alpha=s.alpha, min_n_fresh=s.n_fresh, min_n_anchor=s.n_anchor, draws=s.draws, seed=s.seed,
@@ -87,6 +88,7 @@ class GateSettings:
     max_consecutive_errors: int = 3
     batch_size: int = 32
     record_lags: int = 3
+    lagged_width_days: int = 365         # width of the moving "recent past" window used by policies with anchor: lagged
     save_run_state: bool = True          # write run_state.pt at every gate check so a disconnected run can resume
     resume: bool = False                 # continue from out_dir/run_state.pt when it exists
     monitor: Dict[str, Any] = field(default_factory=lambda: {"enabled": True, "horizon_days": 183})
@@ -126,6 +128,8 @@ def parse_gate_config(raw: Optional[Dict[str, Any]], *, default_out_dir: str = "
             p.setdefault("m_f" if p.get("type") == "fresh_only" else "m_a", m)
         if p.get("type") not in POLICY_TYPES:
             raise GateConfigError(f"policy type must be one of {POLICY_TYPES}, got {p.get('type')!r}")
+        if p.get("anchor", "fixed") not in ("fixed", "lagged"):
+            raise GateConfigError(f"policy {p.get('name')}: anchor must be 'fixed' or 'lagged', got {p.get('anchor')!r}")
         s.policies.append(PolicySpec(**p))
     s.out_dir = s.out_dir or default_out_dir
     if not s.enabled:
@@ -156,7 +160,11 @@ def parse_gate_config(raw: Optional[Dict[str, Any]], *, default_out_dir: str = "
         problems.append("at most one policy may publish")
     if not s.record_only and s.policies and not any(p.publish for p in s.policies):
         problems.append("no policy has publish: true, so nothing would ever be sent to the server")
+    if s.lagged_width_days < 1:
+        problems.append("lagged_width_days must be >= 1")
     for p in s.policies:
+        if p.anchor == "lagged" and p.type not in ("two_set", "anchor_only"):
+            problems.append(f"policy {p.name}: anchor: lagged only applies to two_set and anchor_only policies")
         if p.m_f < 0 or p.m_a < 0:
             problems.append(f"policy {p.name}: margins must be >= 0")
     if problems:
@@ -313,16 +321,21 @@ class GateController:
         self.states[version] = state
         record_only = self.s.record_only
         uses_fresh = record_only or any(p.type in ("two_set", "fresh_only") for p in self.s.policies)
-        uses_anchor = record_only or any(p.type in ("two_set", "anchor_only") for p in self.s.policies)
+        uses_anchor = record_only or any(p.type in ("two_set", "anchor_only") and p.anchor == "fixed" for p in self.s.policies)
+        uses_lagged = (not record_only) and any(p.type in ("two_set", "anchor_only") and p.anchor == "lagged" for p in self.s.policies)
         fresh_rows, finfo = P.fresh_window(self.fresh_rows, self.clock, window_days=self.s.window_days, max_window_days=self.s.max_window_days,
                                            n_fresh=self.s.n_fresh, n_fresh_max=self.s.n_fresh_max) if uses_fresh else ([], {})
         anchor_ok = bool(self.anchor_rows) and (record_only or P.anchor_usable(self.anchor_rows, self.clock))
+        lagged_rows, linfo = (P.lagged_window(self.fresh_rows, self.clock, fresh_window_days=int(finfo.get("window_days", self.s.window_days)), width_days=self.s.lagged_width_days,
+                                              n=self.s.n_anchor, n_max=self.s.n_fresh_max) if uses_lagged and finfo else ([], {}))
         mon_rows, minfo = P.monitor_window(self.monitor_rows, self.clock, int(self.s.monitor.get("horizon_days", 183))) if self.s.monitor.get("enabled", True) else ([], {})
         sets: Dict[str, Sequence[Dict[str, Any]]] = {}
         if fresh_rows:
             sets["fresh"] = fresh_rows
         if uses_anchor and anchor_ok:
             sets["anchor"] = self.anchor_rows
+        if lagged_rows and linfo.get("sufficient"):
+            sets["lagged"] = lagged_rows
         if mon_rows:
             sets["monitor"] = mon_rows
         refs = list(self.lag_versions[-self.s.record_lags:]) if record_only else []
@@ -339,7 +352,7 @@ class GateController:
             scores_npz[f"ids|{name}"] = np.array([r["id"] for r in rows])
         np.savez_compressed(self.out / "scores" / f"check_{step:07d}.npz", **scores_npz)
         set_shas = {name: cache[(version, name)].set_sha for name in sets}
-        info = {"fresh_window": finfo, "monitor_window": minfo, "anchor_usable": anchor_ok, "set_shas": set_shas}
+        info = {"fresh_window": finfo, "monitor_window": minfo, "anchor_usable": anchor_ok, "set_shas": set_shas, **({"lagged_window": linfo} if uses_lagged else {})}
         cand = {name: cache[(version, name)] for name in sets}
         out.served = {}
         if record_only:
@@ -392,9 +405,10 @@ class GateController:
             else:
                 unavailable["fresh"] = "insufficient_rows"
         if cfg.use_anchor:
-            if "anchor" in sets and anchor_ok:
-                c, i = cache[(version, "anchor")], cache[(live_v, "anchor")]
-                anchor = SetScores("anchor", list(c.correct), list(i.correct), c.set_sha, i.set_sha)
+            src = "lagged" if p.anchor == "lagged" else "anchor"
+            if src in sets and (anchor_ok or src == "lagged"):
+                c, i = cache[(version, src)], cache[(live_v, src)]
+                anchor = SetScores("anchor", list(c.correct), list(i.correct), c.set_sha, i.set_sha)           # the gate's check is named "anchor" whichever set plays that part
             else:
                 unavailable["anchor"] = "anchor_not_ready"
         return evaluate_two_set_gate(fresh, anchor, cfg, unavailable=unavailable)
@@ -404,7 +418,7 @@ class GateController:
         reg_entry = json.dumps(self.registries[p.name].versions[version], sort_keys=True, default=str).encode("utf-8")
         import hashlib
         return {"version": version, "decision_id": f"{p.name}:{step}", "policy": p.name, "approved": True, "scorer": self.spec.scorer,
-                "registry_sha": hashlib.sha256(reg_entry).hexdigest(), "eval_sets": {k: v for k, v in set_shas.items() if k in ("fresh", "anchor")},
+                "registry_sha": hashlib.sha256(reg_entry).hexdigest(), "eval_sets": {k: v for k, v in set_shas.items() if k in ("fresh", "anchor", "lagged")},
                 "deltas": deltas, "alpha": self.s.alpha, "margins": {"fresh": p.m_f, "anchor": p.m_a}}
 
     def _prune(self) -> None:

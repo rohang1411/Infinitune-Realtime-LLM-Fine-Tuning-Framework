@@ -1,0 +1,769 @@
+{
+  "format": 1,
+  "versions": {
+    "step_0": {
+      "adapter_sha": "b3fc8476add14fdd27656207d68977e2afc71f3b15367f765aac954f33f7b2aa",
+      "template_hash": "b0a96c7a7dc4b8892f4a69f83b39ce26a0393753eef49efe155d3bc35001fca7",
+      "base_model": "Qwen/Qwen2.5-0.5B-Instruct",
+      "metrics": {
+        "initial": true
+      },
+      "registered": 1797143588.7977405,
+      "adapter_path": null,
+      "run_id": null
+    },
+    "step_100": {
+      "adapter_sha": "4283d0e170ef3b0943ebb9814a44b8c8b4ce3f13bf23cdc6cff6518dc19ee557",
+      "template_hash": "b0a96c7a7dc4b8892f4a69f83b39ce26a0393753eef49efe155d3bc35001fca7",
+      "base_model": "Qwen/Qwen2.5-0.5B-Instruct",
+      "metrics": {
+        "fresh": 0.8,
+        "monitor": 0.8278688524590164,
+        "decision": "refused"
+      },
+      "registered": 1797143653.650836,
+      "adapter_path": null,
+      "run_id": null
+    },
+    "step_200": {
+      "adapter_sha": "34efcf89def2cedbef35505ef910ef337bd216219b8309bf40376249658b7c41",
+      "template_hash": "b0a96c7a7dc4b8892f4a69f83b39ce26a0393753eef49efe155d3bc35001fca7",
+      "base_model": "Qwen/Qwen2.5-0.5B-Instruct",
+      "metrics": {
+        "fresh": 0.7777777777777778,
+        "monitor": 0.7853211009174312,
+        "decision": "refused"
+      },
+      "registered": 1797143726.2619958,
+      "adapter_path": null,
+      "run_id": null
+    },
+    "step_300": {
+      "adapter_sha": "7c04268876fadb4737b6f5b7762f922b8828264bf468516bdb4f4eca82606cbd",
+      "template_hash": "b0a96c7a7dc4b8892f4a69f83b39ce26a0393753eef49efe155d3bc35001fca7",
+      "base_model": "Qwen/Qwen2.5-0.5B-Instruct",
+      "metrics": {
+        "fresh": 0.7950191570881227,
+        "monitor": 0.7871485943775101,
+        "decision": "promoted"
+      },
+      "registered": 1797143800.8263698,
+      "adapter_path": null,
+      "run_id": null
+    },
+    "step_400": {
+      "adapter_sha": "424c8a343268da975a969dd679763dc3dd21f5b1d55de0156b6724e69bff8a19",
+      "template_hash": "b0a96c7a7dc4b8892f4a69f83b39ce26a0393753eef49efe155d3bc35001fca7",
+      "base_model": "Qwen/Qwen2.5-0.5B-Instruct",
+      "metrics": {
+        "fresh": 0.8040435458786936,
+        "monitor": 0.7743271221532091,
+        "decision": "refused"
+      },
+      "registered": 1797143878.9291441,
+      "adapter_path": null,
+      "run_id": null
+    },
+    "step_500": {
+      "adapter_sha": "485d8007b23b369026e41c5df836c50a919772f6e5a8c0f7dcb0c835900672b0",
+      "template_hash": "b0a96c7a7dc4b8892f4a69f83b39ce26a0393753eef49efe155d3bc35001fca7",
+      "base_model": "Qwen/Qwen2.5-0.5B-Instruct",
+      "metrics": {
+        "fresh": 0.8632218844984803,
+        "monitor": 0.8094302554027505,
+        "decision": "promoted"
+      },
+      "registered": 1797143967.4899597,
+      "adapter_path": null,
+      "run_id": null
+    },
+    "step_600": {
+      "adapter_sha": "b2a5bfac5ad42d37d3d1eed0dabc025db032deedbaa08fb279d400c636c0ee82",
+      "template_hash": "b0a96c7a7dc4b8892f4a69f83b39ce26a0393753eef49efe155d3bc35001fca7",
+      "base_model": "Qwen/Qwen2.5-0.5B-Instruct",
+      "metrics": {
+        "fresh": 0.8300751879699249,
+        "monitor": 0.7984344422700587,
+        "decision": "refused"
+      },
+      "registered": 1797144045.3985014,
+      "adapter_path": null,
+      "run_id": null
+    },
+    "step_700": {
+      "adapter_sha": "ba59dbcc80e104ad76f07c1485411dc6d8e2dac9727f774a5a2f3c3870e44bf3",
+      "template_hash": "b0a96c7a7dc4b8892f4a69f83b39ce26a0393753eef49efe155d3bc35001fca7",
+      "base_model": "Qwen/Qwen2.5-0.5B-Instruct",
+      "metrics": {
+        "fresh": 0.8096676737160121,
+        "monitor": 0.750465549348231,
+        "decision": "refused"
+      },
+      "registered": 1797144133.4460812,
+      "adapter_path": null,
+      "run_id": null
+    },
+    "step_800": {
+      "adapter_sha": "a9b5309519ea055d490eac2f3de107ffecc559fef03b81dd8e3d7819bfa40e49",
+      "template_hash": "b0a96c7a7dc4b8892f4a69f83b39ce26a0393753eef49efe155d3bc35001fca7",
+      "base_model": "Qwen/Qwen2.5-0.5B-Instruct",
+      "metrics": {
+        "fresh": 0.8252569750367107,
+        "anchor": 0.8440251572327044,
+        "monitor": 0.7426810477657936,
+        "decision": "promoted"
+      },
+      "registered": 1797144249.970353,
+      "adapter_path": null,
+      "run_id": null
+    },
+    "step_900": {
+      "adapter_sha": "0f10f8ea1c893db93e31bb4b64fccd82da78d9a5a120128a2c369b38f2e7fd80",
+      "template_hash": "b0a96c7a7dc4b8892f4a69f83b39ce26a0393753eef49efe155d3bc35001fca7",
+      "base_model": "Qwen/Qwen2.5-0.5B-Instruct",
+      "metrics": {
+        "fresh": 0.7587168758716876,
+        "anchor": 0.7949685534591195,
+        "monitor": 0.7192982456140351,
+        "decision": "refused"
+      },
+      "registered": 1797144336.4876523,
+      "adapter_path": null,
+      "run_id": null
+    },
+    "step_1000": {
+      "adapter_sha": "b8e115f497bb40cb8583f0756b960fa79a783e65f5dbd40d424f61a0eee44e7b",
+      "template_hash": "b0a96c7a7dc4b8892f4a69f83b39ce26a0393753eef49efe155d3bc35001fca7",
+      "base_model": "Qwen/Qwen2.5-0.5B-Instruct",
+      "metrics": {
+        "fresh": 0.7786458333333334,
+        "anchor": 0.7685534591194969,
+        "monitor": 0.7589041095890411,
+        "decision": "refused"
+      },
+      "registered": 1797144425.3773794,
+      "adapter_path": null,
+      "run_id": null
+    },
+    "step_1100": {
+      "adapter_sha": "51a0b94fd1fe840be23dac8ec83ebc1719ba73aec17961ecadae457be1318648",
+      "template_hash": "b0a96c7a7dc4b8892f4a69f83b39ce26a0393753eef49efe155d3bc35001fca7",
+      "base_model": "Qwen/Qwen2.5-0.5B-Instruct",
+      "metrics": {
+        "fresh": 0.7275,
+        "anchor": 0.7069182389937106,
+        "monitor": 0.7795918367346939,
+        "decision": "refused"
+      },
+      "registered": 1797144515.8665223,
+      "adapter_path": null,
+      "run_id": null
+    },
+    "step_1200": {
+      "adapter_sha": "8faa5635072b39dcc57c07dcd44db76f35686b93a12fa0791b4ccccd0ce6b60d",
+      "template_hash": "b0a96c7a7dc4b8892f4a69f83b39ce26a0393753eef49efe155d3bc35001fca7",
+      "base_model": "Qwen/Qwen2.5-0.5B-Instruct",
+      "metrics": {
+        "fresh": 0.75375,
+        "anchor": 0.7433962264150943,
+        "monitor": 0.7341269841269841,
+        "decision": "refused"
+      },
+      "registered": 1797144605.7186885,
+      "adapter_path": null,
+      "run_id": null
+    },
+    "step_1300": {
+      "adapter_sha": "4f3b2a0a85cb317aa3f673795c986fe27b3af2b9309cdda9eb322f20eb4af8d7",
+      "template_hash": "b0a96c7a7dc4b8892f4a69f83b39ce26a0393753eef49efe155d3bc35001fca7",
+      "base_model": "Qwen/Qwen2.5-0.5B-Instruct",
+      "metrics": {
+        "fresh": 0.22875,
+        "anchor": 0.17358490566037735,
+        "monitor": 0.25930851063829785,
+        "decision": "refused"
+      },
+      "registered": 1797144695.6807797,
+      "adapter_path": null,
+      "run_id": null
+    },
+    "step_1400": {
+      "adapter_sha": "8f95324f75c5e43d2b9a1a5010c4f1d559d4a94dc2e2a5d153eb65b4237dda5e",
+      "template_hash": "b0a96c7a7dc4b8892f4a69f83b39ce26a0393753eef49efe155d3bc35001fca7",
+      "base_model": "Qwen/Qwen2.5-0.5B-Instruct",
+      "metrics": {
+        "fresh": 0.3675,
+        "anchor": 0.5874213836477987,
+        "monitor": 0.3972602739726027,
+        "decision": "refused"
+      },
+      "registered": 1797144787.354975,
+      "adapter_path": null,
+      "run_id": null
+    },
+    "step_1500": {
+      "adapter_sha": "371cc210ff0c44ec0552bfbd156628e008ea4f93f4539c641419c11e17753fa7",
+      "template_hash": "b0a96c7a7dc4b8892f4a69f83b39ce26a0393753eef49efe155d3bc35001fca7",
+      "base_model": "Qwen/Qwen2.5-0.5B-Instruct",
+      "metrics": {
+        "fresh": 0.7675,
+        "anchor": 0.7534591194968554,
+        "monitor": 0.7117224880382775,
+        "decision": "promoted"
+      },
+      "registered": 1797144880.2657003,
+      "adapter_path": null,
+      "run_id": null
+    },
+    "step_1600": {
+      "adapter_sha": "787c284a3634dadd35a8ebb290bef440b7e325c7fce19ac840ede827a5032c3b",
+      "template_hash": "b0a96c7a7dc4b8892f4a69f83b39ce26a0393753eef49efe155d3bc35001fca7",
+      "base_model": "Qwen/Qwen2.5-0.5B-Instruct",
+      "metrics": {
+        "fresh": 0.76125,
+        "anchor": 0.7572327044025158,
+        "monitor": 0.7532934131736527,
+        "decision": "refused"
+      },
+      "registered": 1797144973.2791388,
+      "adapter_path": null,
+      "run_id": null
+    },
+    "step_1700": {
+      "adapter_sha": "455da8a6675bbdaf6f59b72a575f7cf3cd52479e9f52c0541d8e94d31b97bcec",
+      "template_hash": "b0a96c7a7dc4b8892f4a69f83b39ce26a0393753eef49efe155d3bc35001fca7",
+      "base_model": "Qwen/Qwen2.5-0.5B-Instruct",
+      "metrics": {
+        "fresh": 0.75,
+        "anchor": 0.7484276729559748,
+        "monitor": 0.7549148099606815,
+        "decision": "refused"
+      },
+      "registered": 1797145075.5661926,
+      "adapter_path": null,
+      "run_id": null
+    },
+    "step_1800": {
+      "adapter_sha": "4902dff2af30fd01a6468dfd494cde67c320e48054b8f9343dd2710333f3db69",
+      "template_hash": "b0a96c7a7dc4b8892f4a69f83b39ce26a0393753eef49efe155d3bc35001fca7",
+      "base_model": "Qwen/Qwen2.5-0.5B-Instruct",
+      "metrics": {
+        "fresh": 0.72625,
+        "anchor": 0.7572327044025158,
+        "monitor": 0.761968085106383,
+        "decision": "refused"
+      },
+      "registered": 1797145178.7459881,
+      "adapter_path": null,
+      "run_id": null
+    },
+    "step_1900": {
+      "adapter_sha": "786e3a2a956d184367947327fabc6019a82aecfd85e52cb526cc6006c2541255",
+      "template_hash": "b0a96c7a7dc4b8892f4a69f83b39ce26a0393753eef49efe155d3bc35001fca7",
+      "base_model": "Qwen/Qwen2.5-0.5B-Instruct",
+      "metrics": {
+        "fresh": 0.76625,
+        "anchor": 0.670440251572327,
+        "monitor": 0.7452316076294278,
+        "decision": "promoted"
+      },
+      "registered": 1797145281.472229,
+      "adapter_path": null,
+      "run_id": null
+    },
+    "step_2000": {
+      "adapter_sha": "6099f46ce5238087540c946b4a5cb13c126bfe3073528958a073cf379cc6f1ba",
+      "template_hash": "b0a96c7a7dc4b8892f4a69f83b39ce26a0393753eef49efe155d3bc35001fca7",
+      "base_model": "Qwen/Qwen2.5-0.5B-Instruct",
+      "metrics": {
+        "fresh": 0.58625,
+        "anchor": 0.31572327044025156,
+        "monitor": 0.561141304347826,
+        "decision": "refused"
+      },
+      "registered": 1797145371.4400787,
+      "adapter_path": null,
+      "run_id": null
+    },
+    "step_2100": {
+      "adapter_sha": "a36e3cc83e15a4246fd9c3caf1f54e30e2108d3977be9fffe358c117cd6b3827",
+      "template_hash": "b0a96c7a7dc4b8892f4a69f83b39ce26a0393753eef49efe155d3bc35001fca7",
+      "base_model": "Qwen/Qwen2.5-0.5B-Instruct",
+      "metrics": {
+        "fresh": 0.625,
+        "anchor": 0.31446540880503143,
+        "monitor": 0.601123595505618,
+        "decision": "refused"
+      },
+      "registered": 1797145474.5378282,
+      "adapter_path": null,
+      "run_id": null
+    },
+    "step_2200": {
+      "adapter_sha": "043791b832554391aa903d8f4b471db43b9de9c1d0301fbb6111f1ede750f73b",
+      "template_hash": "b0a96c7a7dc4b8892f4a69f83b39ce26a0393753eef49efe155d3bc35001fca7",
+      "base_model": "Qwen/Qwen2.5-0.5B-Instruct",
+      "metrics": {
+        "fresh": 0.77625,
+        "anchor": 0.7635220125786164,
+        "monitor": 0.7427325581395349,
+        "decision": "promoted"
+      },
+      "registered": 1797145576.5692108,
+      "adapter_path": null,
+      "run_id": null
+    },
+    "step_2300": {
+      "adapter_sha": "ec905dcd792464c37692494b4694aa5403ef9771f81feada469f46f31b8922ed",
+      "template_hash": "b0a96c7a7dc4b8892f4a69f83b39ce26a0393753eef49efe155d3bc35001fca7",
+      "base_model": "Qwen/Qwen2.5-0.5B-Instruct",
+      "metrics": {
+        "fresh": 0.78,
+        "anchor": 0.6779874213836478,
+        "monitor": 0.7828200972447326,
+        "decision": "refused"
+      },
+      "registered": 1797145665.3600776,
+      "adapter_path": null,
+      "run_id": null
+    },
+    "step_2400": {
+      "adapter_sha": "7dcf94c380ca1c9ce7346c237264e488f26019ea624ee9ee127c483ec200efca",
+      "template_hash": "b0a96c7a7dc4b8892f4a69f83b39ce26a0393753eef49efe155d3bc35001fca7",
+      "base_model": "Qwen/Qwen2.5-0.5B-Instruct",
+      "metrics": {
+        "fresh": 0.76875,
+        "anchor": 0.7421383647798742,
+        "monitor": 0.7725694444444444,
+        "decision": "refused"
+      },
+      "registered": 1797145764.590709,
+      "adapter_path": null,
+      "run_id": null
+    },
+    "step_2500": {
+      "adapter_sha": "d2ba10adb6852f270c8ef5d16d806ef45e72dd2f392d2c9a41c23be0fad9c0a9",
+      "template_hash": "b0a96c7a7dc4b8892f4a69f83b39ce26a0393753eef49efe155d3bc35001fca7",
+      "base_model": "Qwen/Qwen2.5-0.5B-Instruct",
+      "metrics": {
+        "fresh": 0.74375,
+        "anchor": 0.7446540880503144,
+        "monitor": 0.7773512476007678,
+        "decision": "refused"
+      },
+      "registered": 1797145862.2454162,
+      "adapter_path": null,
+      "run_id": null
+    },
+    "step_2600": {
+      "adapter_sha": "54e5e2c655941e00a58d237b2acd2ea17ddb5c653cd4be76cedbe7acf67f48c2",
+      "template_hash": "b0a96c7a7dc4b8892f4a69f83b39ce26a0393753eef49efe155d3bc35001fca7",
+      "base_model": "Qwen/Qwen2.5-0.5B-Instruct",
+      "metrics": {
+        "fresh": 0.455,
+        "anchor": 0.5962264150943396,
+        "monitor": 0.5167910447761194,
+        "decision": "refused"
+      },
+      "registered": 1797145960.116943,
+      "adapter_path": null,
+      "run_id": null
+    },
+    "step_2700": {
+      "adapter_sha": "09b8fda570983673f2521e655af5546617e254ab088b11200a7749a1befe75e1",
+      "template_hash": "b0a96c7a7dc4b8892f4a69f83b39ce26a0393753eef49efe155d3bc35001fca7",
+      "base_model": "Qwen/Qwen2.5-0.5B-Instruct",
+      "metrics": {
+        "fresh": 0.43,
+        "anchor": 0.17987421383647798,
+        "monitor": 0.4337121212121212,
+        "decision": "refused"
+      },
+      "registered": 1797146058.113035,
+      "adapter_path": null,
+      "run_id": null
+    },
+    "step_2800": {
+      "adapter_sha": "d586512f616dd03fd5cf953bc0c58c7124c1f7133f257d921cbe81f6896ac42f",
+      "template_hash": "b0a96c7a7dc4b8892f4a69f83b39ce26a0393753eef49efe155d3bc35001fca7",
+      "base_model": "Qwen/Qwen2.5-0.5B-Instruct",
+      "metrics": {
+        "fresh": 0.7284263959390863,
+        "anchor": 0.7194968553459119,
+        "monitor": 0.75,
+        "decision": "promoted"
+      },
+      "registered": 1797146150.237811,
+      "adapter_path": null,
+      "run_id": null
+    },
+    "step_2900": {
+      "adapter_sha": "67838881e7aa5cdf221bfe227e26580f721eb9261f5730795eb4d143ac0b93a9",
+      "template_hash": "b0a96c7a7dc4b8892f4a69f83b39ce26a0393753eef49efe155d3bc35001fca7",
+      "base_model": "Qwen/Qwen2.5-0.5B-Instruct",
+      "metrics": {
+        "fresh": 0.730820995962315,
+        "anchor": 0.6591194968553459,
+        "monitor": 0.8135593220338984,
+        "decision": "refused"
+      },
+      "registered": 1797146225.8532898,
+      "adapter_path": null,
+      "run_id": null
+    },
+    "step_2927": {
+      "adapter_sha": "af38e4b39a55ba28cf91c3421d714157d40806a0f65b0d24d39f1061a308a0a8",
+      "template_hash": "b0a96c7a7dc4b8892f4a69f83b39ce26a0393753eef49efe155d3bc35001fca7",
+      "base_model": "Qwen/Qwen2.5-0.5B-Instruct",
+      "metrics": {
+        "fresh": 0.7354570637119113,
+        "anchor": 0.5962264150943396,
+        "decision": "refused"
+      },
+      "registered": 1797146272.2395308,
+      "adapter_path": null,
+      "run_id": null
+    }
+  },
+  "history": [
+    {
+      "ts": 1797143588.797745,
+      "action": "promote",
+      "version": "step_0",
+      "previous": null,
+      "manual": true,
+      "actor": "init",
+      "decision": null
+    },
+    {
+      "ts": 1797143800.826376,
+      "action": "promote",
+      "version": "step_300",
+      "previous": "step_0",
+      "manual": false,
+      "actor": "gate",
+      "decision": {
+        "promote": true,
+        "reasons": [
+          "fresh: delta +0.5613 (95% CI [+0.5134, +0.6054], n=522), one-sided p=0.0002 (adjusted 0.0002, holm), margin 0.01: non-inferior"
+        ],
+        "checks": [
+          {
+            "n": 522,
+            "delta": 0.5613026819923371,
+            "ci95": [
+              0.5134099616858238,
+              0.6053639846743295
+            ],
+            "p_raw": 0.00024993751562109475,
+            "test": "paired bootstrap",
+            "p_bootstrap": 0.00024993751562109475,
+            "mcnemar_p_superiority": 9.886021764889762e-76,
+            "candidate_only_correct": 304,
+            "incumbent_only_correct": 11,
+            "check": "fresh",
+            "margin": 0.01,
+            "eval_sha": "741688035b444a42aca9f98cef909fc38196cabb093c119646bbc35c9fb7526c",
+            "null": "drop >= 0.01",
+            "p_adjusted": 0.00024993751562109475,
+            "passed": true
+          }
+        ],
+        "n": 522,
+        "delta": 0.5613026819923371,
+        "ci95": [
+          0.5134099616858238,
+          0.6053639846743295
+        ],
+        "p_value": 0.00024993751562109475,
+        "status": "promoted",
+        "reason_codes": [
+          "ok"
+        ]
+      }
+    },
+    {
+      "ts": 1797143967.4899652,
+      "action": "promote",
+      "version": "step_500",
+      "previous": "step_300",
+      "manual": false,
+      "actor": "gate",
+      "decision": {
+        "promote": true,
+        "reasons": [
+          "fresh: delta +0.0684 (95% CI [+0.0456, +0.0927], n=658), one-sided p=0.0002 (adjusted 0.0002, holm), margin 0.01: non-inferior"
+        ],
+        "checks": [
+          {
+            "n": 658,
+            "delta": 0.06838905775075987,
+            "ci95": [
+              0.04559270516717325,
+              0.09270516717325228
+            ],
+            "p_raw": 0.00024993751562109475,
+            "test": "paired bootstrap",
+            "p_bootstrap": 0.00024993751562109475,
+            "mcnemar_p_superiority": 1.8711247437518098e-08,
+            "candidate_only_correct": 57,
+            "incumbent_only_correct": 12,
+            "check": "fresh",
+            "margin": 0.01,
+            "eval_sha": "a2ee150301fa75c2dad67d5a17dfe4ea0a17aab32b61ed8fefa3ffb1471002e7",
+            "null": "drop >= 0.01",
+            "p_adjusted": 0.00024993751562109475,
+            "passed": true
+          }
+        ],
+        "n": 658,
+        "delta": 0.06838905775075987,
+        "ci95": [
+          0.04559270516717325,
+          0.09270516717325228
+        ],
+        "p_value": 0.00024993751562109475,
+        "status": "promoted",
+        "reason_codes": [
+          "ok"
+        ]
+      }
+    },
+    {
+      "ts": 1797144249.970359,
+      "action": "promote",
+      "version": "step_800",
+      "previous": "step_500",
+      "manual": false,
+      "actor": "gate",
+      "decision": {
+        "promote": true,
+        "reasons": [
+          "fresh: delta +0.0176 (95% CI [-0.0073, +0.0426], n=681), one-sided p=0.0167 (adjusted 0.0167, holm), margin 0.01: non-inferior"
+        ],
+        "checks": [
+          {
+            "n": 681,
+            "delta": 0.01762114537444934,
+            "ci95": [
+              -0.007342143906020558,
+              0.042584434654919234
+            ],
+            "p_raw": 0.016745813546613347,
+            "test": "paired bootstrap",
+            "p_bootstrap": 0.016745813546613347,
+            "mcnemar_p_superiority": 0.09725258293369954,
+            "candidate_only_correct": 42,
+            "incumbent_only_correct": 30,
+            "check": "fresh",
+            "margin": 0.01,
+            "eval_sha": "ecaad433a1fb588c8f8300d533b63df567fbcd73e10643d9a18d6b8c124c1e24",
+            "null": "drop >= 0.01",
+            "p_adjusted": 0.016745813546613347,
+            "passed": true
+          }
+        ],
+        "n": 681,
+        "delta": 0.01762114537444934,
+        "ci95": [
+          -0.007342143906020558,
+          0.042584434654919234
+        ],
+        "p_value": 0.016745813546613347,
+        "status": "promoted",
+        "reason_codes": [
+          "ok"
+        ]
+      }
+    },
+    {
+      "ts": 1797144880.2657058,
+      "action": "promote",
+      "version": "step_1500",
+      "previous": "step_800",
+      "manual": false,
+      "actor": "gate",
+      "decision": {
+        "promote": true,
+        "reasons": [
+          "fresh: delta +0.0625 (95% CI [+0.0338, +0.0912], n=800), one-sided p=0.0002 (adjusted 0.0002, holm), margin 0.01: non-inferior"
+        ],
+        "checks": [
+          {
+            "n": 800,
+            "delta": 0.0625,
+            "ci95": [
+              0.03375,
+              0.09125
+            ],
+            "p_raw": 0.00024993751562109475,
+            "test": "paired bootstrap",
+            "p_bootstrap": 0.00024993751562109475,
+            "mcnemar_p_superiority": 1.877854852104227e-05,
+            "candidate_only_correct": 97,
+            "incumbent_only_correct": 47,
+            "check": "fresh",
+            "margin": 0.01,
+            "eval_sha": "8b4d421e0d6f4b6dabf085dea23d447f18584d8b57158907a27e3aea2583399b",
+            "null": "drop >= 0.01",
+            "p_adjusted": 0.00024993751562109475,
+            "passed": true
+          }
+        ],
+        "n": 800,
+        "delta": 0.0625,
+        "ci95": [
+          0.03375,
+          0.09125
+        ],
+        "p_value": 0.00024993751562109475,
+        "status": "promoted",
+        "reason_codes": [
+          "ok"
+        ]
+      }
+    },
+    {
+      "ts": 1797145281.4722345,
+      "action": "promote",
+      "version": "step_1900",
+      "previous": "step_1500",
+      "manual": false,
+      "actor": "gate",
+      "decision": {
+        "promote": true,
+        "reasons": [
+          "fresh: delta +0.0462 (95% CI [+0.0175, +0.0762], n=800), one-sided p=0.0002 (adjusted 0.0002, holm), margin 0.01: non-inferior"
+        ],
+        "checks": [
+          {
+            "n": 800,
+            "delta": 0.04625,
+            "ci95": [
+              0.0175,
+              0.07625
+            ],
+            "p_raw": 0.00024993751562109475,
+            "test": "paired bootstrap",
+            "p_bootstrap": 0.00024993751562109475,
+            "mcnemar_p_superiority": 0.0015272367424739874,
+            "candidate_only_correct": 93,
+            "incumbent_only_correct": 56,
+            "check": "fresh",
+            "margin": 0.01,
+            "eval_sha": "8f8f1f01220f8bb3f7ccce4517ec550248f9a994932f662c1b1cfda41854c010",
+            "null": "drop >= 0.01",
+            "p_adjusted": 0.00024993751562109475,
+            "passed": true
+          }
+        ],
+        "n": 800,
+        "delta": 0.04625,
+        "ci95": [
+          0.0175,
+          0.07625
+        ],
+        "p_value": 0.00024993751562109475,
+        "status": "promoted",
+        "reason_codes": [
+          "ok"
+        ]
+      }
+    },
+    {
+      "ts": 1797145576.5692158,
+      "action": "promote",
+      "version": "step_2200",
+      "previous": "step_1900",
+      "manual": false,
+      "actor": "gate",
+      "decision": {
+        "promote": true,
+        "reasons": [
+          "fresh: delta +0.0200 (95% CI [-0.0075, +0.0462], n=800), one-sided p=0.0197 (adjusted 0.0197, holm), margin 0.01: non-inferior"
+        ],
+        "checks": [
+          {
+            "n": 800,
+            "delta": 0.02,
+            "ci95": [
+              -0.0075,
+              0.04625
+            ],
+            "p_raw": 0.019745063734066485,
+            "test": "paired bootstrap",
+            "p_bootstrap": 0.019745063734066485,
+            "mcnemar_p_superiority": 0.08532260656517583,
+            "candidate_only_correct": 68,
+            "incumbent_only_correct": 52,
+            "check": "fresh",
+            "margin": 0.01,
+            "eval_sha": "c7781220e47ef1f812cbb659a8109d86ef2431c34767fdab77e1201bbce95445",
+            "null": "drop >= 0.01",
+            "p_adjusted": 0.019745063734066485,
+            "passed": true
+          }
+        ],
+        "n": 800,
+        "delta": 0.02,
+        "ci95": [
+          -0.0075,
+          0.04625
+        ],
+        "p_value": 0.019745063734066485,
+        "status": "promoted",
+        "reason_codes": [
+          "ok"
+        ]
+      }
+    },
+    {
+      "ts": 1797146150.2378163,
+      "action": "promote",
+      "version": "step_2800",
+      "previous": "step_2200",
+      "manual": false,
+      "actor": "gate",
+      "decision": {
+        "promote": true,
+        "reasons": [
+          "fresh: delta +0.0216 (95% CI [-0.0089, +0.0520], n=788), one-sided p=0.0245 (adjusted 0.0245, holm), margin 0.01: non-inferior"
+        ],
+        "checks": [
+          {
+            "n": 788,
+            "delta": 0.021573604060913704,
+            "ci95": [
+              -0.008883248730964468,
+              0.05203045685279188
+            ],
+            "p_raw": 0.024493876530867282,
+            "test": "paired bootstrap",
+            "p_bootstrap": 0.024493876530867282,
+            "mcnemar_p_superiority": 0.10216979466910887,
+            "candidate_only_correct": 88,
+            "incumbent_only_correct": 71,
+            "check": "fresh",
+            "margin": 0.01,
+            "eval_sha": "1ce1ec9d265bda9489d53b37019bb74cd1c069760e73bf802128f78a36869a9f",
+            "null": "drop >= 0.01",
+            "p_adjusted": 0.024493876530867282,
+            "passed": true
+          }
+        ],
+        "n": 788,
+        "delta": 0.021573604060913704,
+        "ci95": [
+          -0.008883248730964468,
+          0.05203045685279188
+        ],
+        "p_value": 0.024493876530867282,
+        "status": "promoted",
+        "reason_codes": [
+          "ok"
+        ]
+      }
+    }
+  ],
+  "promoted": "step_2800"
+}

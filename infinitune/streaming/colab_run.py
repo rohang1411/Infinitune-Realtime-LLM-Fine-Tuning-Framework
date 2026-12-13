@@ -25,7 +25,7 @@ from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
 LATEST = "progress_latest.zip"
 EXCLUDED_DIRS = {"trainer_out", "broker", "__pycache__"}
-TOP_FILES = ("prereg.json", "budget_estimate.json", "STOPPED_AFTER_PROBE.txt", "STOPPED_BUDGET.txt")
+TOP_FILES = ("prereg.json", "budget_estimate.json", "STOPPED_AFTER_PROBE.txt", "STOPPED_BUDGET.txt", "EXPERIMENT.txt")
 TOP_DIRS = ("stages", "data", "preflight", "speed", "probe", "calibration", "runs", "kafka", "results")
 MANIFEST = "PROGRESS_MANIFEST.json"
 
@@ -47,6 +47,14 @@ def _files(work: Path) -> List[Path]:
                 out.append(Path(dirpath) / fn)
     # run_state first (see the module docstring), everything else after it
     return sorted(out, key=lambda p: (p.name != "run_state.pt", ))
+
+
+def experiment_of(work: Path) -> str:
+    """Which experiment a work folder belongs to: "v2" for the confirmation run (marker file EXPERIMENT.txt), otherwise the first experiment, "v1"."""
+    f = Path(work) / "EXPERIMENT.txt"
+    if not f.is_file():
+        return "v1"
+    return f.read_text(encoding="utf-8").strip() or "v1"
 
 
 def _run_progress(work: Path) -> Dict[str, Optional[int]]:
@@ -80,7 +88,7 @@ def make_progress_zip(work: Path, dest_dir: Path, name: str = LATEST, *, results
                 n += 1
             except FileNotFoundError:          # a scratch file that was replaced while we read; the real files are written atomically
                 continue
-        zf.writestr(MANIFEST, json.dumps({"created_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "files": n, "run_progress_last_check_step": _run_progress(work),
+        zf.writestr(MANIFEST, json.dumps({"created_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "files": n, "experiment": experiment_of(work), "run_progress_last_check_step": _run_progress(work),
                                           "note": "drop this zip into /content on a fresh VM and run the notebook again; it resumes from the saved boundary"}, indent=1))
     os.replace(tmp, final)
     return final, final.stat().st_size, n
@@ -91,7 +99,9 @@ def _safe_member(name: str) -> bool:
     return not p.is_absolute() and ".." not in p.parts and (name == MANIFEST or p.parts[0] in TOP_DIRS or name in TOP_FILES)
 
 
-def newest_progress_zip(search: Sequence[Path]) -> Optional[Path]:
+def newest_progress_zip(search: Sequence[Path], experiment: Optional[str] = None) -> Optional[Path]:
+    """The newest progress zip in the folders given. With ``experiment`` ("v1" or "v2"), only zips of that experiment count: a zip of the first experiment must never be
+    restored into the confirmation run's folder or the other way round (a zip without the field is a first-experiment zip)."""
     best: Optional[Tuple[str, Path]] = None
     for base in map(Path, search):
         if not base.is_dir():
@@ -99,7 +109,10 @@ def newest_progress_zip(search: Sequence[Path]) -> Optional[Path]:
         for z in base.glob("progress*.zip"):
             with contextlib.suppress(zipfile.BadZipFile, KeyError, ValueError, OSError):
                 with zipfile.ZipFile(z) as zf:
-                    created = json.loads(zf.read(MANIFEST))["created_utc"]
+                    man = json.loads(zf.read(MANIFEST))
+                    created = man["created_utc"]
+                if experiment is not None and man.get("experiment", "v1") != experiment:
+                    continue
                 if best is None or created > best[0]:
                     best = (created, z)
     return best[1] if best else None

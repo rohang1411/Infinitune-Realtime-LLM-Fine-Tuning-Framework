@@ -36,6 +36,10 @@ from infinitune.streaming import speed as SP
 
 EXPERIMENT_ID = "gate-stream-huffpost-v1"
 STATIC_PREREG = "docs/ImplementationPlan/PREREG-gate-stream.md"
+EXPERIMENT_ID_V2 = "gate-stream-huffpost-v2"
+STATIC_PREREG_V2 = "docs/ImplementationPlan/PREREG-gate-stream-v2.md"
+V1_SEEDS = (42, 43, 44)
+V2_OVERHEAD_H = 0.25                  # setup, model download, preflight and speed probe, as a share of the budget guard's prediction
 STOPPED = 3
 STOPPED_BUDGET = 6
 FAILED_PREFLIGHT = 7
@@ -79,6 +83,10 @@ class Settings:
     cleanup_every_steps: int = 1       # SPEED setting: garbage collection and GPU cache emptying every N steps (1 = the pre-registered runs' behaviour)
     speed: str = "off"                 # "auto": measure the speed settings on this machine first and adopt the same-maths ones that are clearly faster; "off": use the settings as written
     exploratory_arms: bool = False     # Kafka run only: two extra SHADOW arms with looser anchor margins (post-hoc, exploratory; they never publish)
+    design: str = "v1"                 # "v1": the first pre-registration (fixed anchor); "v2": the confirmation run with a moving "recent past" anchor (PREREG-gate-stream-v2.md)
+    inherit_prereg: str = "reports/studies/gate-stream-huffpost-v1/main_run/prereg.json"      # v2: the frozen first pre-registration whose margins, R and drift probe are reused
+    wide_anchor_margin: float = 0.20   # v2: anchor margin of the exploratory arm G (fixed anchor, wide margin); chosen after the first experiment, reported descriptively
+    lagged_width_days: int = 365       # v2: width of the moving recent-past window used by arm F
 
     @property
     def records_per_step(self) -> int:
@@ -383,7 +391,13 @@ def stage_speed(work: Path, s: Settings, log=print) -> Dict[str, Any]:
     return prof
 
 
+def _refuse_in_v2(s: Settings, stage: str) -> None:
+    if s.design == "v2":
+        raise SystemExit(f"the {stage} stage does not exist in the confirmation run (design v2): its drift probe, margins and R are inherited from the first pre-registration")
+
+
 def stage_probe(work: Path, s: Settings, log=print) -> Dict[str, Any]:
+    _refuse_in_v2(s, "probe")
     t_probe = time.time()
     man = _prep(work)
     ev = _eval_helper(s, man["labels"])
@@ -408,6 +422,8 @@ def stage_probe(work: Path, s: Settings, log=print) -> Dict[str, Any]:
 
 
 def gate_block(s: Settings, work: Path, policies: List[Dict[str, Any]], out_dir: Path, **extra) -> Dict[str, Any]:
+    if s.design == "v2":
+        extra = {"lagged_width_days": s.lagged_width_days, **extra}
     return {"enabled": True, "every_k_steps": s.every_k_steps, "eval_sets_dir": str(work / "data" / "eval_sets"), "out_dir": str(out_dir), "n_fresh": s.n_fresh,
             "n_fresh_max": s.n_fresh_max, "n_anchor": s.n_anchor, "alpha": s.alpha, "draws": s.draws, "multiplicity": s.multiplicity, "batch_size": s.gate_batch_size,
             "max_staleness_steps": s.max_staleness_steps, "resume": True, "save_run_state": True, "policies": policies, **extra}
@@ -446,6 +462,7 @@ def _run_with_meta(work: Path, s: Settings, run_dir: Path, stream_name: str, see
 
 
 def stage_calibrate(work: Path, s: Settings, log=print) -> Dict[str, Any]:
+    _refuse_in_v2(s, "calibrate")
     run = work / "calibration"
     gate = gate_block(s, work, [], run / "gate", record_only=True, resume=True)
     cfg = trainer_config(s, work, work / "data" / "streams" / "calib.jsonl", run_dir=run, seed=0, gate=gate)
@@ -463,7 +480,61 @@ def stage_calibrate(work: Path, s: Settings, log=print) -> Dict[str, Any]:
     return out
 
 
+def _same_data_as_v1(work: Path, v1_path: Path, log=print) -> Dict[str, Any]:
+    """The confirmation run must use the same raw file and the same held-out sets (fresh / anchor / monitor) as the first experiment; only the training streams (new seeds) differ."""
+    mp = v1_path.parent / "data" / "prep_manifest.json"
+    if not mp.is_file():
+        log(f"[freeze] NOTE: {mp} is not in this checkout, so the data was NOT compared with the first experiment's")
+        return {"compared": False, "reason": f"{mp} missing"}
+    old, new = json.loads(mp.read_text(encoding="utf-8")), _prep(work)
+    keys = ["eval_sets/anchor.jsonl", "eval_sets/fresh.jsonl", "eval_sets/monitor.jsonl", "streams/train_clean.jsonl"]
+    diffs = [f"{k}: first experiment {old['files'][k]['sha256'][:12]}, now {new['files'].get(k, {}).get('sha256', 'missing')[:12]}" for k in keys
+             if old["files"][k]["sha256"] != new["files"].get(k, {}).get("sha256")]
+    if old["raw_sha256"] != new["raw_sha256"]:
+        diffs.append(f"raw file: first experiment {old['raw_sha256'][:12]}, now {new['raw_sha256'][:12]}")
+    if diffs:
+        raise SystemExit("the confirmation run must use the same data as the first experiment, but:\n  - " + "\n  - ".join(diffs))
+    return {"compared": True, "files": keys, "raw_sha256": new["raw_sha256"]}
+
+
+def stage_freeze_v2(work: Path, s: Settings, log=print) -> Dict[str, Any]:
+    """Pre-registration of the confirmation run: margins, R and the drift probe come from the FROZEN first pre-registration (verified by its hash); seeds are new; arms F and G are added."""
+    v1_path = Path(s.inherit_prereg)
+    if not v1_path.is_absolute():
+        v1_path = repo_root() / v1_path
+    v1 = A.load_prereg(v1_path)
+    SP.require_same_experiment(s, v1)
+    overlap = sorted(set(s.seeds) & set(V1_SEEDS) | set(s.seeds) & set(v1.get("seeds", [])))
+    if overlap:
+        raise SystemExit(f"the confirmation run needs NEW seeds; {overlap} were used by the first experiment")
+    data_check = _same_data_as_v1(work, v1_path, log)
+    static = repo_root() / STATIC_PREREG_V2
+    if not static.is_file():
+        raise SystemExit(f"{STATIC_PREREG_V2} is missing: the confirmation run must be written down before it runs")
+    c = v1["margins"]["C_two_set"]
+    body = {"experiment": EXPERIMENT_ID_V2, "design": "v2", "frozen_at": time.strftime("%Y-%m-%d %H:%M:%S"), "static_document": STATIC_PREREG_V2, "static_document_sha256": P.file_sha256(static),
+            "inherits": {"prereg": str(s.inherit_prereg), "sha256": v1["sha256"], "what": "margins, R, drift probe (79.8% in 2012 to 46.5% in 2017), calibration; none of it is re-measured"},
+            "margins": {"A_no_gate": None, "C_two_set": {**c, "inherited": True},
+                        "D_fresh_only": {**v1["margins"]["D_fresh_only"], "inherited": True},
+                        "F_two_set_lagged": {"m_f": c["m_f"], "m_a": c["m_a"], "anchor": "lagged", "lagged_width_days": s.lagged_width_days,
+                                             "note": "the SAME margins as C; only the source of the anchor set differs"},
+                        "G_two_set_wide_anchor": {"m_f": c["m_f"], "m_a": s.wide_anchor_margin, "anchor": "fixed", "exploratory": True,
+                                                  "note": "anchor margin chosen after the first experiment (post hoc); descriptive only, not part of any hypothesis"}},
+            "R": v1["R"], "seeds": list(s.seeds), "every_k_steps": s.every_k_steps, "records_per_step": s.records_per_step, "alpha": s.alpha, "draws": s.draws,
+            "n_fresh": s.n_fresh, "n_anchor": s.n_anchor, "multiplicity": s.multiplicity, "settings": dataclasses.asdict(s), "data_check_vs_v1": data_check,
+            "injection_check": v1.get("injection_check"), "calibration_caveat": v1.get("calibration_caveat"),
+            "prep_manifest_sha256": P.file_sha256(work / "data" / "prep_manifest.json"), "code_commit": git_commit(),
+            "design_note": "designed after seeing the first experiment's seeds 42-44; the seeds here are new, the dataset and the injected-damage windows' construction are the same",
+            "primary_endpoint": "mean served accuracy over the evaluation segment, paired by check, per seed"}
+    pre = A.freeze_prereg(work / "prereg.json", body)
+    log(f"[freeze] confirmation pre-registration {pre['sha256'][:16]} written to {work / 'prereg.json'} (inherits {v1['sha256'][:12]})")
+    _mark(work, "freeze", {"sha256": pre["sha256"]})
+    return pre
+
+
 def stage_freeze(work: Path, s: Settings, log=print) -> Dict[str, Any]:
+    if s.design == "v2":
+        return stage_freeze_v2(work, s, log)
     cal = json.loads((work / "calibration" / "calibration_result.json").read_text())
     static = repo_root() / STATIC_PREREG
     mg = cal["margins"]
@@ -487,6 +558,14 @@ EXPLORATORY_ANCHOR_MARGINS = (0.05, 0.10)
 
 def arm_policies(pre: Dict[str, Any], ablation_d: bool, exploratory: bool = False) -> List[Dict[str, Any]]:
     m = pre["margins"]
+    if pre.get("design") == "v2":        # A, C (first experiment's rule, for reference), D, F (moving recent-past anchor: the arm under test), G (exploratory wide margin)
+        pol = [{"name": "A_no_gate", "type": "publish_all", "publish": True},
+               {"name": "C_two_set", "type": "two_set", "m_f": m["C_two_set"]["m_f"], "m_a": m["C_two_set"]["m_a"]}]
+        if ablation_d:
+            pol.append({"name": "D_fresh_only", "type": "fresh_only", "m_f": m["D_fresh_only"]["m_f"], "m_a": m["D_fresh_only"]["m_f"]})
+        pol += [{"name": "F_two_set_lagged", "type": "two_set", "anchor": "lagged", "m_f": m["F_two_set_lagged"]["m_f"], "m_a": m["F_two_set_lagged"]["m_a"]},
+                {"name": "G_two_set_wide_anchor", "type": "two_set", "m_f": m["G_two_set_wide_anchor"]["m_f"], "m_a": m["G_two_set_wide_anchor"]["m_a"]}]
+        return pol
     pol = [{"name": "A_no_gate", "type": "publish_all", "publish": True},
            {"name": "B_anchor_only", "type": "anchor_only", "m_a": m["B_anchor_only"]["m_a"], "m_f": m["B_anchor_only"]["m_a"]},
            {"name": "C_two_set", "type": "two_set", "m_f": m["C_two_set"]["m_f"], "m_a": m["C_two_set"]["m_a"]}]
@@ -625,11 +704,17 @@ def stage_analyze(work: Path, s: Settings, log=print) -> Dict[str, Any]:
 
 def render_results(work: Path, pre: Dict[str, Any], res: Dict[str, Any], table: str, sens: Dict[Any, Any], fig: Optional[str]) -> str:
     probe_p, cal_p = work / "probe" / "PROBE_REPORT.md", work / "calibration" / "calibration_result.json"
-    L = ["# Promotion gate in the live stream: results", "", "Status key: **MEASURED** = produced by a real run whose files are in this folder; **NOT RUN** = no data exists. "
+    v2 = pre.get("design") == "v2"
+    L = ["# " + ("Confirmation run with a moving anchor: results" if v2 else "Promotion gate in the live stream: results"), "", "Status key: **MEASURED** = produced by a real run whose files are in this folder; **NOT RUN** = no data exists. "
          "Nothing here is estimated.", "", f"- Pre-registration `{pre['sha256']}` (frozen {pre['frozen_at']}, code {pre['code_commit']})",
          f"- Transport of the quality runs: **{', '.join(res['transport']) or 'none'}**. A number is only called \"via Kafka\" when the run's transport is `kafka`.", ""]
-    L += ["## Drift probe: " + ("MEASURED" if probe_p.is_file() else "NOT RUN"), "", probe_p.read_text() if probe_p.is_file() else "", ""]
-    if cal_p.is_file():
+    if v2:
+        L += ["## Drift probe, calibration and R: inherited, NOT re-measured here", "", f"- Taken from the frozen first pre-registration `{pre['inherits']['sha256']}` ({pre['inherits']['prereg']}): "
+              f"margins C = {pre['margins']['C_two_set']['m_f']} / {pre['margins']['C_two_set']['m_a']}, R = {pre['R']} checks.",
+              f"- Same data as the first experiment: {pre['data_check_vs_v1'].get('compared')}", ""]
+    else:
+        L += ["## Drift probe: " + ("MEASURED" if probe_p.is_file() else "NOT RUN"), "", probe_p.read_text() if probe_p.is_file() else "", ""]
+    if cal_p.is_file() and not v2:
         cal = json.loads(cal_p.read_text())
         L += ["## Calibration (record-only, 2012-2013, seed 0): MEASURED", "", f"- B margin: {cal['margins']['B_anchor_only']['chosen']} ({cal['margins']['B_anchor_only']['status']}); "
               f"C margins: {cal['margins']['C_two_set']['chosen']} ({cal['margins']['C_two_set']['status']}); R = {cal['R']} checks.",
@@ -649,6 +734,13 @@ def render_results(work: Path, pre: Dict[str, Any], res: Dict[str, Any], table: 
         L.append("")
     if sens:
         L += ["### Pair-level margin sensitivity (not a counterfactual path): promotions of harmful / improving candidate-vs-incumbent pairs", "", "```", json.dumps(sens, indent=1, default=str)[:6000], "```", ""]
+    if v2:
+        L += ["## Limits", "", "- The design (arm F, the margins of G) was made after seeing the first experiment's seeds 42-44; these seeds (new) test it, the dataset is the same one.",
+              "- Arm G's anchor margin was chosen after the first experiment: it is descriptive only and carries no hypothesis.",
+              "- Intervals cover test-sample noise only; training variance is shown by the individual seeds (three), never averaged into a confidence interval.",
+              "- Arms C, D, F and G are shadow policies over the candidates of one training run per seed; only arm A's adapters were sent (to an in-process receiver). This is NOT a Kafka run.",
+              "- The dataset licence sources disagree (Wild-Time README: CC0; Hugging Face mirror: cc-by-4.0)."]
+        return "\n".join(L)
     L += ["## Limits", "", "- Intervals cover test-sample noise only; training variance is shown by the individual seeds (three), never averaged into a confidence interval.",
           "- Margins were chosen on a small calibration sample (stated above) by one rule for every arm.", "- Arms B, C and D are shadow policies over the candidates of one training run per seed; "
           "only the publishing policy's adapters were sent (to an in-process receiver that verified every frame).", "- The dataset licence sources disagree (Wild-Time README: CC0; Hugging Face mirror: cc-by-4.0)."]
@@ -693,7 +785,62 @@ def estimate_hours(work: Path, s: Settings) -> Dict[str, Any]:
             "per_seed_h": [w / 3600.0 for w in per_seed], "train_s_per_step": train_per_step, "gate_s_per_check": gate_per_check, "ceiling_h": ceiling, "within_ceiling": campaign <= ceiling}
 
 
+def v2_budget(work: Path, s: Settings) -> Dict[str, Any]:
+    """Budget guard of the confirmation run, judged after the FIRST seed has run: predicted total = set-up overhead + seeds x the first seed's measured wall time.
+    The ceiling is the setting ``max_gpu_hours`` (the figure the requester approved); no environment variable or flag raises it."""
+    first = next((sd for sd in s.seeds if _stage_done(work, f"main_seed{sd}")), None)
+    if first is None:
+        raise RuntimeError("no seed has finished yet, so no speed has been measured")
+    meta = json.loads((work / "runs" / f"seed_{first}" / "run_meta.json").read_text())
+    per_seed_h = meta["total_wall_s"] / 3600.0
+    done = [sd for sd in s.seeds if _stage_done(work, f"main_seed{sd}")]
+    predicted = V2_OVERHEAD_H + len(list(s.seeds)) * per_seed_h
+    return {"first_seed": first, "first_seed_h": per_seed_h, "seeds": list(s.seeds), "seeds_done": done, "overhead_h": V2_OVERHEAD_H, "predicted_total_h": predicted, "ceiling_h": s.max_gpu_hours,
+            "within_ceiling": predicted <= s.max_gpu_hours}
+
+
+def stage_all_v2(work: Path, raw: Optional[Path], s: Settings, log=print) -> int:
+    """The confirmation run: prepare (same data, new seeds), preflight, speed probe, pre-registration inheriting the first experiment's margins, the seeds, the analysis."""
+    work.mkdir(parents=True, exist_ok=True)
+    (work / "EXPERIMENT.txt").write_text("v2\n", encoding="utf-8")
+    if not _stage_done(work, "prepare"):
+        if raw is None:
+            raise SystemExit("--raw is required for the first run (the downloaded HuffPost file)")
+        stage_prepare(work, raw, s, log)
+        _mark(work, "prepare")
+    if not _stage_done(work, "preflight"):
+        pf = stage_preflight(work, s, log)
+        if not pf["ok"]:
+            log("[all] STOPPED by the preflight: " + "; ".join(f"{c['check']}: {c['detail']}" for c in pf["checks"] if not c["ok"]))
+            return FAILED_PREFLIGHT
+    if s.speed == "auto":
+        if not _stage_done(work, "speed") and not _stage_done(work, "freeze"):
+            stage_speed(work, s, log)
+        else:
+            prof = SP.load_profile(work)
+            if prof:
+                SP.apply_profile(s, prof)
+    if not _stage_done(work, "freeze"):
+        stage_freeze_v2(work, s, log)
+    for i, seed in enumerate(s.seeds):
+        if not _stage_done(work, f"main_seed{seed}"):
+            stage_main(work, s, seed, log)
+        if i == 0:
+            b = v2_budget(work, s)
+            (work / "budget_estimate.json").write_text(json.dumps(b, indent=2), encoding="utf-8")
+            log(f"[all] the first seed took {b['first_seed_h']:.2f} h; predicted total for {len(b['seeds'])} seeds incl. {b['overhead_h']} h set-up: {b['predicted_total_h']:.2f} h; approved ceiling {b['ceiling_h']} h.")
+            if not b["within_ceiling"]:
+                log("[all] STOPPED: the predicted GPU time is above the approved ceiling. Report these numbers to the requester; nothing more was run. "
+                    f"After approval set the confirmation run's GPU-hours setting in the notebook to at least {b['predicted_total_h']:.1f}.")
+                (work / "STOPPED_BUDGET.txt").write_text(json.dumps(b, indent=2), encoding="utf-8")
+                return STOPPED_BUDGET
+    stage_analyze(work, s, log)
+    return 0
+
+
 def stage_all(work: Path, raw: Optional[Path], s: Settings, log=print) -> int:
+    if s.design == "v2":
+        return stage_all_v2(work, raw, s, log)
     work.mkdir(parents=True, exist_ok=True)
     if not _stage_done(work, "prepare"):
         if raw is None:

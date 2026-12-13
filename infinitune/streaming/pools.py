@@ -159,6 +159,23 @@ def fresh_window(fresh_rows: Sequence[Dict[str, Any]], clock: Any, *, window_day
     return rows, info
 
 
+def lagged_window(fresh_rows: Sequence[Dict[str, Any]], clock: Any, *, fresh_window_days: int, width_days: int = 365, n: int = 500,
+                  n_max: int = 800) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
+    """A moving "recent past" set: held-out rows from the window of ``width_days`` that ends exactly where the fresh window begins (``clock - fresh_window_days``).
+    It never overlaps the fresh window and never holds rows newer than the clock. Used as the gate's anchor when a FIXED early anchor would punish the model for
+    adapting to drift. If it holds fewer than ``n`` rows, ``info['sufficient']`` is False and the caller must treat the set as unavailable."""
+    clk = parse_date(clock)
+    hi = clk - timedelta(days=int(fresh_window_days))
+    lo = hi - timedelta(days=int(width_days))
+    rows = [r for r in fresh_rows if lo < parse_date(r["date"]) <= hi]
+    n_before = len(rows)
+    if len(rows) > n_max:
+        rows = sorted(rows, key=lambda r: (r["date"], r["id"]))[-n_max:]
+    rows = sort_stream(rows)
+    return rows, {"clock": clk.isoformat(), "from": lo.isoformat(), "to": hi.isoformat(), "n_before_cap": n_before, "n": len(rows), "sufficient": len(rows) >= n,
+                  "newest": rows[-1]["date"] if rows else None, "oldest": rows[0]["date"] if rows else None}
+
+
 def monitor_window(monitor_rows: Sequence[Dict[str, Any]], clock: Any, horizon_days: int = 183) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
     """Held-out rows strictly AFTER the clock and within the horizon: "what users get next". The gate never reads these."""
     clk = parse_date(clock)
