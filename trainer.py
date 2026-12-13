@@ -998,6 +998,9 @@ def train_model(config, config_path: str = "(unknown)", cli_device: Optional[str
     label_masking = training_cfg.get('label_masking', True)
     truncation_side = training_cfg.get('truncation_side', 'left_prompt')
     max_grad_norm = training_cfg.get('max_grad_norm', 1.0)
+    # How often the loop runs gc.collect() and empties the accelerator's allocator cache. 1 (default) is the long-standing behaviour: every optimizer step.
+    # A larger value only changes WHEN memory is returned, never what is computed (the streaming experiment's speed probe measures the saving).
+    cleanup_every_steps = max(1, int(training_cfg.get('cleanup_every_steps', 1)))
     
     total_messages_seen = 0
     last_data_time = time.time()
@@ -1340,14 +1343,15 @@ def train_model(config, config_path: str = "(unknown)", cli_device: Optional[str
                 if qual_evaluator.enabled and optimization_step % qual_evaluator.eval_interval == 0:
                     _log_qual_eval(optimization_step)
 
-                # Aggressive garbage collection EVERY step to prevent VRAM
-                # fragmentation from accumulating across optimization steps.
-                import gc
-                gc.collect()
-                if torch.backends.mps.is_available():
-                    torch.mps.empty_cache()
-                elif torch.cuda.is_available():
-                    torch.cuda.empty_cache()
+                # Aggressive garbage collection (every step by default; training.cleanup_every_steps changes only how often)
+                # to prevent VRAM fragmentation from accumulating across optimization steps.
+                if optimization_step % cleanup_every_steps == 0:
+                    import gc
+                    gc.collect()
+                    if torch.backends.mps.is_available():
+                        torch.mps.empty_cache()
+                    elif torch.cuda.is_available():
+                        torch.cuda.empty_cache()
 
             # Every weight_push_interval seconds, send the current LoRA adapter weights.
             # With the gate on, publishing is decided by the gate at step boundaries; the unconditional timer push is off.

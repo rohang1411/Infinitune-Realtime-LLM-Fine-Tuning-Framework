@@ -486,8 +486,29 @@ def pair_sensitivity(run: GateRun, prereg: Dict[str, Any], grid: Sequence[float]
                                                    "improving_promoted": sum(_promote(p, "B_anchor_only", m, m, multiplicity="holm", **kw) for p in improving)}
     cm = prereg["margins"]["C_two_set"]
     usable_h, usable_i = [p for p in harmful if p["fresh_ok"]], [p for p in improving if p["fresh_ok"]]
+    out["C_two_set_by_anchor_margin"] = {str(m): {"m_f": cm["m_f"], "n_harmful": len(usable_h), "n_improving": len(usable_i),
+                                                 "harmful_promoted": sum(_promote(p, "C_two_set", cm["m_f"], m, multiplicity="holm", **kw) for p in usable_h),
+                                                 "improving_promoted": sum(_promote(p, "C_two_set", cm["m_f"], m, multiplicity="holm", **kw) for p in usable_i)} for m in (*grid, 0.08, 0.10)}
     for mult in ("holm", "none"):
         out["C_two_set"][mult] = {"margins": {"m_f": cm["m_f"], "m_a": cm["m_a"]}, "n_harmful": len(usable_h), "n_improving": len(usable_i),
                                   "harmful_promoted": sum(_promote(p, "C_two_set", cm["m_f"], cm["m_a"], multiplicity=mult, **kw) for p in usable_h),
                                   "improving_promoted": sum(_promote(p, "C_two_set", cm["m_f"], cm["m_a"], multiplicity=mult, **kw) for p in usable_i)}
     return out
+
+
+def render_margin_sweep(sens: Dict[Any, Dict[str, Any]]) -> str:
+    """Readable table of ``pair_sensitivity``: for each seed and margin, how many harmful and how many improving (candidate, incumbent) pairs the rule would have promoted.
+    Pair-level only: a different margin would have had different incumbents, so this is NOT what a run with that margin would have served."""
+    L = ["# Margin sweep (pair level, from saved scores; no new training)", "",
+         "Each row re-decides the same (candidate, incumbent) pairs the arms actually met, with a different margin. **This is not a counterfactual run**: with another margin the incumbent "
+         "would have been different from some check on. A run with that margin needs new training (or the exploratory shadow arms of the Kafka run).", ""]
+    for seed, r in sorted(sens.items(), key=lambda kv: str(kv[0])):
+        L += [f"## seed {seed}: {r['n_pairs']} pairs, {r['n_harmful']} harmful (monitor change <= {100 * HARM:.0f} points), {r['n_improving']} improving (>= +{100 * IMPROVE:.0f} point)", "",
+              "| margin | anchor-only (B): harmful promoted | anchor-only (B): improving promoted | two-set (C, fresh margin as registered): harmful promoted | two-set (C): improving promoted |", "|---|---|---|---|---|"]
+        b, c = r.get("B_anchor_only_by_margin", {}), r.get("C_two_set_by_anchor_margin", {})
+        for m in sorted(set(b) | set(c), key=float):
+            bb, cc = b.get(m), c.get(m)
+            L.append(f"| {m} | " + (f"{bb['harmful_promoted']}/{r['n_harmful']} | {bb['improving_promoted']}/{r['n_improving']}" if bb else "- | -") + " | "
+                     + (f"{cc['harmful_promoted']}/{cc['n_harmful']} | {cc['improving_promoted']}/{cc['n_improving']}" if cc else "- | -") + " |")
+        L.append("")
+    return "\n".join(L)

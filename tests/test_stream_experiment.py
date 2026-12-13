@@ -63,11 +63,15 @@ def test_a_finished_run_is_not_repeated_and_analysis_refuses_a_changed_prereg(wo
     before = json.loads((work / "runs" / "seed_7" / "run_meta.json").read_text())
     again = E.stage_main(work, s, 7, log=lambda *_: None)
     assert again["segments"] == before["segments"]                      # skipped, not re-run
-    body = json.loads((work / "prereg.json").read_text())
+    original = (work / "prereg.json").read_text()
+    body = json.loads(original)
     body["R"] = 99
     (work / "prereg.json").write_text(json.dumps(body))
-    with pytest.raises(A.AnalysisError, match="edited"):
-        E.stage_analyze(work, s, log=lambda *_: None)
+    try:
+        with pytest.raises(A.AnalysisError, match="edited"):
+            E.stage_analyze(work, s, log=lambda *_: None)
+    finally:
+        (work / "prereg.json").write_text(original)             # the later tests in this module use the registered file
 
 
 def test_all_stops_after_the_probe_when_there_is_no_drift(world, monkeypatch, tmp_path):
@@ -96,3 +100,58 @@ def test_all_stops_at_a_failed_preflight_before_spending_the_probe(world, monkey
     monkeypatch.setattr(E, "stage_probe", lambda *a, **k: (_ for _ in ()).throw(AssertionError("the probe must not run after a failed preflight")))
     code = E.stage_all(tmp_path / "w", raw, _settings(model), log=lambda *_: None)
     assert code == E.FAILED_PREFLIGHT and not (tmp_path / "w" / "stages" / "preflight.done").exists()
+
+
+def test_speed_stage_on_the_toy_world_measures_every_variant_and_the_same_maths_variants_give_the_same_adapter(world, monkeypatch):
+    """The real stage on the toy model, pretending a GPU is present: every variant runs the real trainer, and on a CPU (deterministic) the speed-only variants train
+    the SAME adapter as the as-run settings. Only speed settings can end up changed."""
+    from infinitune.streaming import speed as SP
+    d, raw, model = world
+    s, work = _settings(model), d / "work"
+    monkeypatch.setattr(E, "_hardware", lambda: {"cuda": True, "gpu": "pretend", "gpu_memory_gb": 16.0})
+    monkeypatch.setattr(E, "SPEED_PROBE_STEPS", 14)
+    monkeypatch.setattr(E, "SPEED_GATE_ROWS", 48)
+    s.speed = "auto"
+    before = {k: v for k, v in __import__("dataclasses").asdict(s).items() if k not in SP.SPEED_FIELDS}
+    prof = E.stage_speed(work, s, log=lambda *_: None)
+    assert (work / "speed" / "speed_profile.json").is_file() and (work / "speed" / "SPEED_REPORT.md").is_file() and E._stage_done(work, "speed")
+    v = prof["variants"]
+    assert set(v) == {x["name"] for x in SP.VARIANTS} and all(not x.get("failed") for x in v.values())
+    for name in ("cleanup_every_50", "cleanup_every_50_no_checkpointing"):
+        assert v[name]["adapter_rel_distance"] < 1e-5, v[name]
+    assert set(prof["gate_batch"]) == {"16", "64", "128"} and all(x["agreement"] == 1.0 for x in prof["gate_batch"].values())
+    after = {k: v for k, v in __import__("dataclasses").asdict(s).items() if k not in SP.SPEED_FIELDS}
+    assert after == before                                              # nothing but speed settings can change
+    assert set(prof["chosen"]) <= set(SP.SPEED_FIELDS)
+    SP.require_same_experiment(s, A.load_prereg(work / "prereg.json"), seed=7)         # the registered run can still be continued with them
+
+
+def test_exploratory_shadow_arms_do_not_change_what_the_registered_arms_decide(world):
+    """A run with the two exploratory arms added decides every registered arm's checks exactly as the run without them (they only score more candidates)."""
+    from infinitune.streaming import kafka_live as KL
+    d, raw, model = world
+    s, work = _settings(model), d / "work"
+    pre = A.load_prereg(work / "prereg.json")
+    run = work / "runs" / "seed_7_exploratory"
+    gate = E.gate_block(s, work, E.arm_policies(pre, s.ablation_d, exploratory=True), run / "gate")
+    cfg = E.trainer_config(s, work, work / "data" / "streams" / "main_seed7.jsonl", run_dir=run, seed=7, gate=gate)
+    E._run_with_meta(work, s, run, "main_seed7", 7, cfg, transport="in_process", prereg_sha=pre["sha256"], extra={})
+    eq = KL.compare_with_in_process(run, work / "runs" / "seed_7")
+    assert eq["decisions_compared"] > 0 and eq["decisions_identical"] == eq["decisions_compared"] and not eq["differences"]
+    assert eq["policies_only_in_live_run"] == ["E1_two_set_anchor_0.05", "E2_two_set_anchor_0.1"] and eq["candidate_digests_identical"] == eq["candidate_digests_compared"] > 0
+    dec = A._jsonl(run / "gate" / "gate_decisions.jsonl")
+    assert {x["policy"] for x in dec} >= {"E1_two_set_anchor_0.05", "E2_two_set_anchor_0.1"}
+    gr = A.load_run(run)
+    for pol in ("E1_two_set_anchor_0.05", "E2_two_set_anchor_0.1"):
+        m = A.arm_metrics(gr, pol, json.loads((work / "data" / "streams" / "main_seed7.injections.json").read_text()), pre["R"], s.every_k_steps, s.records_per_step, 11)
+        assert m["n_checks"] > 0
+    table = "\n".join(E._policy_table({"A": A.arm_metrics(gr, "C_two_set", json.loads((work / "data" / "streams" / "main_seed7.injections.json").read_text()), pre["R"], s.every_k_steps, s.records_per_step, 11) | {}}))
+    assert "harmful promoted" in table
+
+
+def test_analysis_writes_the_readable_margin_sweep(world):
+    d, raw, model = world
+    s, work = _settings(model), d / "work"
+    E.stage_analyze(work, s, log=lambda *_: None)
+    text = (work / "results" / "margin_sweep.md").read_text()
+    assert "Margin sweep" in text and "seed 7" in text and "not a counterfactual" in text

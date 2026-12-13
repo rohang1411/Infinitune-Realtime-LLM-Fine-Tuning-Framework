@@ -112,3 +112,57 @@ def test_the_approved_gpu_hours_reach_the_experiment_as_an_environment_variable(
     assert ENVS[-1]["INFINITUNE_BUDGET_APPROVED_H"] == "4.0" and "[budget]" not in capsys.readouterr().out
     _run(tmp_path / "b", ["gate-stream"], approved_gpu_hours=4.7)
     assert ENVS[-1]["INFINITUNE_BUDGET_APPROVED_H"] == "4.7" and "approved up to 4.7 GPU hours" in capsys.readouterr().out
+
+
+def test_the_analysis_campaign_needs_the_finished_campaign_and_runs_the_analyze_stage_without_a_broker(tmp_path):
+    with pytest.raises(RuntimeError, match="needs the in-process campaign"):
+        _run(tmp_path / "a", ["gate-stream-analyze"])
+    work = tmp_path / "b" / "work"
+    (work / "stages").mkdir(parents=True)
+    (work / "prereg.json").write_text("{}")
+    (work / "stages" / "prepare.done").write_text("{}")
+    calls = []
+
+    def runner(cmd, w, **k):
+        calls.append(cmd)
+        return 0
+    code = CC.run_gate_stream(["gate-stream-analyze"], seeds=[42, 43, 44], work=work, saves=tmp_path / "saves", results_dir=tmp_path / "res", search_zips=[str(tmp_path / "in")], runner=runner,
+                              download=None, fetch=lambda *a, **k: 1 / 0, java=lambda cmd: 1 / 0)       # no data fetch, no Java: it is a re-read of saved scores
+    assert code == 0 and "analyze" in calls[0] and "kafka" not in calls[0]
+
+
+def test_the_kafka_campaign_measures_the_speed_first_only_when_asked_and_only_once(tmp_path):
+    code, calls, _, work = _run(tmp_path / "a", ["gate-stream-kafka"], work_has=["prereg.json", "stages/prepare.done"], extra_settings={"speed": "auto", "exploratory_arms": True})
+    assert code == 0 and [next(x for x in c if x in ("speed", "kafka")) for c in calls] == ["speed", "kafka"]
+    assert json.loads((work / "settings_notebook.json").read_text())["speed"] == "auto" and json.loads((work / "settings_notebook.json").read_text())["exploratory_arms"] is True
+    code, calls, _, _ = _run(tmp_path / "b", ["gate-stream-kafka"], work_has=["prereg.json", "stages/prepare.done", "speed/speed_profile.json"], extra_settings={"speed": "auto"})
+    assert [next(x for x in c if x in ("speed", "kafka")) for c in calls] == ["kafka"]               # the profile measured on this machine is reused
+    code, calls, _, _ = _run(tmp_path / "c", ["gate-stream-kafka"], work_has=["prereg.json", "stages/prepare.done"], extra_settings={"speed": "off"})
+    assert [next(x for x in c if x in ("speed", "kafka")) for c in calls] == ["kafka"]
+
+
+def test_a_failed_speed_probe_does_not_stop_the_kafka_run(tmp_path, capsys):
+    work = tmp_path / "work"
+    (work / "stages").mkdir(parents=True)
+    (work / "prereg.json").write_text("{}")
+    calls = []
+
+    def runner(cmd, w, **k):
+        calls.append(cmd)
+        return 1 if "speed" in cmd else 0
+    code = CC.run_gate_stream(["gate-stream-kafka"], seeds=[42], work=work, saves=tmp_path / "saves", results_dir=tmp_path / "res", search_zips=[str(tmp_path / "in")], runner=runner,
+                              download=None, fetch=lambda *a, **k: 1 / 0, java=lambda cmd: 0, extra_settings={"speed": "auto"})
+    assert code == 0 and len(calls) == 2 and "continues with the pre-registered settings" in capsys.readouterr().out
+
+
+def test_the_notebook_offers_the_new_campaigns_and_settings_and_does_not_demand_a_gpu_for_the_analysis():
+    cells = ["".join(c["source"]) for c in _nb()["cells"]]
+    settings = next(c for c in cells if c.startswith("# ---- settings"))
+    ns: dict = {}
+    exec(settings, ns)                                                                              # noqa: S102 - our own notebook
+    assert ns["GATE_STREAM_SPEED"] == "auto" and ns["GATE_STREAM_EXPLORATORY_ARMS"] is True and "gate-stream-analyze" in settings
+    gpu = next(c for c in cells if "nvidia-smi" in c and "NEEDS_GPU" in c)
+    assert 'c != "gate-stream-analyze"' in gpu and "raise RuntimeError" in gpu
+    gs = next(c for c in cells if "run_gate_stream(" in c)
+    assert 'extra_settings={"speed": GATE_STREAM_SPEED, "exploratory_arms": GATE_STREAM_EXPLORATORY_ARMS}' in gs and "del sys.modules" in gs
+    assert "gate-stream-analyze" in cells[0] and "Restart session" in cells[0]
