@@ -16,7 +16,7 @@ Found on the way: `trainer.py` on `main` could not publish any protocol v2 adapt
 | Real broker + `producer.py` + `trainer.py` + `inference.py` + client, checks V0 to V7 | **MEASURED on a toy model and synthetic data** (cloud container, CPU): 10 of 10 checks, decisions and adapters identical to the in-process run. `reports/studies/gate-stream-huffpost-v1/kafka_smoke/` |
 | Resume from a progress zip on a fresh folder | MEASURED (toy, CPU): identical decisions and digests to an uninterrupted run |
 | Colab notebook campaigns, autosave and download, GPU-hours ceiling, preflight, speed probe, Kafka campaign | **MEASURED** (ran on a Colab L4 on 2026-12-12 and 2026-12-13) |
-| Drift probe on HuffPost | **MEASURED** (Colab T4, 2026-12-13): 79.8% in 2012 to 46.5% in 2017 for a model that is never updated; 72.7% when trained on 2016 |
+| Drift probe on HuffPost | **MEASURED** (Colab L4, 2026-12-13): 79.8% in 2012 to 46.5% in 2017 for a model that is never updated; 72.7% when trained on 2016 |
 | Calibration, pre-registration, arms A/B/C/D on HuffPost with Qwen2.5-0.5B, 3 seeds (42, 43, 44), damage injections | **MEASURED** (in-process transport, not Kafka). Results below |
 | Arm C through a real broker on HuffPost (seed 42, Colab L4, 2026-12-13) | **MEASURED**: all 10 delivery checks passed; every gate decision identical to the in-process run. Results below |
 | Speed probe on the L4 | **MEASURED**: training 2.4 times faster per step with the same adapter. Below |
@@ -24,7 +24,7 @@ Found on the way: `trainer.py` on `main` could not publish any protocol v2 adapt
 
 ## Results of the main run (MEASURED, in-process transport)
 
-Raw files: `reports/studies/gate-stream-huffpost-v1/main_run/` (`results/RESULTS.md` is the generated report, `results/results.json` the numbers, `results/served_accuracy.png` the figure). Pre-registration `3aecee1dfe44` was frozen before any main run (code `98a4f1a`). Qwen2.5-0.5B-Instruct + LoRA, a Colab T4, 16 records per step, a gate check every 100 steps (21 evaluation checks per seed), seeds 42, 43, 44. The data are the HuffPost headlines of 2012 to 2017; the damage is injected into the training stream in two kinds (`rotate60` and `single_shuffled`, defined in the pre-registration), and 17 of the 21 checks fall inside damaged spans. This run did **not** go through Kafka.
+Raw files: `reports/studies/gate-stream-huffpost-v1/main_run/` (`results/RESULTS.md` is the generated report, `results/results.json` the numbers, `results/served_accuracy.png` the figure). Pre-registration `3aecee1dfe44` was frozen before any main run (code `98a4f1a`). Qwen2.5-0.5B-Instruct + LoRA, a Colab L4 (corrected 2026-12-13: an earlier version said T4; `main_run/calibration/run_meta.json` records an NVIDIA L4), 16 records per step, a gate check every 100 steps (21 evaluation checks per seed), seeds 42, 43, 44. The data are the HuffPost headlines of 2012 to 2017; the damage is injected into the training stream in two kinds (`rotate60` and `single_shuffled`, defined in the pre-registration), and 17 of the 21 checks fall inside damaged spans. This run did **not** go through Kafka.
 
 | arm | served accuracy %, seeds 42 / 43 / 44 | harmful candidates promoted | improving candidates refused | checks where the served version had trained on any damaged rows (harmful or not) | oldest version served (steps behind) |
 |---|---|---|---|---|---|

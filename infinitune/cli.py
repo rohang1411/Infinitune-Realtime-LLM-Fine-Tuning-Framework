@@ -5,7 +5,8 @@
     infinitune check CONFIG [--data PATH]  will it run here, what to change
     infinitune config explain|validate|schema
     infinitune eval plan CONFIG            which metrics apply and why
-    infinitune ui                          local web UI (loopback only, per-launch token)
+    infinitune ui                          local web UI (loopback only, per-launch token); results page at /results
+    infinitune results build|summary       results dashboard as one shareable HTML file; headline numbers
     infinitune runs list|show
     infinitune serve BASE -a NAME=PATH     OpenAI-compatible serving of exported adapters
     infinitune quickstart                  write an example dataset + config and run `check` on it
@@ -269,10 +270,56 @@ def probe(config: Path, steps: int = typer.Option(3, help="Real optimizer steps 
 def ui(root: Path = typer.Option(DEFAULT_ROOT, help="Where runs and uploads live"), port: int = 8765, host: str = "127.0.0.1",
        allow_remote: bool = typer.Option(False, help="Allow a non-loopback address (trusted networks only)"), open_browser: bool = typer.Option(True, "--open/--no-open"),
        serving_url: Optional[str] = typer.Option(None, help="Loopback address of `infinitune serve` (e.g. http://127.0.0.1:8000) to enable the Playground"),
-       serving_key: Optional[str] = typer.Option(None, envvar="INFINITUNE_API_KEY", help="API key of that server, if it needs one")):
-    """Start the local web UI. Prints a one-time link containing this launch's access token."""
+       serving_key: Optional[str] = typer.Option(None, envvar="INFINITUNE_API_KEY", help="API key of that server, if it needs one"),
+       results: List[Path] = typer.Option([], "--results", help="Folder, zip or file of results for the Results page (repeatable; default: ./reports)")):
+    """Start the local web UI (and the Results page at /results). Prints a one-time link containing this launch's access token."""
     from infinitune.service.app import serve
-    serve(root, host=host, port=port, allow_remote=allow_remote, open_browser=open_browser, serving_url=serving_url, serving_key=serving_key)
+    serve(root, host=host, port=port, allow_remote=allow_remote, open_browser=open_browser, serving_url=serving_url, serving_key=serving_key,
+          results_dirs=[str(p) for p in results] or None)
+
+
+results_app = typer.Typer(no_args_is_help=True, help="Results dashboard: read result files and build a shareable page.")
+app.add_typer(results_app, name="results")
+
+
+@results_app.command("build")
+def results_build(paths: List[Path] = typer.Argument(None, help="Folders, zips or files of results (default: ./reports)"),
+                  out: Path = typer.Option(Path("infinitune_results.html"), "--out", help="Self-contained HTML file to write"),
+                  json_out: Optional[Path] = typer.Option(None, "--json", help="Also write the data bundle as JSON")):
+    """Write the Results page as ONE self-contained HTML file (data, styles and scripts inside): open it in any browser, email it, no server needed."""
+    from infinitune.results import build_bundle, default_roots
+    from infinitune.results.static_export import write_static
+    roots = [str(p) for p in paths] if paths else [str(p) for p in default_roots()]
+    if not roots:
+        typer.echo("no results found: pass a folder, zip or file (default is ./reports)", err=True)
+        raise typer.Exit(1)
+    bundle = build_bundle(roots)
+    write_static(bundle, out)
+    if json_out:
+        json_out.write_text(json.dumps(bundle, default=str), encoding="utf-8")
+    n_rows = sum(len(t["rows"]) for t in bundle["tables"].values())
+    _say(f"wrote {out} ({out.stat().st_size / 1e6:.1f} MB): {len(bundle['tables'])} tables, {n_rows} rows, {len(bundle['facts'])} headline numbers from {len(bundle['sources'])} files")
+    for w in bundle["warnings"][:20]:
+        _say(f"  warning: {w}")
+
+
+@results_app.command("summary")
+def results_summary(paths: List[Path] = typer.Argument(None, help="Folders, zips or files of results (default: ./reports)"),
+                    json_out: bool = typer.Option(False, "--json")):
+    """Print the headline numbers (facts) the dashboard computes, each with the files it came from."""
+    from infinitune.results import build_bundle, default_roots
+    roots = [str(p) for p in paths] if paths else [str(p) for p in default_roots()]
+    bundle = build_bundle(roots)
+    if json_out:
+        _emit_json({k: {**v, "sources": [bundle["sources"][i]["path"] for i in v["sources"]]} for k, v in bundle["facts"].items()})
+        return
+    for k, v in bundle["facts"].items():
+        val = v["value"]
+        shown = f"{v['k']} of {v['n']}" if "k" in v else (f"{v['lo']:.4g} to {v['hi']:.4g}" if "lo" in v else (f"{val:.4g}" if isinstance(val, float) else str(val)))
+        _say(f"{k:24s} {shown:>18s}  {v['label']}")
+    missing = sorted(set((bundle["registry"].get("facts") or {})) - set(bundle["facts"]))
+    if missing:
+        _say("not in the data (not run yet or not loaded): " + ", ".join(missing))
 
 
 @app.command()

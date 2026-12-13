@@ -24,3 +24,4 @@ label.inline { flex-direction:row; align-items:center; gap:.5rem; font-size:.9re
 .pill { display:inline-block; padding:0 .5rem; border-radius:999px; border:1px solid var(--line); font-size:.8rem; }
 .pill.on { background:var(--ok); color:#fff; border-color:var(--ok); }
 td.num { text-align:right; font-variant-numeric: tabular-nums; }
+.nav-results { margin-left:auto; color:var(--accent); text-decoration:none; font-weight:600; font-size:.9rem; } .nav-results:hover { text-decoration:underline; }
