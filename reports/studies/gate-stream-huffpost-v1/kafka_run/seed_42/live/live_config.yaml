@@ -1,0 +1,119 @@
+dataset:
+  column_mapping:
+    input_col: input
+    target_col: target
+  data_files: /content/gate_stream_work/data/streams/main_seed42.jsonl
+  label_map: null
+  name: json
+  passthrough_columns:
+  - id
+  - date
+  shuffle: false
+  split: train
+evaluation: {}
+gate:
+  alpha: 0.05
+  batch_size: 32
+  draws: 4000
+  enabled: true
+  eval_sets_dir: /content/gate_stream_work/data/eval_sets
+  every_k_steps: 100
+  max_staleness_steps: 600
+  multiplicity: holm
+  n_anchor: 500
+  n_fresh: 500
+  n_fresh_max: 800
+  out_dir: /content/gate_stream_work/kafka/seed_42/gate
+  policies:
+  - name: A_no_gate
+    publish: false
+    type: publish_all
+  - m_a: 0.01
+    m_f: 0.01
+    name: B_anchor_only
+    publish: false
+    type: anchor_only
+  - m_a: 0.01
+    m_f: 0.01
+    name: C_two_set
+    publish: true
+    type: two_set
+  - m_a: 0.01
+    m_f: 0.01
+    name: D_fresh_only
+    publish: false
+    type: fresh_only
+  - m_a: 0.05
+    m_f: 0.01
+    name: E1_two_set_anchor_0.05
+    publish: false
+    type: two_set
+  - m_a: 0.1
+    m_f: 0.01
+    name: E2_two_set_anchor_0.1
+    publish: false
+    type: two_set
+  resume: false
+  save_run_state: false
+inference:
+  auto_load_latest_checkpoint: false
+  do_sample: false
+  host: 127.0.0.1
+  max_new_tokens: 8
+  port: 8000
+kafka:
+  bootstrap_servers: 127.0.0.1:9092
+  client:
+    max_partition_fetch_bytes: 8388608
+    max_request_size: 8388608
+  consumer_group_inference: gate-infer-20261213063209-6ef5fa
+  consumer_group_trainer: gate-trainer-20261213063209-6ef5fa
+  enable_lora_streaming: true
+  integrity: sha256
+  lora_updates_topic: gate-lora-20261213063209-6ef5fa
+  poll_timeout_ms: 500
+  producer_send_interval: 0
+  require_gate: true
+  training_topic: gate-train-20261213063209-6ef5fa
+lora:
+  alpha: 32
+  dropout: 0.05
+  r: 16
+  target_modules:
+  - q_proj
+  - k_proj
+  - v_proj
+  - o_proj
+  - gate_proj
+  - up_proj
+  - down_proj
+model:
+  max_seq_length: 128
+  name: Qwen/Qwen2.5-0.5B-Instruct
+  precision: fp16
+preprocessing:
+  prompt_template: 'Headline: {{ input }}
+
+    Category:'
+  response_template: ' {{ target }}'
+project:
+  name: gate_stream
+  output_dir: /content/gate_stream_work/kafka/seed_42/trainer_out
+training:
+  batch_size: 8
+  cleanup_every_steps: 50
+  eof_empty_polls: 2
+  gradient_accumulation_steps: 2
+  gradient_checkpointing: false
+  learning_rate: 0.0002
+  logging_steps: 25
+  lr_scheduler:
+    type: constant_with_warmup
+    warmup_steps: 20
+  max_steps: 1000000000
+  save_checkpoints:
+    enabled: false
+  seed: 42
+  stream_source: kafka
+  test_mode: true
+  weight_push_interval: 1000000000

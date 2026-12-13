@@ -1,0 +1,25 @@
+[2026-12-13 06:32:53][PRODUCER] Loaded config: /content/gate_stream_work/kafka/seed_42/live/live_config.yaml
+[2026-12-13 06:32:53][PRODUCER] Warning: Installed kafka-python version does not support delete_records. Skipping topic clear.
+[2026-12-13 06:32:53][PRODUCER] Creating KafkaProducer (api_version=auto-detect)...
+/content/Infinitune-Realtime-LLM-Fine-Tuning-Framework/producer.py:169: DeprecationWarning: key_serializer does not implement kafka.serializer.Serializer
+  producer = create_producer(config)
+/content/Infinitune-Realtime-LLM-Fine-Tuning-Framework/producer.py:169: DeprecationWarning: value_serializer does not implement kafka.serializer.Serializer
+  producer = create_producer(config)
+[2026-12-13 06:32:53][PRODUCER] Kafka bootstrap_servers=127.0.0.1:9092, topic='gate-train-20261213063209-6ef5fa', send_interval=0s
+[2026-12-13 06:32:53][PRODUCER] Hashing standardized column 'input' for Kafka message keys (dedup/log-compaction friendly).
+[2026-12-13 06:32:53][PRODUCER] Sending verification message to confirm broker connectivity...
+[2026-12-13 06:32:53][PRODUCER] Verification OK: topic=gate-train-20261213063209-6ef5fa, partition=0, offset=0
+[2026-12-13 06:32:53][PRODUCER] Starting to stream samples to topic 'gate-train-20261213063209-6ef5fa'...
+Generating train split: 0 examples [00:00, ? examples/s]Generating train split: 46890 examples [00:00, 655665.88 examples/s]
+[2026-12-13 06:32:54][PRODUCER] Loaded dataset: json split=train (46890 examples)
+[2026-12-13 06:32:54][PRODUCER] Column mapping: input_col='input', target_col='target', label_map=disabled
+[2026-12-13 06:32:58][PRODUCER] Progress: sent_count=7801, delivery_errors=0
+[2026-12-13 06:33:03][PRODUCER] Progress: sent_count=17128, delivery_errors=0
+[2026-12-13 06:33:08][PRODUCER] Progress: sent_count=25746, delivery_errors=0
+[2026-12-13 06:33:13][PRODUCER] Progress: sent_count=34476, delivery_errors=0
+[2026-12-13 06:33:18][PRODUCER] Progress: sent_count=43391, delivery_errors=0
+[2026-12-13 06:33:20][PRODUCER] Sending end-of-stream marker...
+[2026-12-13 06:33:20][PRODUCER] End-of-stream marker delivered.
+[2026-12-13 06:33:20][PRODUCER] Stream finished. Total sent: 46890. Flushing...
+[2026-12-13 06:33:20][PRODUCER] Flush complete. Closing producer.
+[2026-12-13 06:33:20][PRODUCER] Filter stats saved to '/content/gate_stream_work/kafka/seed_42/trainer_out/filter_stats/20261213-063320.json': seen=46890, passed=46890, dropped_by_stage={'length': 0, 'content': 0, 'repetition': 0, 'chat': 0, 'regex': 0, 'error': 0}

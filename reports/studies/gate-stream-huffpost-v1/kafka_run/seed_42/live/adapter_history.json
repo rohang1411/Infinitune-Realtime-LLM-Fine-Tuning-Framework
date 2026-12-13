@@ -1,0 +1,30 @@
+{
+ "history": [
+  {
+   "run_id": "run_20261213-063306",
+   "seq": 800,
+   "t_applied": 1797144260.638078,
+   "t_assembled": 1797144258.8118749,
+   "t_publish_start": 1797144250.1995552,
+   "version": "step_800"
+  }
+ ],
+ "step_800": {
+  "run_id": "run_20261213-063306",
+  "seq": 800,
+  "t_applied": 1797144260.638078,
+  "t_assembled": 1797144258.8118749,
+  "t_publish_start": 1797144250.1995552,
+  "version": "step_800"
+ },
+ "versions": {
+  "step_800": {
+   "run_id": "run_20261213-063306",
+   "seq": 800,
+   "t_applied": 1797144260.638078,
+   "t_assembled": 1797144258.8118749,
+   "t_publish_start": 1797144250.1995552,
+   "version": "step_800"
+  }
+ }
+}
