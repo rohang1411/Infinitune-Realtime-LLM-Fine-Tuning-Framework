@@ -20,7 +20,7 @@ import numpy as np
 
 from infinitune.eval.gate import SetScores, TwoSetGateConfig, evaluate_two_set_gate
 
-ARMS = ("A_no_gate", "B_anchor_only", "C_two_set", "D_fresh_only")
+ARMS = ("A_no_gate", "B_anchor_only", "C_two_set", "D_fresh_only", "F_two_set_lagged", "G_two_set_wide_anchor")
 GRID = (0.01, 0.02, 0.03, 0.04, 0.05)
 HARM, IMPROVE, RECALL_TARGET = -0.03, 0.01, 0.70
 EVAL_START = "2014-01-01"
@@ -380,6 +380,33 @@ def evaluate_hypotheses(per_seed: Dict[int, Dict[str, Dict[str, Any]]]) -> Dict[
     return out
 
 
+def evaluate_hypotheses_v2(per_seed: Dict[int, Dict[str, Dict[str, Any]]]) -> Dict[str, Any]:
+    """H4-H6 of the second pre-registration (docs/ImplementationPlan/PREREG-gate-stream-v2.md), exactly as written there. F = two-set gate whose anchor is the moving
+    recent-past window; C = the first experiment's two-set gate with the fixed 2012-2013 anchor; A = no gate. G is reported, not tested."""
+    seeds = sorted(per_seed)
+    out: Dict[str, Any] = {}
+    h4 = [{"seed": s, "F_false_promotions": per_seed[s]["F_two_set_lagged"]["false_promotions"]["k"], "F_harmful_candidates": per_seed[s]["F_two_set_lagged"]["false_promotions"]["n"],
+           "F_damage_exposure_checks": per_seed[s]["F_two_set_lagged"]["damage_exposure_checks"], "A_damage_exposure_checks": per_seed[s]["A_no_gate"]["damage_exposure_checks"]} for s in seeds]
+    out["H4"] = {"holds": sum(x["F_false_promotions"] for x in h4) <= 1 and all(x["F_damage_exposure_checks"] <= 2 for x in h4) and all(x["A_damage_exposure_checks"] > 0 for x in h4),
+                 "per_seed": h4, "criterion": "F promotes at most 1 harmful candidate summed over seeds AND the version F serves has trained on damaged rows in at most 2 checks per seed (A's exposure > 0 in every seed)"}
+    h5 = []
+    for s in seeds:
+        f, c = per_seed[s]["F_two_set_lagged"]["false_refusals"], per_seed[s]["C_two_set"]["false_refusals"]
+        h5.append({"seed": s, "F_false_refusals": f["k"], "C_false_refusals": c["k"], "n_improving": f["n"], "F_rate": f["rate"], "C_rate": c["rate"]})
+    out["H5"] = {"holds": all(x["F_rate"] is not None and x["F_rate"] <= 0.5 for x in h5) and sum(x["F_false_refusals"] for x in h5) < sum(x["C_false_refusals"] for x in h5),
+                 "per_seed": h5, "criterion": "F refuses at most half of the improving candidates in every seed AND fewer than C in total"}
+    h6 = []
+    for s in seeds:
+        a, c, f = per_seed[s]["A_no_gate"], per_seed[s]["C_two_set"], per_seed[s]["F_two_set_lagged"]
+        h6.append({"seed": s, "F_minus_C_points": 100 * (f["mean_served_acc"] - c["mean_served_acc"]),
+                   "F_minus_A_outside_points": None if f["mean_served_acc_outside_tainted_spans"] is None or a["mean_served_acc_outside_tainted_spans"] is None
+                   else 100 * (f["mean_served_acc_outside_tainted_spans"] - a["mean_served_acc_outside_tainted_spans"])})
+    out["H6"] = {"holds": sum(x["F_minus_C_points"] >= 2.0 for x in h6) >= max(2, math.ceil(2 * len(h6) / 3))
+                 and all(x["F_minus_A_outside_points"] is not None and x["F_minus_A_outside_points"] >= -2.0 for x in h6),
+                 "per_seed": h6, "criterion": "F's mean served accuracy beats C's by >= 2 points in at least 2 of 3 seeds AND F trails A by no more than 2 points outside the damaged spans in every seed"}
+    return out
+
+
 def analyze(run_dirs: Dict[int, Any], prereg: Dict[str, Any], sidecars: Dict[int, Dict[str, Any]], *, n_labels: int, every_k: int, rps: int) -> Dict[str, Any]:
     """Compute everything for the seeds whose runs are admissible; list the others with the reason."""
     included: Dict[int, Dict[str, Dict[str, Any]]] = {}
@@ -395,11 +422,15 @@ def analyze(run_dirs: Dict[int, Any], prereg: Dict[str, Any], sidecars: Dict[int
         transports.add(run.meta["transport"])
         arms = [a for a in ARMS if any(x.get("policy") == a for x in run.decisions)]
         included[seed] = {a: arm_metrics(run, a, sidecars[seed], prereg["R"], every_k, rps, n_labels) for a in arms}
-        paired[seed] = {f"{a}-{b}": paired_diff(run, a, b) for a, b in (("C_two_set", "A_no_gate"), ("C_two_set", "B_anchor_only"), ("B_anchor_only", "A_no_gate")) if a in arms and b in arms}
+        paired[seed] = {f"{a}-{b}": paired_diff(run, a, b) for a, b in (("C_two_set", "A_no_gate"), ("C_two_set", "B_anchor_only"), ("B_anchor_only", "A_no_gate"),
+                                                                          ("F_two_set_lagged", "C_two_set"), ("F_two_set_lagged", "A_no_gate"), ("G_two_set_wide_anchor", "C_two_set")) if a in arms and b in arms}
     res: Dict[str, Any] = {"prereg_sha256": prereg["sha256"], "transport": sorted(transports), "included_seeds": sorted(included), "excluded_seeds": excluded,
                            "per_seed": included, "paired_diffs": paired}
-    needed = {"A_no_gate", "B_anchor_only", "C_two_set"}
-    res["hypotheses"] = evaluate_hypotheses(included) if included and all(needed <= set(v) for v in included.values()) else None
+    needed, needed_v2 = {"A_no_gate", "B_anchor_only", "C_two_set"}, {"A_no_gate", "C_two_set", "F_two_set_lagged"}
+    if included and all(needed_v2 <= set(v) for v in included.values()):
+        res["hypotheses"] = evaluate_hypotheses_v2(included)
+    else:
+        res["hypotheses"] = evaluate_hypotheses(included) if included and all(needed <= set(v) for v in included.values()) else None
     return res
 
 
@@ -438,7 +469,7 @@ def plot_served(res: Dict[str, Any], path: Any, sidecars: Dict[int, Dict[str, An
     if not seeds:
         return None
     fig, axes = plt.subplots(len(seeds), 1, figsize=(10, 3.2 * len(seeds)), squeeze=False, sharey=True)
-    colors = {"A_no_gate": "#c0392b", "B_anchor_only": "#2980b9", "C_two_set": "#27ae60", "D_fresh_only": "#8e44ad"}
+    colors = {"A_no_gate": "#c0392b", "B_anchor_only": "#2980b9", "C_two_set": "#27ae60", "D_fresh_only": "#8e44ad", "F_two_set_lagged": "#e67e22", "G_two_set_wide_anchor": "#7f8c8d"}
     for ax, seed in zip(axes[:, 0], seeds):
         for arm, m in res["per_seed"][seed].items():
             xs = [s["step"] for s in m["series"]]

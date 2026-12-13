@@ -26,7 +26,7 @@ import numpy as np
 
 SPEED_FIELDS: Tuple[str, ...] = ("gradient_checkpointing", "cleanup_every_steps", "gate_batch_size")
 # not part of the experiment's definition: hardware, budget, probe sizing, and which seeds this invocation runs (membership is checked separately)
-NOT_FROZEN: Tuple[str, ...] = SPEED_FIELDS + ("device", "max_gpu_hours", "seeds", "probe_max_rows", "probe_eval_rows", "speed", "exploratory_arms")
+NOT_FROZEN: Tuple[str, ...] = SPEED_FIELDS + ("device", "max_gpu_hours", "seeds", "probe_max_rows", "probe_eval_rows", "speed", "exploratory_arms", "inherit_prereg")
 
 MIN_SPEEDUP = 0.05                 # a variant must be at least 5% faster than the as-run one to be adopted (below that it is noise)
 MIN_GATE_SPEEDUP = 0.10

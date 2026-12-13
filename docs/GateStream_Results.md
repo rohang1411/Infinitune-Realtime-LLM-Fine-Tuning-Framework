@@ -72,6 +72,14 @@ Raw files: `reports/studies/gate-stream-huffpost-v1/kafka_run/seed_42/` (`LIVE_R
 
 Gate scoring at batch 32, 64, 128 took 2.1, 1.9 and 2.0 s for the probe rows with 100% identical predictions: no gain, so it stayed at 32. In the Kafka run the trainer logged about 0.46 s per step (against about 1.1 s) and the whole run took 45.5 minutes; the gate (1275 s, with two extra arms) is now the largest single cost.
 
+## Next: the confirmation run with a moving anchor (NOT RUN)
+
+Written down before any run in `docs/ImplementationPlan/PREREG-gate-stream-v2.md`. One change from the first experiment: arm F is the two-set gate with the same margins as C, but its second set is a moving
+window of the recent past (the 365 days before the fresh window) instead of the fixed 2012 to 2013 anchor. New seeds 45, 46, 47, same data, in-process (not Kafka). Arms A, C (reference), D (reference), F (under test)
+and G (fixed anchor, margin 0.20, exploratory). Hypotheses H4 (F still blocks damage), H5 (F no longer refuses most good updates) and H6 (F serves at least 2 points better than C in 2 of 3 seeds) are defined there;
+all three must hold for the run to count as a success. Estimated about 2.5 GPU-hours on an L4 with a stop at 3 h; started from the notebook with `CAMPAIGNS = ["gate-stream-v2"]`. **No number from it exists yet.**
+It tests an interpretation (the old anchor blocks adapting) that so far rests on one seed of one run.
+
 ## How to run the real experiment
 
 Click-by-click steps are at the top of `notebooks/infinitune_bench_colab.ipynb` (section "Promotion gate in the live stream"). In short: T4 runtime, `CAMPAIGNS = ["gate-stream"]`, Run all, allow the browser's multiple-download prompt, keep the newest `progress_*.zip`, send back `gate_stream_results.zip`. Then `CAMPAIGNS = ["gate-stream-analyze", "gate-stream-kafka"]` (restart the session first) for the margin sweep and the broker run (1 to 1.5 hours). The run stops and says why in four cases: the drift probe says there is not enough drift (exit 3), the speed predicts more than 4 GPU-hours (6), the preflight on the real model fails (7), the Kafka verification fails (5).

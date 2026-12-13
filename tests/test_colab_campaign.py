@@ -164,5 +164,19 @@ def test_the_notebook_offers_the_new_campaigns_and_settings_and_does_not_demand_
     gpu = next(c for c in cells if "nvidia-smi" in c and "NEEDS_GPU" in c)
     assert 'c != "gate-stream-analyze"' in gpu and "raise RuntimeError" in gpu
     gs = next(c for c in cells if "run_gate_stream(" in c)
-    assert 'extra_settings={"speed": GATE_STREAM_SPEED, "exploratory_arms": GATE_STREAM_EXPLORATORY_ARMS}' in gs and "del sys.modules" in gs
+    assert 'extra_settings={"speed": GATE_STREAM_SPEED, "exploratory_arms": GATE_STREAM_EXPLORATORY_ARMS,' in gs and "del sys.modules" in gs
     assert "gate-stream-analyze" in cells[0] and "Restart session" in cells[0]
+
+
+def test_the_notebook_runs_the_confirmation_campaign_in_its_own_folder_with_new_seeds_and_a_ceiling():
+    cells = ["".join(c["source"]) for c in _nb()["cells"]]
+    settings = next(c for c in cells if c.startswith("# ---- settings"))
+    ns: dict = {}
+    exec(settings, ns)                                                                              # noqa: S102 - our own notebook
+    assert ns["GATE_STREAM_V2_SEEDS"] == [45, 46, 47] and ns["GATE_STREAM_V2_MAX_GPU_HOURS"] == 3.0 and ns["GATE_STREAM_SEEDS"] == [42, 43, 44]
+    assert ns["CAMPAIGNS"] == ["core"] and "gate-stream-v2" in settings
+    gs = next(c for c in cells if "run_gate_stream(" in c)
+    assert '"/content/gate_stream_work_v2" if _v2 else "/content/gate_stream_work"' in gs and "GATE_STREAM_V2_SEEDS if _v2 else GATE_STREAM_SEEDS" in gs
+    assert '"max_gpu_hours": GATE_STREAM_V2_MAX_GPU_HOURS' in gs
+    assert "gate-stream-v2" in cells[0] and "gate_stream_v2_results.zip" in cells[0] and "PREREG-gate-stream-v2.md" in cells[0]
+    assert any(c.startswith("# Helper: run a command") and 'c.startswith("gate-stream")' in c for c in cells)            # the v2 campaign is routed to the gate-stream cell, not the benchmark runner
