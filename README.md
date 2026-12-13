@@ -15,6 +15,10 @@ A decoupled streaming LoRA framework using one Kafka broker, one trainer process
 
 <br>
 
+**See the results:** `python -m infinitune.cli ui --results reports`, then open the printed *Results dashboard* link (or `python -m infinitune.cli results build reports --out infinitune_results.html` for one offline file). Every number on it is computed from the raw files in `reports/`.
+
+<br>
+
 **Versioned Adapter Updates** &nbsp;|&nbsp; **Local Laptop Support** &nbsp;|&nbsp; **Live Streaming Data** &nbsp;|&nbsp; **Reproducible Evaluation**
 
 </div>

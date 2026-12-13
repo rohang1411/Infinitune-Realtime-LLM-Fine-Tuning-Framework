@@ -61,7 +61,7 @@ def _err(status: int, code: str, message: str, **extra: Any) -> JSONResponse:
 
 def create_app(root: str | Path, *, token: Optional[str] = None, allowed_hosts: Optional[List[str]] = None, max_upload_mb: float = 50.0,
                local_machine: Optional[Machine] = None, allow_network: bool = True, serving_url: Optional[str] = None, serving_key: Optional[str] = None,
-               feedback_redact: bool = True) -> FastAPI:
+               feedback_redact: bool = True, results_dirs: Optional[List[str]] = None) -> FastAPI:
     root = Path(root)
     root.mkdir(parents=True, exist_ok=True)
     token = token or new_token()
@@ -146,6 +146,16 @@ def create_app(root: str | Path, *, token: Optional[str] = None, allowed_hosts: 
             r.set_cookie(COOKIE, token, httponly=True, samesite="strict", path="/")
             return r
         return FileResponse(STATIC / "index.html", media_type="text/html; charset=utf-8")
+
+    @app.get("/results", include_in_schema=False)
+    def results_page(token_q: Optional[str] = Query(None, alias="token")):
+        if token_q is not None:
+            if not hmac.compare_digest(token_q.encode(), token.encode()):
+                return _err(401, "unauthorized", "wrong token")
+            r = RedirectResponse("/results", status_code=303)
+            r.set_cookie(COOKIE, token, httponly=True, samesite="strict", path="/")
+            return r
+        return FileResponse(STATIC / "results.html", media_type="text/html; charset=utf-8")
 
     @app.get("/static/{name}", include_in_schema=False)
     def static(name: str):
@@ -403,6 +413,76 @@ def create_app(root: str | Path, *, token: Optional[str] = None, allowed_hosts: 
         reg.save(registry_path)
         return {"promoted": prev}
 
+    # ------------------------------------------------------------------ api: results dashboard
+    from infinitune.results import build_bundle, default_roots
+    from infinitune.results.readers import fingerprint as results_fingerprint
+    res_uploads = root / "results_uploads"
+    res_state: Dict[str, Any] = {"roots": [Path(p) for p in (results_dirs if results_dirs is not None else default_roots())], "bundle": None, "fp": None,
+                                 "lock": threading.Lock()}
+
+    def _res_roots() -> List[Path]:
+        return res_state["roots"] + ([res_uploads] if res_uploads.is_dir() and any(res_uploads.iterdir()) else [])
+
+    def _res_bundle() -> Dict[str, Any]:
+        with res_state["lock"]:
+            fp = results_fingerprint(_res_roots())
+            if res_state["bundle"] is None or fp != res_state["fp"]:
+                res_state["bundle"], res_state["fp"] = build_bundle(_res_roots()), fp
+            return res_state["bundle"]
+
+    @app.get("/api/results")
+    def results_get():
+        """Every table, fact and source the dashboard draws, rebuilt only when a result file changed (size or modification time)."""
+        return _res_bundle()
+
+    @app.get("/api/results/fingerprint")
+    def results_fp():
+        return {"fingerprint": results_fingerprint(_res_roots()), "roots": [str(p) for p in _res_roots()]}
+
+    @app.post("/api/results/upload")
+    async def results_upload(request: Request, filename: str = Query(...)):
+        """Add a results file (zip, CSV, Excel, JSON, JSONL, Parquet, or a results_registry.yaml) to the dashboard."""
+        name = SAFE_NAME.sub("_", Path(filename).name)[:120] or "results"
+        ext = Path(name).suffix.lower()
+        if ext not in (".zip", ".csv", ".tsv", ".json", ".jsonl", ".ndjson", ".xlsx", ".xlsm", ".parquet", ".yaml", ".yml"):
+            return _err(415, "unsupported", f"{ext or 'this file'} is not a results format (zip, csv, tsv, json, jsonl, xlsx, parquet, yaml)")
+        res_uploads.mkdir(parents=True, exist_ok=True)
+        dest, size, cap = res_uploads / name, 0, int(max_upload_mb * 1024 * 1024)
+        tmp = dest.with_suffix(dest.suffix + ".part")
+        with tmp.open("wb") as f:
+            async for chunk in request.stream():
+                size += len(chunk)
+                if size > cap:
+                    f.close()
+                    tmp.unlink(missing_ok=True)
+                    return _err(413, "too_large", f"upload exceeds {max_upload_mb:g} MB")
+                f.write(chunk)
+        tmp.replace(dest)
+        return {"name": name, "bytes": size}
+
+    @app.post("/api/results/folder")
+    def results_folder(body: Dict[str, Any] = Body(...)):
+        """Add a folder or file on this computer to the dashboard's sources (or replace them with ``"replace": true``)."""
+        p = Path(str(body.get("path") or "")).expanduser()
+        if not str(body.get("path") or "").strip() or not p.exists():
+            raise ValueError(f"no such folder or file: {body.get('path')!r}")
+        with res_state["lock"]:
+            res_state["roots"] = [p] if body.get("replace") else [r for r in res_state["roots"] if r != p] + [p]
+            res_state["bundle"] = None
+        return {"roots": [str(r) for r in _res_roots()]}
+
+    @app.post("/api/results/reset")
+    def results_reset():
+        """Forget uploaded results files and go back to the folders the service started with."""
+        if res_uploads.is_dir():
+            for f in res_uploads.iterdir():
+                if f.is_file():
+                    f.unlink()
+        with res_state["lock"]:
+            res_state["roots"] = [Path(p) for p in (results_dirs if results_dirs is not None else default_roots())]
+            res_state["bundle"] = None
+        return {"roots": [str(r) for r in _res_roots()]}
+
     # ------------------------------------------------------------------ api: feedback and the playground proxy
     from infinitune.feedback.schema import FeedbackError
     from infinitune.feedback.store import FeedbackStore
@@ -470,7 +550,7 @@ def create_app(root: str | Path, *, token: Optional[str] = None, allowed_hosts: 
 
 
 def serve(root: str | Path, *, host: str = "127.0.0.1", port: int = 8765, token: Optional[str] = None, allow_remote: bool = False, open_browser: bool = False,
-          serving_url: Optional[str] = None, serving_key: Optional[str] = None) -> None:
+          serving_url: Optional[str] = None, serving_key: Optional[str] = None, results_dirs: Optional[List[str]] = None) -> None:
     import uvicorn
     try:
         loopback = ipaddress.ip_address(host).is_loopback
@@ -479,9 +559,11 @@ def serve(root: str | Path, *, host: str = "127.0.0.1", port: int = 8765, token:
     if not loopback and not allow_remote:
         raise SystemExit(f"refusing to listen on {host}: the service reads local files and must stay on loopback. Pass --allow-remote to override on a trusted network.")
     token = token or new_token()
-    app = create_app(root, token=token, allowed_hosts=[host] if allow_remote else None, serving_url=serving_url, serving_key=serving_key)
+    app = create_app(root, token=token, allowed_hosts=[host] if allow_remote else None, serving_url=serving_url, serving_key=serving_key,
+                     results_dirs=results_dirs)
     url = f"http://{host if ':' not in host else '[' + host + ']'}:{port}/?token={token}"
-    print(f"InfiniTune UI: {url}\n(the token above is new for this launch; anyone who has it can use this service)", flush=True)
+    print(f"InfiniTune UI: {url}\nResults dashboard: {url.replace('/?token=', '/results?token=')}\n"
+          "(the token above is new for this launch; anyone who has it can use this service)", flush=True)
     if open_browser:
         import webbrowser
         webbrowser.open(url)
