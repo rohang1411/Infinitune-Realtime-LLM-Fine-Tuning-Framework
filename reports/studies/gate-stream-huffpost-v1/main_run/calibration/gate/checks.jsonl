@@ -1,0 +1,8 @@
+{"clock": "2012-05-19", "error": null, "records_consumed": 1664, "served": {}, "step": 100, "unhealthy": false, "version": "step_100", "wall_s": 12.247229736000008}
+{"clock": "2012-08-26", "error": null, "records_consumed": 3264, "served": {}, "step": 200, "unhealthy": false, "version": "step_200", "wall_s": 21.428716211999927}
+{"clock": "2012-11-26", "error": null, "records_consumed": 4864, "served": {}, "step": 300, "unhealthy": false, "version": "step_300", "wall_s": 31.637301394000133}
+{"clock": "2013-02-24", "error": null, "records_consumed": 6464, "served": {}, "step": 400, "unhealthy": false, "version": "step_400", "wall_s": 43.46511377599995}
+{"clock": "2013-06-08", "error": null, "records_consumed": 8064, "served": {}, "step": 500, "unhealthy": false, "version": "step_500", "wall_s": 43.47066496399998}
+{"clock": "2013-09-09", "error": null, "records_consumed": 9664, "served": {}, "step": 600, "unhealthy": false, "version": "step_600", "wall_s": 43.57042657099964}
+{"clock": "2013-12-09", "error": null, "records_consumed": 11264, "served": {}, "step": 700, "unhealthy": false, "version": "step_700", "wall_s": 44.29847556899995}
+{"clock": "2013-12-31", "error": null, "records_consumed": 11675, "served": {}, "step": 726, "unhealthy": false, "version": "step_726", "wall_s": 45.01929930699998}

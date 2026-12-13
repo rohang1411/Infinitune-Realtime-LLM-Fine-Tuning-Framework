@@ -1,0 +1,11 @@
+{
+ "created_utc": "2026-12-13T04:54:13Z",
+ "files": 148,
+ "run_progress_last_check_step": {
+  "calibration": 726,
+  "runs/seed_42": 2927,
+  "runs/seed_43": 2926,
+  "runs/seed_44": 2926
+ },
+ "note": "drop this zip into /content on a fresh VM and run the notebook again; it resumes from the saved boundary"
+}

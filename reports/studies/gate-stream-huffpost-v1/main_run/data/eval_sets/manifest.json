@@ -1,0 +1,107 @@
+{
+  "anchor_ready_after": "2013-12-31",
+  "category_counts": {
+    "anchor": {
+      "BLACK VOICES": 29,
+      "BUSINESS": 75,
+      "COMEDY": 50,
+      "CRIME": 31,
+      "ENTERTAINMENT": 79,
+      "IMPACT": 40,
+      "QUEER VOICES": 51,
+      "SCIENCE": 40,
+      "SPORTS": 30,
+      "TECH": 42,
+      "TRAVEL": 328
+    },
+    "fresh": {
+      "BLACK VOICES": 332,
+      "BUSINESS": 464,
+      "COMEDY": 365,
+      "CRIME": 255,
+      "ENTERTAINMENT": 1146,
+      "IMPACT": 312,
+      "QUEER VOICES": 495,
+      "SCIENCE": 160,
+      "SPORTS": 357,
+      "TECH": 176,
+      "TRAVEL": 825
+    },
+    "monitor": {
+      "BLACK VOICES": 488,
+      "BUSINESS": 704,
+      "COMEDY": 586,
+      "CRIME": 387,
+      "ENTERTAINMENT": 1765,
+      "IMPACT": 437,
+      "QUEER VOICES": 659,
+      "SCIENCE": 253,
+      "SPORTS": 539,
+      "TECH": 233,
+      "TRAVEL": 1184
+    }
+  },
+  "category_info": {
+    "n_wild_time_rule": 11,
+    "rule_used": "wild_time_present_every_year_2012_2018",
+    "wild_time_rule_categories": [
+      "BLACK VOICES",
+      "BUSINESS",
+      "COMEDY",
+      "CRIME",
+      "ENTERTAINMENT",
+      "IMPACT",
+      "QUEER VOICES",
+      "SCIENCE",
+      "SPORTS",
+      "TECH",
+      "TRAVEL"
+    ]
+  },
+  "files": {
+    "anchor.jsonl": {
+      "ids_sha256": "a7cb21b65ce0d18d70bda7e68db64fb6f7044fc1c3351198ae814793334b205c",
+      "rows": 795,
+      "sha256": "4e9b2271ca0de2ef891620f0cf7631873a472deec43734dbb9a0889acf2ff6fe"
+    },
+    "fresh.jsonl": {
+      "ids_sha256": "e5452cbba5b71e4befef4aa9f1eb6a0fbe77d33e81229ab7f4fd78a242943de4",
+      "rows": 4887,
+      "sha256": "caa94d802ad72fc90907ed2eda19fdda6bbd9e7c5409d1fb4949f4513c42764f"
+    },
+    "monitor.jsonl": {
+      "ids_sha256": "978afa884d73206d695550c85014183812263d35ec32434da8280b8a1c4936c2",
+      "rows": 7235,
+      "sha256": "a14d296a276009756132000b03d1f6f02e3d7bb777050cd2acd3e535435dea5e"
+    }
+  },
+  "labels": [
+    "BLACK VOICES",
+    "BUSINESS",
+    "COMEDY",
+    "CRIME",
+    "ENTERTAINMENT",
+    "IMPACT",
+    "QUEER VOICES",
+    "SCIENCE",
+    "SPORTS",
+    "TECH",
+    "TRAVEL"
+  ],
+  "pool_rules": {
+    "anchor": [
+      0.2,
+      0.25
+    ],
+    "anchor_max_year": 2013,
+    "fresh": [
+      0.0,
+      0.08
+    ],
+    "monitor": [
+      0.08,
+      0.2
+    ],
+    "salt": "infinitune-gate-stream-v1"
+  }
+}
