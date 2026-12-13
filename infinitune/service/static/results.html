@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>InfiniTune results</title>
+<link rel="stylesheet" href="/static/results.css">
+</head>
+<body>
+<div class="top" id="top">
+  <div class="top-in">
+    <div class="brand">InfiniTune results <a id="home-link" href="/">← back to the app</a></div>
+    <div class="tabs" role="tablist" aria-label="views">
+      <button class="tab" role="tab" data-view="story" aria-selected="true">Story</button>
+      <button class="tab" role="tab" data-view="runs" aria-selected="false">All runs</button>
+      <button class="tab" role="tab" data-view="explore" aria-selected="false">Explore</button>
+      <button class="tab" role="tab" data-view="sources" aria-selected="false">Sources</button>
+    </div>
+    <div class="spacer"></div>
+    <div class="tools">
+      <button class="btn primary" id="present-btn" type="button" title="2-minute walk-through (arrow keys, Esc to leave)">▶ Present</button>
+      <button class="btn" id="load-btn" type="button" title="Add result files: zip, CSV, Excel, JSON, JSONL, Parquet">Add files</button>
+      <input id="file-input" type="file" multiple hidden accept=".zip,.csv,.tsv,.json,.jsonl,.ndjson,.xlsx,.xlsm,.parquet,.yaml,.yml">
+      <button class="btn" id="live-btn" type="button" aria-pressed="false" title="Re-read the result folders when a file changes"><span class="live-dot" id="live-dot"></span>Live</button>
+      <button class="btn" id="motion-btn" type="button" aria-pressed="true" title="Animations on or off">Motion</button>
+      <button class="btn" id="theme-btn" type="button" title="Light or dark">◐</button>
+    </div>
+  </div>
+  <div class="subbar" id="subbar">
+    <nav class="chap-nav" id="chap-nav" aria-label="chapters"></nav>
+    <div class="filters" id="filters" aria-label="filters"></div>
+  </div>
+</div>
+<main id="main">
+  <div class="loading" id="loading"><div class="spinner"></div>Reading result files…</div>
+</main>
+<div class="toasts" id="toasts" role="status" aria-live="polite"></div>
+<!--RESULTS-DATA-->
+<script src="/static/charts.js"></script>
+<script src="/static/results.js"></script>
+</body>
+</html>

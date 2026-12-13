@@ -1,0 +1,756 @@
+# Results dashboard registry: WHAT is shown, in what order, with which axes and words. No numbers live here: every number on the
+# page is computed from the loaded result files (facts below, or the chart rows). Edit this file (or drop a results_registry.yaml
+# next to your results; entries with the same id override, new ones are added) to add a chart, a headline or an insight.
+#
+# Chart spec (all optional except id, chapter, type, table):
+#   type: dot_ci | bar | line | scatter | heatmap | segments | checks | hypotheses | table
+#   table + where: rows to use (where: {column: value | [values] | {in|not_in|ne|gte|lte|contains|exists: ...}})
+#   facet: one small panel per value of a column;  pick: a column the viewer switches with buttons (e.g. seed)
+#   x / y / color / shape / lo / hi: column names;  series: a list of {label, x, lo, hi, color} to plot several columns as rows
+#   x_format / y_format: pct | pct1 | pts | num | num2 | num3 | int | x2 | gb | s | s3 | min | steps | tok
+#   x_domain / y_domain: [min, max] | metric (from metric_meta) | auto | zero (auto, but always includes 0)
+#   ref: reference lines [{axis: x|y, value | value_field | value_neg_field, label}] and {diagonal: true} for y = x
+#   band_when: boolean column; x-ranges where it is true are shaded (with band_label)
+#   tooltip: columns shown on hover, as [column, label, format]; the raw source file is always added
+#   evidence: badge text; takeaway: one sentence that may use {fact_id}; caveat: shown under the chart
+#   pending: what to say when no rows exist (an experiment not run yet)
+
+title: InfiniTune results
+present_intro: "Real-time LoRA fine-tuning with a statistical promotion gate. Two minutes: does fine-tuning beat prompting, does the gate keep bad updates out, what drift did to it, and that it holds end to end through Kafka."
+present_seconds: 120
+subtitle: Every number below is read from the raw result files in this repository (reports/), and every mark links back to its file on hover.
+
+labels:
+  dataset: {imdb: IMDb, e2e: E2E NLG, gsm8k: GSM8K, alpaca: Alpaca, huffpost: HuffPost News}
+  model:
+    distilgpt2: DistilGPT-2
+    gpt2-medium: GPT-2 medium
+    Qwen/Qwen2.5-0.5B: Qwen2.5-0.5B
+    Qwen/Qwen2.5-0.5B-Instruct: Qwen2.5-0.5B-Instruct
+    Qwen/Qwen2.5-1.5B: Qwen2.5-1.5B
+    HuggingFaceTB/SmolLM2-360M-Instruct: SmolLM2-360M
+  hardware: {T4: T4, L4: L4, A100-SXM4-40GB: A100 40GB, cpu: CPU}
+  metric:
+    accuracy: Accuracy
+    rouge_l: ROUGE-L
+    numeric_answer_accuracy: Answer accuracy
+    heldout_loss: Held-out loss
+    bleu_single_ref: BLEU (1 ref)
+    bleu_multi_ref_sacrebleu: BLEU (multi-ref)
+    chrf: chrF
+    slot_value_present_rate: Slot values present
+    macro_f1: Macro-F1
+    mcc: MCC
+    off_format_rate: Off-format rate
+    perplexity: Perplexity
+  system: {hf_trainer: HF Trainer (reference), infinitune: InfiniTune (no autocast), infinitune_autocast: InfiniTune (autocast; now the default)}
+  damage: {clean: no damage, flip10: 10% labels flipped, flip25: 25% labels flipped, flip50: 50% labels flipped, undertrained: only 15 steps}
+  arm:
+    A_no_gate: "A · no gate"
+    B_anchor_only: "B · anchor only"
+    C_two_set: "C · two-set gate"
+    D_fresh_only: "D · fresh only"
+    E1_two_set_anchor_0.05: "E1 · two-set, anchor margin 0.05"
+    E2_two_set_anchor_0.1: "E2 · two-set, anchor margin 0.10"
+    F_two_set_lagged: "F · two-set, moving anchor"
+    G_two_set_wide_anchor: "G · two-set, anchor margin 0.20"
+  arm_registered: {A: pre-registered, B: pre-registered, C: pre-registered, D: exploratory, E1: exploratory, E2: exploratory, F: pre-registered, G: exploratory}
+  probe: {P1: trained on 2012, P2: trained on 2016}
+  experiment: {v1: gate-stream-huffpost-v1, v2: gate-stream-huffpost-v2}
+  prereg: {3aecee1dfe44: gate-stream-huffpost-v1}
+  speed_variant:
+    as_run: As run (cleanup every step, checkpointing on)
+    cleanup_every_50: Cleanup every 50 steps
+    cleanup_every_50_no_checkpointing: + no activation recomputation (adopted)
+    micro_batch_16_not_adopted: One micro-batch of 16 (changes the maths)
+
+# How each metric is drawn: the honest default is the metric's full natural range.
+metric_meta:
+  accuracy: {format: pct, domain: [0, 1], higher_is_better: true, unit: "% correct"}
+  numeric_answer_accuracy: {format: pct, domain: [0, 1], higher_is_better: true, unit: "% exact numeric answer"}
+  rouge_l: {format: num3, domain: [0, 1], higher_is_better: true, unit: "ROUGE-L F1 (0 to 1)"}
+  heldout_loss: {format: num3, domain: zero, higher_is_better: false, unit: "cross-entropy per token (lower is better)"}
+  macro_f1: {format: num3, domain: [0, 1], higher_is_better: true}
+  chrf: {format: num, domain: [0, 100], higher_is_better: true}
+  bleu_single_ref: {format: num, domain: [0, 100], higher_is_better: true}
+
+# Colours follow the entity, never its rank (slots of the validated categorical palette, 1-8; 0 = neutral grey).
+colors:
+  "Fine-tuned (LoRA)": 1
+  "Base + k examples": 2
+  "Base, zero-shot": 0
+  "A · no gate": 2
+  "B · anchor only": 7
+  "C · two-set gate": 1
+  "D · fresh only": 3
+  "E1 · two-set, anchor margin 0.05": 5
+  "E2 · two-set, anchor margin 0.10": 4
+  "F · two-set, moving anchor": 6
+  "G · two-set, anchor margin 0.20": 8
+  promoted: 1
+  refused: 2
+  "HF Trainer (reference)": 0
+  "InfiniTune (no autocast)": 7
+  "InfiniTune (autocast; now the default)": 1
+  "trained on 2012": 1
+  "trained on 2016": 2
+  "old anchor only": 2
+  "fresh data (and anchor)": 7
+  "not ready": 0
+  v0_base: 0
+
+evidence_levels:
+  - {id: "3 seeds", text: "3 training seeds, same test rows"}
+  - {id: "single seed", text: "one run"}
+  - {id: "exploratory", text: "not pre-registered; chosen after seeing results"}
+  - {id: "toy", text: "tiny model / synthetic data: proves plumbing, not quality"}
+  - {id: "simulation", text: "no model is run"}
+  - {id: "smoke", text: "≤30-step smoke run; not a result"}
+  - {id: "deterministic check", text: "exact comparison, no sampling"}
+
+facts:
+  # fine-tuning vs a fair baseline (protocol v2: few-shot baseline, cut outputs)
+  ft_imdb_tuned: {label: IMDb accuracy, fine-tuned (mean of seeds), table: finetune_runs, where: {preset: imdb-distilgpt2, kind: default, protocol: v2}, agg: mean, field: tuned, format: pct}
+  ft_imdb_fewshot: {label: IMDb accuracy, base + 4 examples (mean), table: finetune_runs, where: {preset: imdb-distilgpt2, kind: default, protocol: v2}, agg: mean, field: base_fewshot, format: pct}
+  ft_imdb_gain: {label: IMDb gain over the 4-shot base (mean of seeds), table: finetune_runs, where: {preset: imdb-distilgpt2, kind: default, protocol: v2}, agg: mean, field: delta_fewshot, format: pts}
+  ft_imdb_seeds: {label: IMDb seeds, table: finetune_runs, where: {preset: imdb-distilgpt2, kind: default, protocol: v2}, agg: count}
+  ft_imdb_sd: {label: IMDb seed-to-seed sd, table: finetune_runs, where: {preset: imdb-distilgpt2, kind: default, protocol: v2}, agg: sd, field: tuned, format: pp2}
+  ft_imdb_offformat: {label: IMDb zero-shot base off-format share, table: finetune_runs, where: {preset: imdb-distilgpt2, kind: default, protocol: v2}, agg: max, field: base_off_format, format: pct0}
+  ft_e2e_gain: {label: E2E ROUGE-L gain over the 3-shot base (mean), table: finetune_runs, where: {preset: e2e-gpt2-medium, kind: default, protocol: v2}, agg: mean, field: delta_fewshot, format: snum3}
+  ft_e2e_tuned: {label: E2E ROUGE-L fine-tuned (mean), table: finetune_runs, where: {preset: e2e-gpt2-medium, kind: default, protocol: v2}, agg: mean, field: tuned, format: num3}
+  ft_e2e_fewshot: {label: E2E ROUGE-L base + 3 examples (mean), table: finetune_runs, where: {preset: e2e-gpt2-medium, kind: default, protocol: v2}, agg: mean, field: base_fewshot, format: num3}
+  ft_e2e_sd: {label: E2E seed-to-seed sd, table: finetune_runs, where: {preset: e2e-gpt2-medium, kind: default, protocol: v2}, agg: sd, field: tuned, format: num4}
+  ft_e2e_plateau: {label: largest E2E change from more rank / steps / higher LR, table: finetune_runs, where: {preset: e2e-gpt2-medium, kind: ablation, change: [lora_r=64, max_steps=1200, learning_rate=0.001]}, agg: max_abs, field: diff_from_default, format: snum4}
+  ft_gsm8k_gain: {label: GSM8K gain over the 4-shot base (mean), table: finetune_runs, where: {preset: gsm8k-qwen0.5b, kind: default, protocol: v2}, agg: mean, field: delta_fewshot, format: pts}
+  ft_gsm8k_gain_zero: {label: GSM8K gain over the zero-shot base (mean), table: finetune_runs, where: {preset: gsm8k-qwen0.5b, kind: default, protocol: v2}, agg: mean, field: delta_base, format: pts}
+  ft_gsm8k_ci_zero: {label: GSM8K seeds whose 95% interval vs 4-shot includes 0, table: finetune_runs, where: {preset: gsm8k-qwen0.5b, kind: default, protocol: v2, delta_fewshot_lo: {lte: 0}}, agg: count, format: int}
+  ft_gsm8k_seeds: {label: GSM8K seeds, table: finetune_runs, where: {preset: gsm8k-qwen0.5b, kind: default, protocol: v2}, agg: count, format: int}
+  ft_alpaca_tuned: {label: Alpaca held-out loss fine-tuned (mean), table: finetune_runs, where: {preset: alpaca-qwen0.5b, kind: default, protocol: v2}, agg: mean, field: tuned, format: num3}
+  ft_alpaca_base: {label: Alpaca held-out loss untuned, table: finetune_runs, where: {preset: alpaca-qwen0.5b, kind: default, protocol: v2}, agg: mean, field: base, format: num3}
+  ft_runs: {label: full-size fine-tuning runs, table: finetune_runs, where: {kind: [default, ablation], protocol: v2}, agg: count, format: int}
+  ft_ablations: {label: ablation runs, table: finetune_runs, where: {kind: ablation, protocol: v2}, agg: count, format: int}
+  # promotion gate, IMDb cycles
+  gate_margin: {label: margin fixed before the confirmation run, table: gate_levels, where: {margin: {gte: 0.001}}, agg: max, field: margin, format: pts_plain}
+  gate_heavy: {label: heavily damaged updates promoted (confirmation run), table: gate_levels, where: {margin: {gte: 0.001}, level: [flip25, flip50, undertrained]}, agg: frac, num: promoted, den: cycles, format: kofn}
+  gate_clean: {label: clean updates promoted (confirmation run), table: gate_levels, where: {margin: {gte: 0.001}, level: clean}, agg: frac, num: promoted, den: cycles, format: kofn}
+  gate_flip10: {label: 10%-flipped updates promoted (confirmation run), table: gate_levels, where: {margin: {gte: 0.001}, level: flip10}, agg: frac, num: promoted, den: cycles, format: kofn}
+  gate_m0_clean: {label: clean updates promoted at margin 0, table: gate_levels, where: {margin: 0.0, level: clean}, agg: frac, num: promoted, den: cycles, format: kofn}
+  gate_m0_damaged: {label: damaged updates promoted at margin 0, table: gate_levels, where: {margin: 0.0, level: {ne: clean}}, agg: frac, num: promoted, den: cycles, format: kofn}
+  gate_cycles_total: {label: gate cycles on real fine-tunes, table: gate_cycles, agg: count, format: int}
+  # gate in the live stream (HuffPost)
+  drift_2012: {label: frozen model accuracy on 2012 headlines, table: drift_probe, where: {probe: P1, year: 2012}, agg: first, field: accuracy, format: pct}
+  drift_2017: {label: frozen model accuracy on 2017 headlines, table: drift_probe, where: {probe: P1, year: 2017}, agg: first, field: accuracy, format: pct}
+  drift_recent_2017: {label: model trained on 2016, scored on 2017, table: drift_probe, where: {probe: P2, year: 2017}, agg: first, field: accuracy, format: pct}
+  drift_tv_2017: {label: label-mix distance 2012 to 2017 (total variation), table: drift_probe, where: {probe: P1, year: 2017}, agg: first, field: label_shift_tv, format: num2}
+  stream_harm_gated: {label: harmful updates promoted by the two-set gate (3 seeds), table: stream_arms, where: {experiment: gate-stream-huffpost-v1, run: main_run, arm_id: C}, agg: frac, num: harmful_promoted, den: harmful_total, format: kofn}
+  stream_harm_nogate: {label: harmful updates served with no gate (3 seeds), table: stream_arms, where: {experiment: gate-stream-huffpost-v1, run: main_run, arm_id: A}, agg: frac, num: harmful_promoted, den: harmful_total, format: kofn}
+  stream_good_refused: {label: improving updates refused by the two-set gate (3 seeds), table: stream_arms, where: {experiment: gate-stream-huffpost-v1, run: main_run, arm_id: C}, agg: frac, num: good_refused, den: good_total, format: kofn}
+  stream_served_C: {label: served accuracy of the two-set gate (seed range), table: stream_arms, where: {experiment: gate-stream-huffpost-v1, run: main_run, arm_id: C}, agg: range, field: served_acc, format: pct}
+  stream_served_A: {label: served accuracy with no gate (seed range), table: stream_arms, where: {experiment: gate-stream-huffpost-v1, run: main_run, arm_id: A}, agg: range, field: served_acc, format: pct}
+  stream_served_D: {label: served accuracy, fresh-only gate (seed range), table: stream_arms, where: {experiment: gate-stream-huffpost-v1, run: main_run, arm_id: D}, agg: range, field: served_acc, format: pct}
+  stream_stale_C: {label: oldest version served by the two-set gate, table: stream_arms, where: {experiment: gate-stream-huffpost-v1, run: main_run, arm_id: C}, agg: max, field: max_staleness_steps, format: steps}
+  stream_hyp_held: {label: pre-registered hypotheses that held, table: stream_hypotheses, where: {experiment: gate-stream-huffpost-v1}, agg: count_true, field: holds, format: kofn}
+  stream_cb_diff: {label: largest per-seed served-accuracy difference C minus B, table: stream_paired_diffs, where: {experiment: gate-stream-huffpost-v1, comparison: C_two_set minus B_anchor_only}, agg: max, field: mean_diff, format: pts}
+  stream_gate_share: {label: share of run time spent in the gate, table: stream_arms, where: {experiment: gate-stream-huffpost-v1, run: main_run, arm_id: C}, agg: range, field: gate_share, format: pct0}
+  refused_good_n: {label: checks refused only by the old anchor, table: stream_decisions, where: {run: kafka_run, policy: C_two_set, refusal_kind: old anchor only, delta_monitor: {exists: true}}, agg: count, format: int}
+  refused_monitor: {label: refused-for-anchor candidates, change on current data, table: stream_decisions, where: {run: kafka_run, policy: C_two_set, refusal_kind: old anchor only, delta_monitor: {exists: true}}, agg: range, field: delta_monitor, format: pts}
+  refused_anchor: {label: refused-for-anchor candidates, change on the 2012-13 anchor, table: stream_decisions, where: {run: kafka_run, policy: C_two_set, refusal_kind: old anchor only, delta_monitor: {exists: true}}, agg: range, field: delta_anchor, format: pts}
+  loose_promotions: {label: promotions by the looser-anchor arms, table: stream_arms, where: {run: kafka_run, arm_id: [E1, E2]}, agg: values, field: promotions, format: list}
+  # end to end through Kafka
+  kafka_checks: {label: delivery checks passed (HuffPost, real broker), table: live_runs, where: {evidence: single seed}, agg: frac, num: checks_passed, den: checks_total, format: kofn}
+  kafka_answers: {label: answers served during the Kafka run, table: live_runs, where: {evidence: single seed}, agg: sum, field: answers, format: int}
+  kafka_failed: {label: failed answers, table: live_runs, where: {evidence: single seed}, agg: sum, field: failed_answers, format: int}
+  kafka_decisions: {label: gate decisions identical to the in-process run, table: live_runs, where: {evidence: single seed}, agg: frac, num: decisions_identical, den: decisions_compared, format: kofn}
+  kafka_digests: {label: candidate adapters bit-identical to the in-process run, table: live_runs, where: {evidence: single seed}, agg: frac, num: digests_identical, den: digests_compared, format: kofn}
+  kafka_wall: {label: Kafka run wall time, table: live_runs, where: {evidence: single seed}, agg: max, field: wall_min, format: min}
+  # engineering
+  speed_asrun: {label: seconds per step as run, table: speed_variants, where: {variant: as_run}, agg: first, field: s_per_step, format: s3}
+  speed_adopted: {label: seconds per step with the adopted settings, table: speed_variants, where: {adopted: true}, agg: first, field: s_per_step, format: s3}
+  speed_gain: {label: training speed-up, same adapter, table: speed_variants, where: {adopted: true}, agg: first, field: speedup, format: x1}
+  speed_distance: {label: adapter distance from the as-run adapter, table: speed_variants, where: {adopted: true}, agg: first, field: adapter_distance, format: num4}
+  tp_speed: {label: tokens/s vs HF Trainer (autocast on), table: throughput, where: {system: infinitune_autocast}, agg: range, field: speed_ratio, format: x2}
+  tp_mem: {label: peak memory vs HF Trainer (autocast on), table: throughput, where: {system: infinitune_autocast}, agg: range, field: memory_ratio, format: x2}
+  mem_gpu: {label: static estimate / measured peak GPU memory, table: memory_fit, where: {source: static estimate vs Colab run}, agg: range, field: ratio, format: x1}
+  mem_cpu: {label: estimate / measured peak memory (CPU probe), table: memory_fit, where: {source: CPU probe (real steps), estimator: current estimator}, agg: range, field: ratio, format: x2}
+  # evaluation integrity
+  trunc_right: {label: run10 adapter, v1 right truncation, table: eval_truncation, where: {variant: right truncation (v1 evaluator), check: {contains: "4,000"}}, agg: first, field: accuracy, format: pct2}
+  trunc_left: {label: run10 adapter, left truncation, table: eval_truncation, where: {variant: left truncation (fixed), check: {contains: "4,000"}}, agg: first, field: accuracy, format: pct2}
+  trunc_long_right: {label: long reviews, right truncation, table: eval_truncation, where: {variant: right truncation (v1 evaluator), check: {contains: longer}}, agg: first, field: accuracy, format: pct}
+  trunc_long_left: {label: long reviews, left truncation, table: eval_truncation, where: {variant: left truncation (fixed), check: {contains: longer}}, agg: first, field: accuracy, format: pct}
+  metric_diff: {label: largest per-pair difference vs sacreBLEU, table: metric_crosscheck, agg: max, field: max_abs_diff_pair, format: sci}
+
+kpis:
+  - {fact: ft_imdb_gain, title: "IMDb gain over 4-shot prompting", sub: "accuracy, mean of {ft_imdb_seeds} seeds; fine-tuned {ft_imdb_tuned} vs {ft_imdb_fewshot}", tone: good, chapter: finetune}
+  - {fact: ft_e2e_gain, title: "E2E ROUGE-L gain over 3-shot prompting", sub: "{ft_e2e_tuned} vs {ft_e2e_fewshot}, 3 seeds", tone: good, chapter: finetune}
+  - {fact: gate_heavy, title: "heavily damaged updates promoted", sub: "statistical gate on real fine-tunes; clean ones promoted: {gate_clean}", tone: good, chapter: gate}
+  - {fact: stream_harm_gated, title: "harmful updates promoted under drift", sub: "two-set gate, 3 seeds; with no gate: {stream_harm_nogate}", tone: good, chapter: stream}
+  - {fact: stream_good_refused, title: "good updates refused under drift", sub: "the cost: served model up to {stream_stale_C} old", tone: bad, chapter: stream}
+  - {fact: stream_hyp_held, title: "pre-registered hypotheses held", sub: "reported as they came out", tone: bad, chapter: stream}
+  - {fact: kafka_checks, title: "delivery checks through real Kafka", sub: "{kafka_answers} answers, {kafka_failed} failed; decisions identical {kafka_decisions}", tone: good, chapter: live}
+  - {fact: speed_gain, title: "faster training step, same adapter", sub: "{speed_asrun} → {speed_adopted} per step (L4)", tone: good, chapter: eng}
+
+insights:
+  - id: i_ft_gain
+    kind: finding
+    chapter: finetune
+    text: "Fine-tuning wins clearly where the task needs a fixed output form: IMDb {ft_imdb_gain} accuracy over 4-shot prompting and E2E {ft_e2e_gain} ROUGE-L over 3-shot, on every seed. Training-seed spread is small (IMDb sd {ft_imdb_sd}), so the gain is not seed luck; the intervals cover test-sample noise."
+    needs: [ft_imdb_gain, ft_e2e_gain, ft_imdb_sd]
+  - id: i_ft_gsm8k
+    kind: negative
+    chapter: finetune
+    text: "GSM8K is a null result, reported as one: against 4-shot prompting the mean gain is {ft_gsm8k_gain} and the 95% interval includes zero in {ft_gsm8k_ci_zero} of {ft_gsm8k_seeds} seeds. Against the zero-shot base it looked like {ft_gsm8k_gain_zero}; the fair baseline removed almost all of it."
+    needs: [ft_gsm8k_gain, ft_gsm8k_ci_zero, ft_gsm8k_seeds, ft_gsm8k_gain_zero]
+  - id: i_baseline
+    kind: method
+    chapter: finetune
+    text: "Zero-shot base scores are format failures, not ability: the untuned IMDb model is off-format on {ft_imdb_offformat} of rows. That is why every claim here is made against the k-shot base, never the zero-shot one."
+    needs: [ft_imdb_offformat]
+  - id: i_plateau
+    kind: finding
+    chapter: finetune
+    text: "The defaults sit on a plateau: on E2E, 16x the LoRA rank, twice the steps or a higher learning rate changes ROUGE-L by at most {ft_e2e_plateau} (seed sd {ft_e2e_sd}). Shorter training and a low learning rate are what hurt. Ablations are single-seed, so treat effects under about two seed-sd as noise."
+    needs: [ft_e2e_plateau, ft_e2e_sd]
+  - id: i_gate_margin
+    kind: finding
+    chapter: gate
+    text: "A statistical gate needs a margin, not just a test: at margin 0 (two runs of the same seed) it promoted {gate_m0_clean} clean updates, because a tie cannot be proven non-inferior on 500 rows. With a {gate_margin} margin fixed before a new-seed run: {gate_heavy} heavily damaged and {gate_flip10} lightly damaged updates promoted, {gate_clean} clean ones."
+    needs: [gate_m0_clean, gate_margin, gate_heavy, gate_clean, gate_flip10]
+  - id: i_stream_cost
+    kind: negative
+    chapter: stream
+    text: "Under strong drift an old-regime anchor turns a safety gate into a staleness gate: the two-set gate promoted {stream_harm_gated} harmful updates (no gate: {stream_harm_nogate}) but refused {stream_good_refused} good ones and served a model up to {stream_stale_C} old. {stream_hyp_held} pre-registered hypotheses held; the two-set gate never differed from anchor-only (largest per-seed gap {stream_cb_diff})."
+    needs: [stream_harm_gated, stream_harm_nogate, stream_good_refused, stream_stale_C, stream_hyp_held]
+  - id: i_stream_why
+    kind: finding
+    chapter: stream
+    text: "It is the anchor, not the threshold: two looser anchor margins made the same promotions as the registered gate ({loose_promotions} promotion each). In {refused_good_n} refusals the only failed test was the 2012-13 anchor, and those candidates were {refused_monitor} on current data and {refused_anchor} on the anchor. One seed, an interpretation: a model that adapts to the new regime must forget some of the old one."
+    needs: [refused_good_n, refused_monitor, refused_anchor]
+  - id: i_stream_fresh
+    kind: caveat
+    chapter: stream
+    text: "The fresh-only arm served the best accuracy ({stream_served_D}, against {stream_served_C} for the two-set gate and {stream_served_A} with no gate) and still let no injected harmful update through. It was not pre-registered, and the injected damage was visible on fresh data, so the anchor's real job (damage that looks fine now but breaks old behaviour) was never exercised."
+    needs: [stream_served_D, stream_served_C, stream_served_A]
+  - id: i_live
+    kind: finding
+    chapter: live
+    text: "The transport does not change the science: through a real Kafka broker the gate made {kafka_decisions} decisions and trained {kafka_digests} candidate adapters bit-identical to the in-process run, while serving {kafka_answers} answers with {kafka_failed} failures, and only approved versions ever reached a client."
+    needs: [kafka_decisions, kafka_digests, kafka_answers, kafka_failed]
+  - id: i_speed
+    kind: finding
+    chapter: eng
+    text: "Profiling before optimising: per-step garbage collection and activation recomputation cost {speed_gain} in step time ({speed_asrun} to {speed_adopted}) with the same adapter (distance {speed_distance}). Against the plain HF Trainer the loop is on par ({tp_speed} tokens/s, {tp_mem} memory), not faster. The gate is now the biggest cost ({stream_gate_share} of a run)."
+    needs: [speed_gain, speed_asrun, speed_adopted, tp_speed]
+  - id: i_mem
+    kind: caveat
+    chapter: eng
+    text: "The static memory estimate is safe but loose on GPUs: it predicted {mem_gpu} of the measured peak on the T4. The real-step probe on CPU lands at {mem_cpu} of the measurement, so the probe, not the formula, should size batches."
+    needs: [mem_gpu, mem_cpu]
+  - id: i_trunc
+    kind: method
+    chapter: integrity
+    text: "One evaluation bug moved a headline number: truncating long reviews from the right cut off the task cue, so the same adapter scored {trunc_right} instead of {trunc_left} ({trunc_long_right} vs {trunc_long_left} on long reviews). The text metrics agree with sacreBLEU to {metric_diff}."
+    needs: [trunc_right, trunc_left]
+  - id: i_scope
+    kind: caveat
+    chapter: coverage
+    text: "Scope, stated plainly: models up to 0.5B parameters, one GPU type per study, at most 3 seeds, intervals are test-sample noise unless a chart says otherwise. Serving throughput, QLoRA at 3B/7B and Apple silicon have not been run."
+
+chapters:
+  - id: finetune
+    short: Fine-tuning
+    n: 1
+    title: Does fine-tuning beat a fair prompt baseline?
+    lede: Four task types, the same held-out rows for every system, and a k-shot prompt of the untuned model as the baseline to beat.
+  - id: gate
+    short: Promotion gate
+    n: 2
+    title: Can a statistical gate keep bad model updates out?
+    lede: Real LoRA fine-tunes on IMDb, some trained on damaged data; a paired-bootstrap non-inferiority test on 500 trusted reviews decides promotion.
+  - id: stream
+    short: Drift stream
+    n: 3
+    title: What happens under real drift, in the live stream?
+    lede: HuffPost headlines 2012 to 2017 streamed into Qwen2.5-0.5B + LoRA, harmful updates injected on purpose, four gate policies over the same candidates. Pre-registered.
+  - id: live
+    short: Kafka end to end
+    n: 4
+    title: Does it hold end to end through a real Kafka broker?
+    lede: Producer, trainer (gate inside) and inference server as separate processes, with a client asking for answers throughout.
+  - id: eng
+    short: Speed & memory
+    n: 5
+    title: Engineering - speed and memory
+    lede: Measured, not assumed; with the same maths checked before a speed setting is adopted.
+  - id: integrity
+    short: Eval integrity
+    n: 6
+    title: Evaluation integrity
+    lede: The checks that make the other numbers trustworthy.
+  - id: coverage
+    short: Not run
+    n: 7
+    title: What has not been run yet
+    lede: Listed so nobody has to guess.
+
+charts:
+  # ------------------------------------------------------------------ 1. fine-tuning
+  - id: ft_vs_baselines
+    chapter: finetune
+    hero: true
+    type: dot_ci
+    title: Fine-tuned vs the same base model prompted, per task
+    subtitle: Each dot is one training seed on the identical held-out rows; whiskers are 95% intervals (test-sample noise). Axis = the metric's full range.
+    table: finetune_runs
+    where: {kind: default, protocol: v2}
+    facet: dataset
+    facet_sub: "{model_label} · {metric_label} · n={n}"
+    x_domain: metric
+    series:
+      - {label: "Fine-tuned (LoRA)", x: tuned, lo: tuned_lo, hi: tuned_hi}
+      - {label: "Base + k examples", x: base_fewshot, lo: base_fewshot_lo, hi: base_fewshot_hi}
+      - {label: "Base, zero-shot", x: base, lo: base_lo, hi: base_hi}
+    point_label: "seed {seed}"
+    mean_tick: true
+    tooltip: [[seed, seed], [n, test rows, int], [hardware, GPU], [code, code], [file, result file]]
+    evidence: "3 seeds · T4"
+    takeaway: "Large, seed-stable gains on IMDb ({ft_imdb_gain}) and E2E ({ft_e2e_gain}); no reliable gain over prompting on GSM8K ({ft_gsm8k_gain})."
+    caveat: "Alpaca has no k-shot baseline and its metric is loss (lower is better), which is not answer quality. IMDb zero-shot is 0% because the base never answers with a label word ({ft_imdb_offformat} off-format)."
+  - id: ft_gain
+    chapter: finetune
+    type: dot_ci
+    title: Gain over the k-shot prompt, per seed, with 95% intervals
+    subtitle: Paired difference on the same rows (fine-tuned minus base + k examples). Right of zero = fine-tuning helps.
+    table: finetune_runs
+    where: {kind: default, protocol: v2, delta_fewshot: {exists: true}}
+    facet: dataset
+    facet_sub: "{metric_label}"
+    y: seed
+    y_label: "seed {seed}"
+    x: delta_fewshot
+    lo: delta_fewshot_lo
+    hi: delta_fewshot_hi
+    x_format_by_metric: true
+    x_domain: zero
+    x_label: "fine-tuned minus base + k examples (accuracy in points)"
+    color_value: "Fine-tuned (LoRA)"
+    ref: [{axis: x, value: 0, label: "no gain"}]
+    tooltip: [[mcnemar_p_fewshot, "McNemar p", sci], [n, test rows, int], [file, result file]]
+    evidence: "3 seeds"
+    takeaway: "GSM8K's intervals straddle zero in {ft_gsm8k_ci_zero} of {ft_gsm8k_seeds} seeds: do not claim fine-tuning beats prompting there."
+  - id: ft_ablations
+    chapter: finetune
+    type: bar
+    orient: h
+    title: One change at a time - what moves quality?
+    subtitle: Difference from the default run (seed 42). Shaded band = ±2 seed-to-seed sd of the default; bars inside it are indistinguishable from noise.
+    table: finetune_runs
+    where: {kind: ablation, protocol: v2}
+    facet: dataset
+    facet_sub: "{metric_label}"
+    y: change
+    x: diff_from_default
+    x_format_by_metric: true
+    x_domain: zero
+    noise_band: seed_sd
+    x_label: "this run minus the default run (accuracy in points)"
+    color_value: "Fine-tuned (LoRA)"
+    sort: x
+    ref: [{axis: x, value: 0}]
+    tooltip: [[tuned, "this run", metric], [default_tuned, "default run", metric], [wall_min, "minutes", num], [tokens_per_s, "tokens/s", int], [file, result file]]
+    evidence: "single seed per change"
+    caveat: "IMDb learning rate 1e-3 looks best but was chosen by looking at the same 1,000 test reviews, so it is not quoted as a result."
+  - id: ft_curves
+    chapter: finetune
+    type: line
+    title: Training loss, every seed
+    subtitle: Loss on the training batches as logged (per-step telemetry); one line per seed.
+    table: train_curves
+    where: {kind: default, protocol: v2}
+    facet: dataset
+    x: step
+    y: loss
+    series_field: seed
+    series_label: "seed {seed}"
+    y_domain: zero
+    x_format: int
+    y_format: num2
+    x_label: optimizer step
+    y_label: training loss
+    tooltip: [[lr, learning rate, sci], [step_s, "s/step", num3]]
+    evidence: "3 seeds · T4"
+
+  # ------------------------------------------------------------------ 2. gate (IMDb)
+  - id: gate_decisions
+    chapter: gate
+    hero: true
+    type: dot_ci
+    title: Every gate decision - candidate minus incumbent accuracy
+    subtitle: One dot per trained candidate (95% interval, 500 trusted test reviews). Dashed line = the non-inferiority margin; a candidate is promoted when its interval's lower end clears it.
+    table: gate_cycles
+    where: {level: {ne: v1}}
+    pick: study_label
+    pick_default: last
+    y: damage
+    y_order_field: level_order
+    x: delta
+    lo: delta_lo
+    hi: delta_hi
+    x_format: pts
+    x_domain: zero
+    x_label: "candidate minus incumbent accuracy (points)"
+    color: decision
+    ref: [{axis: x, value: 0, label: "equal to incumbent"}, {axis: x, value_neg_field: margin, label: "margin", dashed: true}]
+    tooltip: [[candidate_acc, candidate, pct], [incumbent_acc, incumbent, pct], [p_value, "p (one-sided)", num3], [seed, seed], [margin, margin, pts_plain], [reason, gate reason]]
+    evidence: "single seed per study · T4"
+    takeaway: "With the margin fixed in advance: {gate_heavy} heavily damaged updates promoted, {gate_clean} clean ones."
+  - id: gate_rates
+    chapter: gate
+    type: dot_ci
+    title: Promotion rate by damage level, per study
+    subtitle: Share of candidates promoted, with Wilson 95% intervals - few cycles per level, so intervals are wide.
+    table: gate_levels
+    facet: study_label
+    facet_sub: "margin {margin:pts_plain} · seed {seed}"
+    y: damage
+    y_order_field: level_order
+    x: promote_rate
+    lo: promote_lo
+    hi: promote_hi
+    x_format: pct0
+    x_domain: [0, 1]
+    color_value: promoted
+    tooltip: [[promoted, promoted, int], [cycles, cycles, int], [mean_delta, mean change, pts]]
+    evidence: "single seed per study"
+  - id: gate_margin_sweep
+    chapter: gate
+    type: heatmap
+    title: Same candidates, other margins (offline re-decision)
+    subtitle: Promoted / cycles if the recorded per-example scores were judged with another margin. The outlined column is the margin the run used.
+    table: gate_margin_sweep
+    pick: study_label
+    pick_default: last
+    x: margin
+    x_format: pts_plain
+    y: damage
+    y_order_field: level_order
+    value: share
+    text: "{promoted}/{cycles}"
+    outline_when: {field: margin, equals_field: run_margin}
+    tooltip: [[promoted, promoted, int], [cycles, cycles, int]]
+    evidence: "re-decision of recorded scores"
+    caveat: "The 3-point margin was picked after the seed-42 sweep, then confirmed on seed 43 with new training data but the same 500 test reviews."
+  - id: gate_sim
+    chapter: gate
+    type: line
+    title: Why sample size and margin matter (simulation)
+    subtitle: How often the test promotes a candidate whose true accuracy differs by x from the incumbent. Simulated; no model is run.
+    table: gate_simulation
+    pick: mode
+    x: true_diff
+    y: promote_rate
+    series_field: n
+    series_label: "n = {n}"
+    x_format: pts
+    y_format: pct0
+    y_domain: [0, 1]
+    x_label: true accuracy difference (candidate - incumbent)
+    y_label: share promoted
+    ref: [{axis: x, value: 0}]
+    evidence: "simulation"
+
+  # ------------------------------------------------------------------ 3. stream (HuffPost)
+  - id: drift_probe
+    chapter: stream
+    type: line
+    title: The drift is real - a model that is never updated decays
+    subtitle: Accuracy by year on 600 held-out headlines per year, 11 categories.
+    table: drift_probe
+    x: year
+    y: accuracy
+    series_field: trained_on
+    x_format: year
+    y_format: pct0
+    y_domain: [0, 1]
+    x_label: year of the headlines
+    y_label: accuracy
+    tooltip: [[n, rows, int], [label_shift_tv, "label-mix distance from 2012", num2], [vocab_novelty, "new-vocabulary share", pct0]]
+    evidence: "single seed · L4"
+    takeaway: "{drift_2012} in 2012 → {drift_2017} in 2017 for the frozen model; {drift_recent_2017} when trained on 2016."
+  - id: stream_served
+    chapter: stream
+    hero: true
+    type: line
+    title: Accuracy actually served, check by check
+    subtitle: What each policy would have served at every gate check (same candidates for every arm). Shaded = harmful data in the training stream.
+    table: stream_series
+    where: {run: main_run}
+    pick: seed
+    x: date
+    y: acc
+    series_field: arm_label
+    band_when: damaged_span
+    band_label: harmful data injected
+    x_format: date
+    y_format: pct0
+    y_domain: auto
+    x_label: stream time (headline date)
+    y_label: served accuracy (current data)
+    dash: {"B · anchor only": true}
+    tooltip: [[served, version served], [staleness_steps, steps since promotion, int], [anchor_acc, "anchor (2012-13) accuracy", pct], [n, rows, int], [served_damaged, "served a model trained on damage"]]
+    evidence: "3 seeds · pre-registered · in-process"
+    caveat: "B and C overlap exactly in every seed (B is dashed). D is exploratory (not pre-registered)."
+    pending: "No stream series found."
+  - id: stream_tradeoff
+    chapter: stream
+    type: scatter
+    title: Safety vs freshness - every arm, every seed
+    subtitle: x = share of harmful candidates the policy promoted; y = mean accuracy it served. Up-left is better.
+    table: stream_arms
+    where: {run: main_run}
+    x: harmful_rate
+    y: served_acc
+    color: arm_label
+    label: arm_id
+    x_format: pct0
+    y_format: pct1
+    x_domain: [0, 1]
+    y_domain: auto
+    x_label: harmful candidates promoted
+    y_label: mean served accuracy
+    tooltip: [[seed, seed], [harmful_promoted, harmful promoted, int], [harmful_total, harmful candidates, int], [good_refused, good refused, int], [good_total, good candidates, int], [max_staleness_steps, oldest version (steps), int], [evidence, evidence]]
+    evidence: "3 seeds"
+  - id: stream_why
+    chapter: stream
+    type: scatter
+    title: Why good updates were refused
+    subtitle: Every candidate the registered gate (C) judged in the Kafka run. x = change on the 2012-13 anchor, y = change on current data (both vs the incumbent).
+    table: stream_decisions
+    where: {run: kafka_run, policy: C_two_set, delta_anchor: {exists: true}, delta_monitor: {exists: true}}
+    x: delta_anchor
+    y: delta_monitor
+    color: refusal_kind
+    x_format: pts
+    y_format: pts
+    x_domain: zero
+    y_domain: zero
+    x_label: change on the old anchor (2012-13)
+    y_label: change on current data
+    ref: [{axis: x, value: 0}, {axis: y, value: 0}]
+    quadrant: {x: "<0", y: ">0", label: "better now, worse on 2012-13 → refused"}
+    tooltip: [[step, step, int], [version, version], [status, decision], [reasons, reason codes], [delta, "fresh-set change", pts]]
+    evidence: "single seed · interpretation"
+  - id: stream_hypotheses
+    chapter: stream
+    type: hypotheses
+    title: Pre-registered hypotheses, as they came out
+    table: stream_hypotheses
+    pick: experiment
+    expect: {field: experiment, value: gate-stream-huffpost-v2}
+    evidence: "frozen before the run"
+    pending: "The confirmation run (moving anchor, hypotheses H4-H6) is pre-registered in docs/ImplementationPlan/PREREG-gate-stream-v2.md and has NOT been run. Its results appear here as soon as its results.json is under reports/studies/."
+  - id: stream_table
+    chapter: stream
+    type: table
+    title: Arm scorecard
+    table: stream_arms
+    sort: [experiment, run, seed, arm]
+    columns: [[experiment, experiment], [run, run], [transport, transport], [seed, seed], [arm_label, arm], [evidence, evidence], [served_acc, served acc, pct1], [served_acc_outside_spans, "acc outside damage", pct1], [harmful_promoted, harmful promoted, int], [harmful_total, of, int], [good_refused, good refused, int], [good_total, of, int], [promotions, promotions, int], [max_staleness_steps, oldest (steps), int]]
+
+  # ------------------------------------------------------------------ 4. live
+  - id: live_checks
+    chapter: live
+    hero: true
+    type: checks
+    title: Delivery checks on the live run
+    table: live_checks
+    pick: run
+    evidence: "real broker"
+    takeaway: "{kafka_checks} checks passed; {kafka_answers} answers, {kafka_failed} failed; {kafka_decisions} gate decisions identical to the in-process run."
+  - id: live_versions
+    chapter: live
+    type: segments
+    title: Which model version the client was served, over the run
+    subtitle: Every answer carries its version in a header; a version can only appear after the gate approved it.
+    table: live_versions
+    pick: run
+    x0: start_min
+    x1: end_min
+    y: version
+    color_value: promoted
+    x_label: minutes since the first request
+    x_format: num
+    tooltip: [[answers, answers, int], [failed, failed, int], [mismatched, "header/body mismatch", int]]
+    evidence: "real broker"
+
+  # ------------------------------------------------------------------ 5. engineering
+  - id: speed
+    chapter: eng
+    type: bar
+    orient: h
+    title: Seconds per training step (L4, same data and seed)
+    subtitle: Only settings that train the same adapter are adopted; a setting that changes the maths is measured and shown, never adopted.
+    table: speed_variants
+    y: variant_label
+    x: s_per_step
+    x_format: s3
+    x_domain: zero
+    color_value: "Fine-tuned (LoRA)"
+    hatch_when: {field: same_math, equals: false}
+    tooltip: [[speedup, speed-up vs as run, x2], [peak_gb, peak GPU, gb], [adapter_distance, adapter distance, num4], [status, status], [steps_timed, steps timed, int]]
+    evidence: "single run · L4"
+    takeaway: "{speed_gain} faster per step with the same adapter."
+  - id: throughput_tps
+    chapter: eng
+    type: bar
+    orient: h
+    title: Training throughput vs the plain HF Trainer
+    subtitle: Median tokens/s over 2 alternating rounds of 60 steps; same weights, rows and adapter. Whiskers = min/max of the rounds.
+    table: throughput
+    facet: study_label
+    y: model_label
+    group: system_label
+    x: tokens_per_s
+    lo: tokens_per_s_min
+    hi: tokens_per_s_max
+    x_format: int
+    x_domain: zero
+    tooltip: [[speed_ratio, "vs HF Trainer", x2], [peak_gpu_gb, peak GPU, gb], [batch, "batch x accum"], [steps, steps, int]]
+    evidence: "single run per study · T4"
+    caveat: "On par, not faster: a few percent either way over 60 steps on two small models."
+  - id: throughput_mem
+    chapter: eng
+    type: bar
+    orient: h
+    title: Peak GPU memory vs the plain HF Trainer
+    table: throughput
+    facet: study_label
+    y: model_label
+    group: system_label
+    x: peak_gpu_gb
+    x_format: gb
+    x_domain: zero
+    tooltip: [[memory_ratio, "vs HF Trainer", x2]]
+    evidence: "single run per study · T4"
+  - id: memory_fit
+    chapter: eng
+    type: scatter
+    title: Will it fit? Predicted vs measured peak memory
+    subtitle: Points above the diagonal over-estimate (safe but wasteful); below it under-estimate (a crash risk).
+    table: memory_fit
+    x: measured_gb
+    y: predicted_gb
+    color: source
+    label: model_label
+    x_format: gb
+    y_format: gb
+    x_domain: zero
+    y_domain: zero
+    x_label: measured peak (GB)
+    y_label: predicted peak (GB)
+    ref: [{diagonal: true, label: "perfect estimate"}]
+    tooltip: [[ratio, predicted / measured, x2], [variant, case], [estimator, estimator], [device, device]]
+    evidence: "single runs"
+
+  # ------------------------------------------------------------------ 6. integrity
+  - id: truncation
+    chapter: integrity
+    type: bar
+    orient: h
+    title: The same adapter, two truncation rules
+    subtitle: Accuracy of one IMDb adapter (run10) on a fixed pool; only the side from which long reviews are cut differs.
+    table: eval_truncation
+    facet: check
+    y: variant
+    x: accuracy
+    x_format: pct1
+    x_domain: [0, 1]
+    color_value: "Fine-tuned (LoRA)"
+    tooltip: [[n, rows, int]]
+    evidence: "deterministic re-score"
+    takeaway: "{trunc_right} → {trunc_left}: right-truncation cut the task cue off long reviews."
+  - id: metric_check
+    chapter: integrity
+    type: scatter
+    title: Our BLEU and chrF against sacreBLEU
+    subtitle: Corpus scores at increasing levels of corrupted output; on the diagonal = identical.
+    table: metric_crosscheck
+    x: reference
+    y: ours
+    color: metric
+    x_domain: [0, 100]
+    y_domain: [0, 100]
+    x_format: num
+    y_format: num
+    x_label: sacreBLEU
+    y_label: this repository
+    ref: [{diagonal: true}]
+    tooltip: [[corruption, corruption level, pct0], [max_abs_diff_pair, largest per-pair difference, sci], [n, pairs, int]]
+    evidence: "deterministic check"
+
+not_run:
+  - {what: "Serving throughput / latency on a GPU (PEFT, vLLM, llama.cpp, TensorRT-LLM, Triton)", status: NOT RUN, note: "The load generator, SLO search and capacity estimator are tested on CPU against a simulated engine only."}
+  - {what: "Gate-in-stream confirmation run v2 (moving anchor, seeds 45-47, H4-H6)", status: PRE-REGISTERED, note: "docs/ImplementationPlan/PREREG-gate-stream-v2.md; appears above once its results are in reports/studies/."}
+  - {what: "QLoRA / 4-bit training at 3B and 7B", status: NOT RUN, note: "Code and presets exist; never run on a GPU."}
+  - {what: "Apple silicon (MLX) and GRPO / Unsloth trainers", status: NOT RUN}
+  - {what: "Qwen2.5-1.5B GSM8K preset", status: NOT RUN}
+  - {what: "Fine-tuning benchmarks with autocast on (now the default)", status: NOT RE-RUN, note: "Benchmark, ablation and gate numbers above were produced without autocast."}
+
+not_claimable:
+  - {what: "Serving A/B (global lock vs router), Oct 2026", where: "reports/serving_ab, reports/local_audit_2026-10-05", why: "CPU, 10-20 requests: a smoke check, not a latency result."}
+  - {what: "Gate safety on invented sentences", where: "reports/measured/gate_safety.json", why: "Synthetic data; superseded by the real IMDb gate studies."}
+  - {what: "Response-only output layer: 19% less memory, 31% more tokens/s", where: "reports/measured/executor_response_only_*.json", why: "Measured once on CPU with invented data; did not engage in the T4 speed study."}
+  - {what: "QUICK smoke runs (30 steps)", where: "reports/ledger (kind QUICK)", why: "Same code path, too few steps and rows to be a result."}
+
+# Files the loader reads but does not recognise are still tables in Explore; these (per-run telemetry, internal registries)
+# are tucked behind a "show" button there so the list stays readable.
+explore_hide:
+  - "ledger/artifacts/*/telemetry/*"
+  - "**/registry_*.json*"
+  - "**/topic_frames.json"
+  - "**/adapter_history.json*"
+  - "**/adapter_final.json"
+  - "**/health_final.json"
+  - "**/metrics_final.json"
+  - "**/run_meta.json*"
+  - "**/PROGRESS_MANIFEST.json"
+  - "**/budget_estimate.json"
+  - "**/prep_manifest.json"
+  - "**/eval_sets/manifest.json"
+  - "raw/MANIFEST.jsonl"
+  - "env/*"
+  - "**/pool_ids.json"
+
+# "All runs" view: one sortable table per study. Columns are [column, header, format].
+catalog:
+  - title: Fine-tuning runs (ledger)
+    table: finetune_runs
+    subtitle: Every Colab run in the ledger. QUICK runs are 30-step smoke tests (same code path), listed for completeness.
+    columns: [[dataset, dataset], [model_label, model], [kind, kind], [change, change], [seed, seed], [protocol, protocol], [metric_label, metric], [n, test rows, int], [tuned, fine-tuned, num4], [base_fewshot, "base + k-shot", num4], [base, "base, 0-shot", num4], [delta_fewshot, gain vs k-shot, num4], [delta_fewshot_lo, "gain lo", num4], [delta_fewshot_hi, "gain hi", num4], [wall_min, minutes, num], [tokens_per_s, tokens/s, int], [peak_gpu_gb, peak GB, num], [hardware, GPU], [evidence, evidence], [code, code], [entry_id, entry]]
+  - title: Promotion-gate cycles (IMDb)
+    table: gate_cycles
+    subtitle: One row per trained candidate judged by the gate.
+    columns: [[study_label, study], [seed, seed], [margin, margin, num3], [damage, damage], [rep, rep, int], [candidate_acc, candidate, pct1], [incumbent_acc, incumbent, pct1], [delta, change, pts], [delta_lo, lo, pts], [delta_hi, hi, pts], [p_value, p, num3], [decision, decision], [reason, reason]]
+  - title: Gate policies under drift (HuffPost)
+    table: stream_arms
+    columns: [[experiment, experiment], [run, run], [transport, transport], [seed, seed], [arm_label, arm], [registered, registered], [served_acc, served acc, pct1], [served_acc_in_spans, "acc in damage", pct1], [served_acc_outside_spans, "acc outside damage", pct1], [promotions, promotions, int], [refusals, refusals, int], [harmful_promoted, harmful promoted, int], [harmful_total, harmful, int], [good_refused, good refused, int], [good_total, good, int], [max_staleness_steps, oldest (steps), int], [evidence, evidence]]
+  - title: Gate decisions in the stream
+    table: stream_decisions
+    columns: [[run, run], [seed, seed], [arm_label, arm], [step, step, int], [version, version], [status, decision], [refusal_kind, why], [delta_fresh, fresh change, pts], [delta_anchor, anchor change, pts], [delta_monitor, current-data change, pts], [reasons, reasons], [staleness_steps, staleness, int]]
+  - title: Live runs through Kafka
+    table: live_runs
+    columns: [[run, run], [seed, seed], [evidence, evidence], [hardware, GPU], [checks_passed, checks passed, int], [checks_total, checks, int], [answers, answers, int], [failed_answers, failed, int], [decisions_identical, decisions identical, int], [decisions_compared, compared, int], [digests_identical, digests identical, int], [digests_compared, compared, int], [served_versions, served versions], [wall_min, minutes, num]]
+  - title: Drift probe (frozen model by year)
+    table: drift_probe
+    columns: [[trained_on, trained on], [year, year], [accuracy, accuracy, pct1], [n, rows, int], [label_shift_tv, label-mix distance, num2], [vocab_novelty, new vocabulary, pct1]]
+  - title: Training speed (L4 probe)
+    table: speed_variants
+    columns: [[variant_label, setting], [s_per_step, s/step, s3], [speedup, speed-up, x2], [peak_gb, peak GB, num], [same_math, same maths], [adopted, adopted], [adapter_distance, adapter distance, num4], [status, status]]
+  - title: Throughput vs HF Trainer (T4)
+    table: throughput
+    columns: [[study_label, study], [model_label, model], [system_label, system], [tokens_per_s, tokens/s, int], [speed_ratio, vs HF, x2], [peak_gpu_gb, peak GB, num], [memory_ratio, memory vs HF, x2], [batch, batch], [steps, steps, int]]
+  - title: Memory estimate vs measurement
+    table: memory_fit
+    columns: [[source, source], [estimator, estimator], [model_label, model], [variant, case], [device, device], [predicted_gb, predicted GB, num], [measured_gb, measured GB, num], [ratio, ratio, x2]]
+  - title: Evaluation checks
+    table: eval_truncation
+    columns: [[check, check], [variant, variant], [accuracy, accuracy, pct2], [n, rows, int]]
