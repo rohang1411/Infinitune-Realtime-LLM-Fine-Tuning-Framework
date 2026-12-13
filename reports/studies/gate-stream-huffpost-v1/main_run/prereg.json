@@ -1,0 +1,105 @@
+{
+  "R": 6,
+  "alpha": 0.05,
+  "calibration_caveat": "A small sample (about 8 candidates x 3 lags) chose these margins; they are pre-declared, not optimised on the evaluation segment.",
+  "code_commit": "98a4f1aad6c2650e60a2045f02e3e2b492ad9559",
+  "draws": 4000,
+  "every_k_steps": 100,
+  "experiment": "gate-stream-huffpost-v1",
+  "frozen_at": "2026-12-13 00:30:50",
+  "injection_check": {
+    "all_reach": true,
+    "windows": [
+      {
+        "kind": "rotate60",
+        "n_candidates": 4,
+        "reaches_minus_3_points": true,
+        "start_step": 200,
+        "worst_delta_E": -0.26055045871559634
+      },
+      {
+        "kind": "single_shuffled",
+        "n_candidates": 5,
+        "reaches_minus_3_points": true,
+        "start_step": 400,
+        "worst_delta_E": -0.2220039292730845
+      }
+    ]
+  },
+  "margins": {
+    "A_no_gate": null,
+    "B_anchor_only": {
+      "m_a": 0.01,
+      "status": "both_conditions_met"
+    },
+    "C_two_set": {
+      "m_a": 0.01,
+      "m_f": 0.01,
+      "status": "both_conditions_met"
+    },
+    "D_fresh_only": {
+      "m_f": 0.01,
+      "note": "ablation; uses C's fresh margin, not separately calibrated"
+    }
+  },
+  "multiplicity": "holm",
+  "n_anchor": 500,
+  "n_fresh": 500,
+  "prep_manifest_sha256": "280adf11ab04c3d45e6357d8b79d12dc4f4b11d9d94f5add0004b649bbb53b35",
+  "primary_endpoint": "mean served accuracy over the evaluation segment, paired by check, per seed",
+  "records_per_step": 16,
+  "seeds": [
+    42,
+    43,
+    44
+  ],
+  "settings": {
+    "ablation_d": true,
+    "accum": 2,
+    "alpha": 0.05,
+    "batch_size": 8,
+    "device": null,
+    "draws": 4000,
+    "eof_empty_polls": 2,
+    "every_k_steps": 100,
+    "gate_batch_size": 32,
+    "gradient_checkpointing": true,
+    "lora_alpha": 32,
+    "lora_dropout": 0.05,
+    "lora_r": 16,
+    "lr": 0.0002,
+    "max_gpu_hours": 4.0,
+    "max_seq_length": 128,
+    "max_staleness_steps": 600,
+    "min_anchor_rows": 600,
+    "min_fresh_rows": 600,
+    "model": "Qwen/Qwen2.5-0.5B-Instruct",
+    "multiplicity": "holm",
+    "n_anchor": 500,
+    "n_fresh": 500,
+    "n_fresh_max": 800,
+    "precision": "fp16",
+    "probe_eval_rows": 600,
+    "probe_max_rows": 5760,
+    "prompt_template": "Headline: {{ input }}\nCategory:",
+    "response_template": " {{ target }}",
+    "seeds": [
+      42,
+      43,
+      44
+    ],
+    "target_modules": [
+      "q_proj",
+      "k_proj",
+      "v_proj",
+      "o_proj",
+      "gate_proj",
+      "up_proj",
+      "down_proj"
+    ],
+    "warmup_steps": 20
+  },
+  "sha256": "3aecee1dfe4475509f973fc9a88334df6198c3a80545ffd3bd9b567d9fe7fd61",
+  "static_document": "docs/ImplementationPlan/PREREG-gate-stream.md",
+  "static_document_sha256": "d8b395a76283e4fb9fb053882851bb48b6edcab9bd6666b444ecf8056cf74ff0"
+}

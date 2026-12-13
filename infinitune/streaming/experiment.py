@@ -32,6 +32,7 @@ from infinitune.streaming import analysis as A
 from infinitune.streaming import pools as P
 from infinitune.streaming import prep as R
 from infinitune.streaming import probe as PR
+from infinitune.streaming import speed as SP
 
 EXPERIMENT_ID = "gate-stream-huffpost-v1"
 STATIC_PREREG = "docs/ImplementationPlan/PREREG-gate-stream.md"
@@ -75,6 +76,9 @@ class Settings:
     min_anchor_rows: int = 600
     min_fresh_rows: int = 600
     max_gpu_hours: float = 4.0         # the approved ceiling: if the measured speed predicts more, the run stops and asks instead of spending it
+    cleanup_every_steps: int = 1       # SPEED setting: garbage collection and GPU cache emptying every N steps (1 = the pre-registered runs' behaviour)
+    speed: str = "off"                 # "auto": measure the speed settings on this machine first and adopt the same-maths ones that are clearly faster; "off": use the settings as written
+    exploratory_arms: bool = False     # Kafka run only: two extra SHADOW arms with looser anchor margins (post-hoc, exploratory; they never publish)
 
     @property
     def records_per_step(self) -> int:
@@ -116,7 +120,7 @@ def trainer_config(s: Settings, work: Path, stream: Path, *, run_dir: Path, seed
         "lora": {"r": s.lora_r, "alpha": s.lora_alpha, "target_modules": list(s.target_modules), "dropout": s.lora_dropout},
         "training": {"batch_size": s.batch_size, "gradient_accumulation_steps": s.accum, "learning_rate": s.lr, "max_steps": 10 ** 9, "logging_steps": 25,
                      "test_mode": True, "weight_push_interval": 10 ** 9, "eof_empty_polls": s.eof_empty_polls, "save_checkpoints": {"enabled": False},
-                     "lr_scheduler": {"type": "constant_with_warmup", "warmup_steps": s.warmup_steps}, "gradient_checkpointing": s.gradient_checkpointing,
+                     "lr_scheduler": {"type": "constant_with_warmup", "warmup_steps": s.warmup_steps}, "gradient_checkpointing": s.gradient_checkpointing, "cleanup_every_steps": s.cleanup_every_steps,
                      "stream_source": "replay", "replay_path": str(stream), "seed": seed},
         "kafka": {"bootstrap_servers": "unused:9092", "training_topic": "unused", "lora_updates_topic": "unused", "enable_lora_streaming": True, "integrity": "sha256"},
         "preprocessing": {"prompt_template": s.prompt_template, "response_template": s.response_template},
@@ -274,6 +278,111 @@ def stage_preflight(work: Path, s: Settings, log=print) -> Dict[str, Any]:
     return res
 
 
+SPEED_PROBE_STEPS = 36          # optimizer steps per variant; the first six are warm-up and are not timed
+SPEED_GATE_ROWS = 192           # monitor rows scored at each gate batch size
+
+
+def _hardware() -> Dict[str, Any]:
+    import torch
+    hw: Dict[str, Any] = {"cuda": bool(torch.cuda.is_available())}
+    if hw["cuda"]:
+        prop = torch.cuda.get_device_properties(0)
+        hw.update({"gpu": torch.cuda.get_device_name(0), "gpu_memory_gb": round(prop.total_memory / 2 ** 30, 1), "compute_capability": f"{prop.major}.{prop.minor}"})
+    return hw
+
+
+def _release_gpu() -> None:
+    import gc
+    import torch
+    gc.collect()
+    if torch.cuda.is_available():
+        torch.cuda.empty_cache()
+        torch.cuda.reset_peak_memory_stats()
+
+
+def _read_step_times(run: Path) -> List[float]:
+    import csv
+    out: List[float] = []
+    for f in sorted((run / "trainer_out").rglob("metrics.csv")):
+        with open(f, newline="", encoding="utf-8") as fh:
+            for row in csv.DictReader(fh):
+                v = row.get("step_time_s")
+                if v not in (None, ""):
+                    out.append(float(v))
+    return out
+
+
+def _data_ms_per_record(s: Settings, rows: Sequence[Dict[str, Any]], n: int = 300) -> Optional[float]:
+    """Time spent turning records into training tensors' inputs (template rendering + tokenization), per record, on this machine's CPU."""
+    import trainer as _trainer
+    from jinja2 import Template
+    from transformers import AutoTokenizer
+    tok = AutoTokenizer.from_pretrained(s.model)
+    tok.pad_token = tok.eos_token
+    pt, rt = Template(s.prompt_template), Template(s.response_template)
+    sample = list(rows)[:n]
+    if not sample:
+        return None
+    t0 = time.perf_counter()
+    for r in sample:
+        _trainer.tokenize_with_label_masking(tok, pt.render(input=r["input"], target=r["target"]), rt.render(input=r["input"], target=r["target"]), s.max_seq_length)
+    return round(1000 * (time.perf_counter() - t0) / len(sample), 3)
+
+
+def stage_speed(work: Path, s: Settings, log=print) -> Dict[str, Any]:
+    """Measure which speed-only settings make the real trainer and the gate scorer faster on THIS machine (a few minutes), write the profile, and apply it to ``s``.
+    Only settings that do not change what is computed can be adopted; the rest is measured and reported."""
+    import torch
+    t0 = time.time()
+    man = _prep(work)
+    hw = _hardware()
+    train = P.read_jsonl(work / "data" / "streams" / "train_clean.jsonl")
+    n_rows = SPEED_PROBE_STEPS * s.records_per_step
+    state: Dict[str, Any] = {}
+
+    def train_variant(overrides: Dict[str, Any], tag: str) -> Dict[str, Any]:
+        sv = dataclasses.replace(s, **overrides)
+        run = work / "speed" / tag
+        stream = run / "stream.jsonl"
+        P.write_jsonl(stream, train[:SPEED_PROBE_STEPS * sv.records_per_step])
+        cfg = trainer_config(sv, work, stream, run_dir=run, seed=42)
+        cfg["training"]["logging_steps"] = 1
+        _release_gpu()
+        cap = PR.CaptureProducer()
+        _train(cfg, cap)
+        res: Dict[str, Any] = {"step_times": _read_step_times(run), "peak_gb": _peak_gpu_gb(), "state": cap.last}
+        if len(res["step_times"]) < int(0.8 * SPEED_PROBE_STEPS) or cap.last is None:
+            res["failed"] = f"only {len(res['step_times'])} of {SPEED_PROBE_STEPS} steps were logged (the trainer stopped early, usually because the GPU ran out of memory)"
+        if cap.last is not None and "adapter" not in state:
+            state["adapter"] = cap.last
+        _release_gpu()
+        return res
+
+    ev_holder: Dict[str, Any] = {}
+    rows = P.read_jsonl(work / "data" / "eval_sets" / "monitor.jsonl")[:SPEED_GATE_ROWS]
+
+    def gate_variant(batch_size: int) -> Dict[str, Any]:
+        if "ev" not in ev_holder:
+            ev_holder["ev"] = _eval_helper(s, man["labels"])
+            ev_holder["ev"].load_adapter(state["adapter"])
+            ev_holder["ev"].score(rows[:32], batch_size=32)                    # warm-up, not timed
+        ev = ev_holder["ev"]
+        _release_gpu()
+        if torch.cuda.is_available():
+            torch.cuda.synchronize()
+        t1 = time.perf_counter()
+        res = ev.score(rows, batch_size=batch_size)
+        if torch.cuda.is_available():
+            torch.cuda.synchronize()
+        return {"wall_s": round(time.perf_counter() - t1, 3), "logp": res.logp, "peak_gb": _peak_gpu_gb()}
+
+    prof = SP.run_probe(work, s, train_variant=train_variant, gate_variant=gate_variant if hw["cuda"] else (lambda bs: {}), data_ms_per_record=_data_ms_per_record(s, train), hardware=hw, log=log)
+    changed = SP.apply_profile(s, prof)
+    log(f"[speed] adopted speed settings: {changed or 'none (unchanged)'}; probe took {(time.time() - t0) / 60:.1f} min")
+    _mark(work, "speed", {"chosen": prof.get("chosen"), "wall_s": time.time() - t0})
+    return prof
+
+
 def stage_probe(work: Path, s: Settings, log=print) -> Dict[str, Any]:
     t_probe = time.time()
     man = _prep(work)
@@ -373,18 +482,24 @@ def stage_freeze(work: Path, s: Settings, log=print) -> Dict[str, Any]:
     return pre
 
 
-def arm_policies(pre: Dict[str, Any], ablation_d: bool) -> List[Dict[str, Any]]:
+EXPLORATORY_ANCHOR_MARGINS = (0.05, 0.10)
+
+
+def arm_policies(pre: Dict[str, Any], ablation_d: bool, exploratory: bool = False) -> List[Dict[str, Any]]:
     m = pre["margins"]
     pol = [{"name": "A_no_gate", "type": "publish_all", "publish": True},
            {"name": "B_anchor_only", "type": "anchor_only", "m_a": m["B_anchor_only"]["m_a"], "m_f": m["B_anchor_only"]["m_a"]},
            {"name": "C_two_set", "type": "two_set", "m_f": m["C_two_set"]["m_f"], "m_a": m["C_two_set"]["m_a"]}]
     if ablation_d:
         pol.append({"name": "D_fresh_only", "type": "fresh_only", "m_f": m["D_fresh_only"]["m_f"], "m_a": m["D_fresh_only"]["m_f"]})
+    if exploratory:        # chosen AFTER the main results (post-hoc): shadow policies, never published, never part of the pre-registered comparison
+        pol += [{"name": f"E{i + 1}_two_set_anchor_{ma}", "type": "two_set", "m_f": m["C_two_set"]["m_f"], "m_a": ma} for i, ma in enumerate(EXPLORATORY_ANCHOR_MARGINS)]
     return pol
 
 
 def stage_main(work: Path, s: Settings, seed: int, log=print) -> Dict[str, Any]:
     pre = A.load_prereg(work / "prereg.json")
+    SP.require_same_experiment(s, pre, seed=seed)
     run = work / "runs" / f"seed_{seed}"
     gate = gate_block(s, work, arm_policies(pre, s.ablation_d), run / "gate")
     cfg = trainer_config(s, work, work / "data" / "streams" / f"main_seed{seed}.jsonl", run_dir=run, seed=seed, gate=gate)
@@ -400,6 +515,7 @@ def stage_kafka(work: Path, s: Settings, seed: int, ls: Any = None, log=print) -
     from infinitune.streaming import kafka_live as KL
     ls = ls or KL.LiveSettings()
     pre = A.load_prereg(work / "prereg.json")
+    SP.require_same_experiment(s, pre, seed=seed)
     run = work / "kafka" / f"seed_{seed}"
     meta_path = run / "run_meta.json"
     if meta_path.is_file() and json.loads(meta_path.read_text()).get("status") == "done":
@@ -407,7 +523,7 @@ def stage_kafka(work: Path, s: Settings, seed: int, ls: Any = None, log=print) -
         return json.loads(meta_path.read_text())
     stream = work / "data" / "streams" / f"main_seed{seed}.jsonl"
     n_rows = sum(1 for ln in stream.open(encoding="utf-8") if ln.strip())
-    gate = gate_block(s, work, arm_policies(pre, s.ablation_d), run / "gate")
+    gate = gate_block(s, work, arm_policies(pre, s.ablation_d, exploratory=s.exploratory_arms), run / "gate")
     base = trainer_config(s, work, stream, run_dir=run, seed=seed, gate=gate)
     t_start = time.strftime("%Y-%m-%d %H:%M:%S")
     try:
@@ -424,9 +540,16 @@ def stage_kafka(work: Path, s: Settings, seed: int, ls: Any = None, log=print) -
     ref = work / "runs" / f"seed_{seed}"
     equivalence = KL.compare_with_in_process(run, ref) if (ref / "run_meta.json").is_file() and json.loads((ref / "run_meta.json").read_text()).get("status") == "done" else None
     c_quality: Any
+    all_policies: Dict[str, Any] = {}
     try:
         side = json.loads((work / "data" / "streams" / f"main_seed{seed}.injections.json").read_text())
-        c_quality = A.arm_metrics(A.load_run(run), KL.PUBLISHER, side, pre["R"], s.every_k_steps, s.records_per_step, len(_prep(work)["labels"]))
+        gr = A.load_run(run)
+        n_labels = len(_prep(work)["labels"])
+        c_quality = A.arm_metrics(gr, KL.PUBLISHER, side, pre["R"], s.every_k_steps, s.records_per_step, n_labels)
+        for pol in sorted({d["policy"] for d in gr.decisions if d.get("policy") not in (None, "record_only")}):
+            m = c_quality if pol == KL.PUBLISHER else A.arm_metrics(gr, pol, side, pre["R"], s.every_k_steps, s.records_per_step, n_labels)
+            all_policies[pol] = {k: m[k] for k in ("n_checks", "mean_served_acc", "mean_served_acc_in_tainted_spans", "mean_served_acc_outside_tainted_spans", "promotions", "refusals",
+                                                   "false_promotions", "false_refusals", "damage_exposure_checks", "steps_since_promotion_max")}
     except (A.AnalysisError, KeyError, ValueError, OSError) as exc:      # recorded in the report, never hidden
         c_quality = {"unavailable": f"{type(exc).__name__}: {exc}"}
     meta = {"seed": seed, "transport": "kafka", "prereg_sha256": pre["sha256"], "config": __import__("yaml").safe_load(Path(info["config_path"]).read_text()),
@@ -434,14 +557,26 @@ def stage_kafka(work: Path, s: Settings, seed: int, ls: Any = None, log=print) -
             "segments": [{"wall_s": info["wall_s"], "finished": time.strftime("%Y-%m-%d %H:%M:%S")}], "total_wall_s": info["wall_s"], "train_wall_s": info["train_wall_s"],
             "settings": dataclasses.asdict(s), "live": info, "started": t_start, "verification_passed": verdict["passed"], "publisher": KL.PUBLISHER}
     _write_meta(meta_path, meta)
-    (run / "live" / "verification.json").write_text(json.dumps({"verdict": verdict, "equivalence_with_in_process": equivalence, "publisher_quality": c_quality}, indent=1, default=str), encoding="utf-8")
-    (run / "LIVE_REPORT.md").write_text(render_live_report(seed, pre, meta, verdict, equivalence, c_quality), encoding="utf-8")
+    (run / "live" / "verification.json").write_text(json.dumps({"verdict": verdict, "equivalence_with_in_process": equivalence, "publisher_quality": c_quality, "all_policies": all_policies}, indent=1, default=str), encoding="utf-8")
+    (run / "LIVE_REPORT.md").write_text(render_live_report(seed, pre, meta, verdict, equivalence, c_quality, all_policies), encoding="utf-8")
     log(f"[kafka] seed {seed}: verification {'PASSED' if verdict['passed'] else 'FAILED'} ({sum(c['ok'] for c in verdict['checks'])}/{len(verdict['checks'])} checks); report {run / 'LIVE_REPORT.md'}")
     _mark(work, f"kafka_seed{seed}", {"passed": verdict["passed"]})
     return meta
 
 
-def render_live_report(seed: int, pre: Dict[str, Any], meta: Dict[str, Any], verdict: Dict[str, Any], eq: Optional[Dict[str, Any]], quality: Dict[str, Any]) -> str:
+def _policy_table(all_policies: Dict[str, Any]) -> List[str]:
+    if not all_policies:
+        return ["NOT AVAILABLE."]
+    L = ["| policy | served accuracy % (mean over checks) | in damaged spans | outside | promoted | refused | harmful promoted | improving refused | exposure checks | longest stale (steps) |", "|---|---|---|---|---|---|---|---|---|---|"]
+    pct = lambda v: "-" if v is None else f"{100 * v:.1f}"
+    for pol, m in all_policies.items():
+        fp, fr = m["false_promotions"], m["false_refusals"]
+        L.append(f"| {pol}{' (exploratory, chosen after the main results; never published)' if pol.startswith('E') else ''} | {pct(m['mean_served_acc'])} | {pct(m['mean_served_acc_in_tainted_spans'])} | {pct(m['mean_served_acc_outside_tainted_spans'])} | "
+                 f"{m['promotions']} | {m['refusals']} | {fp['k']}/{fp['n']} | {fr['k']}/{fr['n']} | {m['damage_exposure_checks']} | {m['steps_since_promotion_max']} |")
+    return L
+
+
+def render_live_report(seed: int, pre: Dict[str, Any], meta: Dict[str, Any], verdict: Dict[str, Any], eq: Optional[Dict[str, Any]], quality: Dict[str, Any], all_policies: Optional[Dict[str, Any]] = None) -> str:
     L = [f"# Live run through a real Kafka broker, seed {seed}", "", f"Transport: **kafka** (broker {meta['live']['bootstrap']}, topics `{meta['live']['topics'][0]}` and `{meta['live']['topics'][1]}`). "
          f"Publishing policy: **{meta['publisher']}** (the other policies are shadow policies over the same candidates). Pre-registration `{pre['sha256'][:16]}`, code {meta['git_commit']}.", "",
          f"Verdict: **{'PASSED' if verdict['passed'] else 'FAILED'}**. Client answers received: {verdict['answers']} ({meta['live']['client_errors']} failed requests). "
@@ -457,7 +592,8 @@ def render_live_report(seed: int, pre: Dict[str, Any], meta: Dict[str, Any], ver
               f"- Candidate adapter digests compared: {eq['candidate_digests_compared']}; bit-identical: {eq['candidate_digests_identical']}.", f"- {eq['note']}"]
         for d in eq["differences"][:40]:
             L.append(f"  - {json.dumps(d)}")
-    L += ["", "## Publishing policy's served accuracy in this run (monitor set; from this run's own gate files)", "", "```", json.dumps(quality, indent=1, default=str)[:3000], "```", "",
+    L += ["", "## Every policy's served accuracy in this run (monitor set; one training run, so one seed; the shadow policies only decided, only the publishing policy sent adapters)", ""] + _policy_table(all_policies or {})
+    L += ["", "## Publishing policy's served accuracy in this run (monitor set; from this run's own gate files)", "", "```", json.dumps({k: v for k, v in quality.items() if k != "series"}, indent=1, default=str)[:3000], "```", "",
           f"Timing: whole run {meta['total_wall_s'] / 60:.1f} min, trainer {meta['train_wall_s'] / 60:.1f} min. Raw files: `live/client.jsonl` (every answer), `live/topic_frames.json` (every frame on the weights topic), "
           "`live/adapter_final.json`, `live/adapter_history.json`, `live/metrics_final.json`, `live/server.log`, `live/trainer.log`, `live/producer.log`, `live/live_config.yaml`."]
     return "\n".join(L)
@@ -480,6 +616,7 @@ def stage_analyze(work: Path, s: Settings, log=print) -> Dict[str, Any]:
     sens = {seed: A.pair_sensitivity(A.load_run(runs[seed]), pre) for seed in res["included_seeds"]}
     (out / "results.json").write_text(json.dumps({**res, "pair_sensitivity": sens}, indent=1, sort_keys=True, default=str), encoding="utf-8")
     (out / "summary_table.md").write_text(table, encoding="utf-8")
+    (out / "margin_sweep.md").write_text(A.render_margin_sweep(sens), encoding="utf-8")
     (out / "RESULTS.md").write_text(render_results(work, pre, res, table, sens, fig), encoding="utf-8")
     log(table)
     _mark(work, "analyze")
@@ -568,6 +705,13 @@ def stage_all(work: Path, raw: Optional[Path], s: Settings, log=print) -> int:
         if not pf["ok"]:
             log("[all] STOPPED by the preflight: " + "; ".join(f"{c['check']}: {c['detail']}" for c in pf["checks"] if not c["ok"]))
             return FAILED_PREFLIGHT
+    if s.speed == "auto":
+        if not _stage_done(work, "speed") and not _stage_done(work, "freeze"):          # once the experiment is registered, a late probe would only cost time (the Kafka stage measures its own)
+            stage_speed(work, s, log)
+        else:
+            prof = SP.load_profile(work)
+            if prof:
+                SP.apply_profile(s, prof)
     if not _stage_done(work, "probe"):
         res = stage_probe(work, s, log)
     else:
@@ -598,7 +742,7 @@ def stage_all(work: Path, raw: Optional[Path], s: Settings, log=print) -> int:
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("stage", choices=["prepare", "preflight", "probe", "calibrate", "freeze", "main", "analyze", "all", "kafka"])
+    ap.add_argument("stage", choices=["prepare", "preflight", "speed", "probe", "calibrate", "freeze", "main", "analyze", "all", "kafka"])
     ap.add_argument("--workdir", required=True)
     ap.add_argument("--raw")
     ap.add_argument("--seed", type=int)
@@ -615,6 +759,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 raise SystemExit(f"unknown setting {k!r}")
             setattr(s, k, v)
     work = Path(a.workdir)
+    if s.speed == "auto" and a.stage not in ("all", "speed") and (work / "speed" / "speed_profile.json").is_file():
+        applied = SP.apply_profile(s, SP.load_profile(work) or {})
+        print(f"[speed] using the speed settings measured on this machine: {applied or 'none changed'}", flush=True)
     if a.stage == "all":
         return stage_all(work, Path(a.raw) if a.raw else None, s)
     if a.stage == "prepare":
@@ -622,6 +769,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         _mark(work, "prepare")
     elif a.stage == "preflight":
         return 0 if stage_preflight(work, s)["ok"] else FAILED_PREFLIGHT
+    elif a.stage == "speed":
+        if s.speed != "auto":
+            raise SystemExit('the speed stage needs the setting speed="auto"')
+        stage_speed(work, s)
     elif a.stage == "probe":
         stage_probe(work, s)
     elif a.stage == "calibrate":

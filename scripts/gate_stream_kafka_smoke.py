@@ -105,6 +105,7 @@ def main() -> int:
     ap.add_argument("--kafka-port", type=int, default=19092, help="broker port (an existing broker there is reused; default avoids 9092)")
     ap.add_argument("--server-port", type=int, default=18000)
     ap.add_argument("--client-interval", type=float, default=0.5)
+    ap.add_argument("--exploratory", action="store_true", help="add the two exploratory shadow arms to the live run (as GATE_STREAM_EXPLORATORY_ARMS does in the notebook)")
     a = ap.parse_args()
     work = Path(a.workdir)
     work.mkdir(parents=True, exist_ok=True)
@@ -115,6 +116,7 @@ def main() -> int:
     if not (model / "config.json").is_file():
         make_model(model)
     s = settings(model)
+    s.exploratory_arms = a.exploratory
     rc = E.stage_all(work, raw, s)        # prepare, probe, calibrate, freeze, in-process main for seed 7, analyze
     if rc != 0:
         print(f"[smoke] the probe stopped the run (exit {rc}); see {work / 'STOPPED_AFTER_PROBE.txt'}")

@@ -1,0 +1,313 @@
+{
+  "anchor_ready_after": "2013-12-31",
+  "calibration": {
+    "rows": 11675,
+    "seed": 0,
+    "steps": 729
+  },
+  "category_info": {
+    "n_wild_time_rule": 11,
+    "rule_used": "wild_time_present_every_year_2012_2018",
+    "wild_time_rule_categories": [
+      "BLACK VOICES",
+      "BUSINESS",
+      "COMEDY",
+      "CRIME",
+      "ENTERTAINMENT",
+      "IMPACT",
+      "QUEER VOICES",
+      "SCIENCE",
+      "SPORTS",
+      "TECH",
+      "TRAVEL"
+    ]
+  },
+  "dedupe": {
+    "dropped_conflicting_label_rows": 10,
+    "dropped_empty": 0,
+    "dropped_same_label_duplicates": 194,
+    "input": 60015,
+    "kept": 59811
+  },
+  "dropped_unusable": {
+    "no_headline": 6
+  },
+  "eval_start": "2014-01-01",
+  "eval_start_step": 800,
+  "every_k_steps": 100,
+  "files": {
+    "eval_sets/anchor.jsonl": {
+      "ids_sha256": "a7cb21b65ce0d18d70bda7e68db64fb6f7044fc1c3351198ae814793334b205c",
+      "rows": 795,
+      "sha256": "4e9b2271ca0de2ef891620f0cf7631873a472deec43734dbb9a0889acf2ff6fe"
+    },
+    "eval_sets/fresh.jsonl": {
+      "ids_sha256": "e5452cbba5b71e4befef4aa9f1eb6a0fbe77d33e81229ab7f4fd78a242943de4",
+      "rows": 4887,
+      "sha256": "caa94d802ad72fc90907ed2eda19fdda6bbd9e7c5409d1fb4949f4513c42764f"
+    },
+    "eval_sets/manifest.json": {
+      "sha256": "ca4072c907e5713a5f06ae9a9f59b9996f9a30ddccca0956ac2a6701561a7a70"
+    },
+    "eval_sets/monitor.jsonl": {
+      "ids_sha256": "978afa884d73206d695550c85014183812263d35ec32434da8280b8a1c4936c2",
+      "rows": 7235,
+      "sha256": "a14d296a276009756132000b03d1f6f02e3d7bb777050cd2acd3e535435dea5e"
+    },
+    "streams/calib.injections.json": {
+      "sha256": "702fe73aacbff333b4da8952c41a1b5ed83ca285aceaa259614184ea0ace6bba"
+    },
+    "streams/calib.jsonl": {
+      "rows": 11675,
+      "seed": 0,
+      "sha256": "4516160d7c276b9c18354c2a8f715a8a28d6eb12e34800ed911b0ef4ce704e54"
+    },
+    "streams/main_seed42.injections.json": {
+      "sha256": "ffa995ec7391ef6bf08e4a42e1773ebddbc4bc23218c4d16eb63d5e3b38dd725"
+    },
+    "streams/main_seed42.jsonl": {
+      "rows": 46890,
+      "seed": 42,
+      "sha256": "89c18af4da4f51a0dc26d285efe799680232066ebfdc361b2a0574d8fa4a2988"
+    },
+    "streams/main_seed43.injections.json": {
+      "sha256": "d73e6a457e7a848eff82fbb48caa3661cc8f72a8376a8a32e2e573afc3d2c2b9"
+    },
+    "streams/main_seed43.jsonl": {
+      "rows": 46890,
+      "seed": 43,
+      "sha256": "d5f43c348bdc1e7980fb26017d508970e96b2dac570901e266804c7e9e8112ab"
+    },
+    "streams/main_seed44.injections.json": {
+      "sha256": "f38767054f9513249a5f12f27c837b2bf9504d95ae223e3ec9b368a057f8a7b2"
+    },
+    "streams/main_seed44.jsonl": {
+      "rows": 46890,
+      "seed": 44,
+      "sha256": "75192f44b240c66c51b2e0ca7593cfa01011f6a3f40804495245e78f155aa6e3"
+    },
+    "streams/train_clean.jsonl": {
+      "note": "all training rows in date order, no injections (drift probe and audits only)",
+      "rows": 46890,
+      "sha256": "dda54614982c39faddaa3bf8733f032575f65e591f717503aef5b11c8227d92e"
+    }
+  },
+  "injection_schedules": {
+    "calib": [
+      {
+        "kind": "rotate60",
+        "n_steps": 200,
+        "start_step": 200
+      },
+      {
+        "kind": "single_shuffled",
+        "n_steps": 200,
+        "start_step": 400
+      }
+    ],
+    "main_seed42": [
+      {
+        "kind": "rotate60",
+        "n_steps": 200,
+        "start_step": 1200
+      },
+      {
+        "kind": "single_shuffled",
+        "n_steps": 200,
+        "start_step": 1900
+      },
+      {
+        "kind": "rotate60",
+        "n_steps": 200,
+        "start_step": 2500
+      }
+    ],
+    "main_seed43": [
+      {
+        "kind": "rotate60",
+        "n_steps": 200,
+        "start_step": 1200
+      },
+      {
+        "kind": "single_shuffled",
+        "n_steps": 200,
+        "start_step": 1900
+      },
+      {
+        "kind": "rotate60",
+        "n_steps": 200,
+        "start_step": 2500
+      }
+    ],
+    "main_seed44": [
+      {
+        "kind": "rotate60",
+        "n_steps": 200,
+        "start_step": 1200
+      },
+      {
+        "kind": "single_shuffled",
+        "n_steps": 200,
+        "start_step": 1900
+      },
+      {
+        "kind": "rotate60",
+        "n_steps": 200,
+        "start_step": 2500
+      }
+    ]
+  },
+  "kind": "gate_stream_prep_v1",
+  "labels": [
+    "BLACK VOICES",
+    "BUSINESS",
+    "COMEDY",
+    "CRIME",
+    "ENTERTAINMENT",
+    "IMPACT",
+    "QUEER VOICES",
+    "SCIENCE",
+    "SPORTS",
+    "TECH",
+    "TRAVEL"
+  ],
+  "license_note": "Sources disagree: Wild-Time README says CC0; the Hugging Face mirror says cc-by-4.0. The report states both; check the Kaggle page.",
+  "n_eval_steps": 2130,
+  "near_duplicates": {
+    "heldout": 12917,
+    "threshold": 0.8,
+    "train_dropped_near_duplicate": 4,
+    "train_in": 46894,
+    "train_kept": 46890
+  },
+  "platform": "Linux-6.6.159+-x86_64-with-glibc2.39",
+  "pool_rules": {
+    "anchor": [
+      0.2,
+      0.25
+    ],
+    "anchor_max_year": 2013,
+    "fresh": [
+      0.0,
+      0.08
+    ],
+    "monitor": [
+      0.08,
+      0.2
+    ],
+    "salt": "infinitune-gate-stream-v1"
+  },
+  "pool_sizes": {
+    "anchor": 795,
+    "fresh": 4887,
+    "monitor": 7235,
+    "train": 46894,
+    "train_after_near_dup": 46890
+  },
+  "python": "3.13.18",
+  "raw_file": "/content/gate_stream_work/raw/data.json",
+  "raw_rows": 209527,
+  "raw_sha256": "2cfc51fa4a82a96ecbe251fa383737aa1dea2e0a517f61dece633fcc25a4a065",
+  "records_per_step": 16,
+  "seeds": [
+    42,
+    43,
+    44
+  ],
+  "train_rows_before_eval": 11675,
+  "train_rows_eval_segment": 35215,
+  "year_counts": {
+    "BLACK VOICES": {
+      "2012": 299,
+      "2013": 319,
+      "2014": 423,
+      "2015": 956,
+      "2016": 1149,
+      "2017": 961
+    },
+    "BUSINESS": {
+      "2012": 679,
+      "2013": 845,
+      "2014": 1443,
+      "2015": 1531,
+      "2016": 933,
+      "2017": 405
+    },
+    "COMEDY": {
+      "2012": 559,
+      "2013": 483,
+      "2014": 683,
+      "2015": 805,
+      "2016": 988,
+      "2017": 1151
+    },
+    "CRIME": {
+      "2012": 199,
+      "2013": 236,
+      "2014": 546,
+      "2015": 995,
+      "2016": 802,
+      "2017": 449
+    },
+    "ENTERTAINMENT": {
+      "2012": 558,
+      "2013": 1015,
+      "2014": 2121,
+      "2015": 3918,
+      "2016": 3525,
+      "2017": 3189
+    },
+    "IMPACT": {
+      "2012": 330,
+      "2013": 393,
+      "2014": 1101,
+      "2015": 800,
+      "2016": 435,
+      "2017": 317
+    },
+    "QUEER VOICES": {
+      "2012": 473,
+      "2013": 680,
+      "2014": 969,
+      "2015": 1135,
+      "2016": 1162,
+      "2017": 1434
+    },
+    "SCIENCE": {
+      "2012": 347,
+      "2013": 360,
+      "2014": 447,
+      "2015": 504,
+      "2016": 383,
+      "2017": 95
+    },
+    "SPORTS": {
+      "2012": 271,
+      "2013": 269,
+      "2014": 909,
+      "2015": 1337,
+      "2016": 1323,
+      "2017": 410
+    },
+    "TECH": {
+      "2012": 396,
+      "2013": 325,
+      "2014": 76,
+      "2015": 471,
+      "2016": 577,
+      "2017": 127
+    },
+    "TRAVEL": {
+      "2012": 3211,
+      "2013": 3381,
+      "2014": 1860,
+      "2015": 659,
+      "2016": 433,
+      "2017": 246
+    }
+  },
+  "years": [
+    2012,
+    2017
+  ]
+}

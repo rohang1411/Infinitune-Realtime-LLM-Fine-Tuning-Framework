@@ -517,6 +517,10 @@ def compare_with_in_process(live_dir: Path, ref_dir: Path) -> Dict[str, Any]:
         return out
 
     a, b = load(live_dir), load(ref_dir)
+    only_live = sorted({k[0] for k in a} - {k[0] for k in b})            # policies that exist in only one of the runs (the exploratory shadow arms of the live run) are not compared
+    only_ref = sorted({k[0] for k in b} - {k[0] for k in a})
+    common = {k[0] for k in a} & {k[0] for k in b}
+    a, b = {k: v for k, v in a.items() if k[0] in common}, {k: v for k, v in b.items() if k[0] in common}
     keys = sorted(set(a) | set(b))
     diffs, same = [], 0
     for k in keys:
@@ -530,7 +534,7 @@ def compare_with_in_process(live_dir: Path, ref_dir: Path) -> Dict[str, Any]:
     sa, sb = shas(live_dir), shas(ref_dir)
     common = sorted(set(sa) & set(sb))
     identical = sum(1 for k in common if sa[k] == sb[k])
-    return {"decisions_compared": len(keys), "decisions_identical": same, "differences": diffs, "candidate_digests_compared": len(common), "candidate_digests_identical": identical,
+    return {"decisions_compared": len(keys), "decisions_identical": same, "differences": diffs, "policies_only_in_live_run": only_live, "policies_only_in_in_process_run": only_ref, "candidate_digests_compared": len(common), "candidate_digests_identical": identical,
             "note": "identical digests mean the two runs trained bit-identically (expected on CPU; on a GPU, kernels are not bit-deterministic and small differences are normal)"}
 
 

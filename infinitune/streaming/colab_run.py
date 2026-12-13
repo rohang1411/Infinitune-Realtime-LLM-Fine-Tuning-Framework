@@ -26,7 +26,7 @@ from typing import Callable, Dict, List, Optional, Sequence, Tuple
 LATEST = "progress_latest.zip"
 EXCLUDED_DIRS = {"trainer_out", "broker", "__pycache__"}
 TOP_FILES = ("prereg.json", "budget_estimate.json", "STOPPED_AFTER_PROBE.txt", "STOPPED_BUDGET.txt")
-TOP_DIRS = ("stages", "data", "probe", "calibration", "runs", "kafka", "results")
+TOP_DIRS = ("stages", "data", "preflight", "speed", "probe", "calibration", "runs", "kafka", "results")
 MANIFEST = "PROGRESS_MANIFEST.json"
 
 

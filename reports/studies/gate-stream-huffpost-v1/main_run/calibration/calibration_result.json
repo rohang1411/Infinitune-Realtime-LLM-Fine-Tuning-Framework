@@ -1,0 +1,278 @@
+{
+  "R": 6,
+  "injection_check": {
+    "all_reach": true,
+    "windows": [
+      {
+        "kind": "rotate60",
+        "n_candidates": 4,
+        "reaches_minus_3_points": true,
+        "start_step": 200,
+        "worst_delta_E": -0.26055045871559634
+      },
+      {
+        "kind": "single_shuffled",
+        "n_candidates": 5,
+        "reaches_minus_3_points": true,
+        "start_step": 400,
+        "worst_delta_E": -0.2220039292730845
+      }
+    ]
+  },
+  "margins": {
+    "B_anchor_only": {
+      "chosen": {
+        "m_a": 0.01,
+        "m_f": 0.01
+      },
+      "n_harmful": 12,
+      "n_improving": 6,
+      "n_pairs": 18,
+      "status": "both_conditions_met",
+      "table": [
+        {
+          "harmful_promoted": 0,
+          "improving_promoted": 5,
+          "m_a": 0.01,
+          "m_f": 0.01,
+          "recall": 0.8333333333333334
+        },
+        {
+          "harmful_promoted": 0,
+          "improving_promoted": 5,
+          "m_a": 0.02,
+          "m_f": 0.02,
+          "recall": 0.8333333333333334
+        },
+        {
+          "harmful_promoted": 0,
+          "improving_promoted": 5,
+          "m_a": 0.03,
+          "m_f": 0.03,
+          "recall": 0.8333333333333334
+        },
+        {
+          "harmful_promoted": 0,
+          "improving_promoted": 5,
+          "m_a": 0.04,
+          "m_f": 0.04,
+          "recall": 0.8333333333333334
+        },
+        {
+          "harmful_promoted": 0,
+          "improving_promoted": 6,
+          "m_a": 0.05,
+          "m_f": 0.05,
+          "recall": 1.0
+        }
+      ]
+    },
+    "C_two_set": {
+      "chosen": {
+        "m_a": 0.01,
+        "m_f": 0.01
+      },
+      "n_harmful": 11,
+      "n_improving": 6,
+      "n_pairs": 17,
+      "status": "both_conditions_met",
+      "table": [
+        {
+          "harmful_promoted": 0,
+          "improving_promoted": 5,
+          "m_a": 0.01,
+          "m_f": 0.01,
+          "recall": 0.8333333333333334
+        },
+        {
+          "harmful_promoted": 0,
+          "improving_promoted": 5,
+          "m_a": 0.02,
+          "m_f": 0.01,
+          "recall": 0.8333333333333334
+        },
+        {
+          "harmful_promoted": 0,
+          "improving_promoted": 5,
+          "m_a": 0.03,
+          "m_f": 0.01,
+          "recall": 0.8333333333333334
+        },
+        {
+          "harmful_promoted": 0,
+          "improving_promoted": 5,
+          "m_a": 0.04,
+          "m_f": 0.01,
+          "recall": 0.8333333333333334
+        },
+        {
+          "harmful_promoted": 0,
+          "improving_promoted": 5,
+          "m_a": 0.05,
+          "m_f": 0.01,
+          "recall": 0.8333333333333334
+        },
+        {
+          "harmful_promoted": 0,
+          "improving_promoted": 5,
+          "m_a": 0.01,
+          "m_f": 0.02,
+          "recall": 0.8333333333333334
+        },
+        {
+          "harmful_promoted": 0,
+          "improving_promoted": 5,
+          "m_a": 0.02,
+          "m_f": 0.02,
+          "recall": 0.8333333333333334
+        },
+        {
+          "harmful_promoted": 0,
+          "improving_promoted": 5,
+          "m_a": 0.03,
+          "m_f": 0.02,
+          "recall": 0.8333333333333334
+        },
+        {
+          "harmful_promoted": 0,
+          "improving_promoted": 5,
+          "m_a": 0.04,
+          "m_f": 0.02,
+          "recall": 0.8333333333333334
+        },
+        {
+          "harmful_promoted": 0,
+          "improving_promoted": 5,
+          "m_a": 0.05,
+          "m_f": 0.02,
+          "recall": 0.8333333333333334
+        },
+        {
+          "harmful_promoted": 0,
+          "improving_promoted": 5,
+          "m_a": 0.01,
+          "m_f": 0.03,
+          "recall": 0.8333333333333334
+        },
+        {
+          "harmful_promoted": 0,
+          "improving_promoted": 5,
+          "m_a": 0.02,
+          "m_f": 0.03,
+          "recall": 0.8333333333333334
+        },
+        {
+          "harmful_promoted": 0,
+          "improving_promoted": 5,
+          "m_a": 0.03,
+          "m_f": 0.03,
+          "recall": 0.8333333333333334
+        },
+        {
+          "harmful_promoted": 0,
+          "improving_promoted": 5,
+          "m_a": 0.04,
+          "m_f": 0.03,
+          "recall": 0.8333333333333334
+        },
+        {
+          "harmful_promoted": 0,
+          "improving_promoted": 5,
+          "m_a": 0.05,
+          "m_f": 0.03,
+          "recall": 0.8333333333333334
+        },
+        {
+          "harmful_promoted": 0,
+          "improving_promoted": 5,
+          "m_a": 0.01,
+          "m_f": 0.04,
+          "recall": 0.8333333333333334
+        },
+        {
+          "harmful_promoted": 0,
+          "improving_promoted": 5,
+          "m_a": 0.02,
+          "m_f": 0.04,
+          "recall": 0.8333333333333334
+        },
+        {
+          "harmful_promoted": 0,
+          "improving_promoted": 5,
+          "m_a": 0.03,
+          "m_f": 0.04,
+          "recall": 0.8333333333333334
+        },
+        {
+          "harmful_promoted": 0,
+          "improving_promoted": 5,
+          "m_a": 0.04,
+          "m_f": 0.04,
+          "recall": 0.8333333333333334
+        },
+        {
+          "harmful_promoted": 0,
+          "improving_promoted": 6,
+          "m_a": 0.05,
+          "m_f": 0.04,
+          "recall": 1.0
+        },
+        {
+          "harmful_promoted": 0,
+          "improving_promoted": 5,
+          "m_a": 0.01,
+          "m_f": 0.05,
+          "recall": 0.8333333333333334
+        },
+        {
+          "harmful_promoted": 0,
+          "improving_promoted": 5,
+          "m_a": 0.02,
+          "m_f": 0.05,
+          "recall": 0.8333333333333334
+        },
+        {
+          "harmful_promoted": 0,
+          "improving_promoted": 5,
+          "m_a": 0.03,
+          "m_f": 0.05,
+          "recall": 0.8333333333333334
+        },
+        {
+          "harmful_promoted": 0,
+          "improving_promoted": 5,
+          "m_a": 0.04,
+          "m_f": 0.05,
+          "recall": 0.8333333333333334
+        },
+        {
+          "harmful_promoted": 0,
+          "improving_promoted": 6,
+          "m_a": 0.05,
+          "m_f": 0.05,
+          "recall": 1.0
+        }
+      ]
+    },
+    "D_fresh_only": null,
+    "caveat": "A small sample (about 8 candidates x 3 lags) chose these margins; they are pre-declared, not optimised on the evaluation segment.",
+    "n_pairs_total": 18,
+    "rule": {
+      "alpha": 0.05,
+      "draws": 2000,
+      "grid": [
+        0.01,
+        0.02,
+        0.03,
+        0.04,
+        0.05
+      ],
+      "harm": -0.03,
+      "improve": 0.01,
+      "lags": 3,
+      "multiplicity": "holm",
+      "recall_target": 0.7
+    }
+  },
+  "n_checks": 8
+}
