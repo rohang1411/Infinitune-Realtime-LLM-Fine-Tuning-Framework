@@ -65,3 +65,20 @@ def test_resume_drops_a_half_written_last_line_but_refuses_damage_in_the_middle(
     (out / "checks.jsonl").write_text(rows[0] + "\n{broken\n" + rows[1] + "\n")
     with pytest.raises(ValueError, match="damaged"):
         GateController.truncate_logs_after(me, 200)
+
+
+def test_the_ceiling_counts_this_campaign_only_and_a_written_approval_raises_it(tmp_path, monkeypatch):
+    s = E.Settings(seeds=(1, 2, 3))
+    w = _world(tmp_path, train_s_per_step=1.15, gate_s=35.6)               # about the speed measured on the T4 (4.6 h for the campaign, 6 h with the Kafka run)
+    monkeypatch.delenv("INFINITUNE_BUDGET_APPROVED_H", raising=False)
+    est = E.estimate_hours(w, s)
+    assert est["predicted_this_campaign_h"] < est["predicted_total_h"] and est["predicted_total_h"] - est["predicted_this_campaign_h"] == pytest.approx(est["kafka_run_allowance_h"])
+    assert est["ceiling_h"] == 4.0 and est["within_ceiling"] is False
+    monkeypatch.setenv("INFINITUNE_BUDGET_APPROVED_H", "3.0")             # an approval can never LOWER the settings' own ceiling
+    assert E.estimate_hours(w, s)["ceiling_h"] == 4.0
+    monkeypatch.setenv("INFINITUNE_BUDGET_APPROVED_H", str(est["predicted_this_campaign_h"] + 0.1))
+    again = E.estimate_hours(w, s)
+    assert again["within_ceiling"] is True and again["ceiling_h"] == pytest.approx(est["predicted_this_campaign_h"] + 0.1)
+    monkeypatch.setenv("INFINITUNE_BUDGET_APPROVED_H", "four")
+    with pytest.raises(SystemExit, match="not a number"):
+        E.estimate_hours(w, s)
