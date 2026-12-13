@@ -46,7 +46,8 @@ def run_gate_stream(campaigns: Sequence[str], *, seeds: Sequence[int], work: Pat
                     save_every_min: float = 10.0, download_every_min: float = 10.0, search_zips: Sequence[str] = ("/content", "/kaggle/input"),
                     base_cmd: Optional[Sequence[str]] = None, runner: Callable[..., int] = CR.run_with_autosave,
                     download: Optional[Callable[[Path], None]] = CR.default_download, fetch: Callable[..., Dict[str, Any]] = FE.fetch_raw,
-                    java: Callable[[Sequence[str]], int] = lambda cmd: subprocess.call(list(cmd)), extra_settings: Optional[Dict[str, Any]] = None) -> int:
+                    java: Callable[[Sequence[str]], int] = lambda cmd: subprocess.call(list(cmd)), extra_settings: Optional[Dict[str, Any]] = None,
+                    approved_gpu_hours: float = 4.0) -> int:
     """Returns the exit code of the first campaign that did not finish (or 0)."""
     unknown = [c for c in campaigns if c not in ("gate-stream", "gate-stream-kafka")]
     if unknown:
@@ -65,7 +66,9 @@ def run_gate_stream(campaigns: Sequence[str], *, seeds: Sequence[int], work: Pat
     settings = {"seeds": list(seeds), **(extra_settings or {})}
     sj = work / "settings_notebook.json"
     sj.write_text(json.dumps(settings), encoding="utf-8")
-    env = {**os.environ, "PYTHONUNBUFFERED": "1", "TOKENIZERS_PARALLELISM": "false"}
+    env = {**os.environ, "PYTHONUNBUFFERED": "1", "TOKENIZERS_PARALLELISM": "false", "INFINITUNE_BUDGET_APPROVED_H": str(float(approved_gpu_hours))}
+    if approved_gpu_hours > 4.0:
+        _say(f"[budget] the requester approved up to {approved_gpu_hours} GPU hours for this campaign (the default ceiling is 4)")
     code = 0
     for camp in campaigns:
         common = ["--workdir", str(work), "--settings-json", str(sj)]

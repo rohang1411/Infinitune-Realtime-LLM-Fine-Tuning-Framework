@@ -10,6 +10,9 @@ from infinitune.streaming import colab_campaign as CC
 from infinitune.streaming import colab_run as CR
 
 
+ENVS = []
+
+
 def _run(tmp_path, campaigns, *, exit_code=0, fetch=None, work_has=None, **kw):
     work = tmp_path / "work"
     for rel in work_has or []:
@@ -20,6 +23,7 @@ def _run(tmp_path, campaigns, *, exit_code=0, fetch=None, work_has=None, **kw):
 
     def runner(cmd, w, **k):
         calls.append(cmd)
+        ENVS.append(k.get("env"))
         Path(w).mkdir(parents=True, exist_ok=True)
         (Path(w) / "results").mkdir(exist_ok=True)
         (Path(w) / "results" / "RESULTS.md").write_text("# results")
@@ -100,3 +104,11 @@ def test_the_notebook_routes_gate_stream_campaigns_to_their_own_cell_and_skips_t
     assert any("git clone -q -b {REPO_BRANCH}" in c for c in cells)
     top = cells[0]
     assert "gate-stream-kafka" in top and "progress_" in top and "Allow" in top and "newest" in top
+
+
+def test_the_approved_gpu_hours_reach_the_experiment_as_an_environment_variable(tmp_path, capsys):
+    ENVS.clear()
+    _run(tmp_path / "a", ["gate-stream"])
+    assert ENVS[-1]["INFINITUNE_BUDGET_APPROVED_H"] == "4.0" and "[budget]" not in capsys.readouterr().out
+    _run(tmp_path / "b", ["gate-stream"], approved_gpu_hours=4.7)
+    assert ENVS[-1]["INFINITUNE_BUDGET_APPROVED_H"] == "4.7" and "approved up to 4.7 GPU hours" in capsys.readouterr().out

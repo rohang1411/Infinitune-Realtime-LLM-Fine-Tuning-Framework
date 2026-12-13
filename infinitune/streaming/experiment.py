@@ -518,6 +518,15 @@ def render_results(work: Path, pre: Dict[str, Any], res: Dict[str, Any], table: 
     return "\n".join(L)
 
 
+def approved_ceiling_h(s: Settings) -> float:
+    """The GPU-hour ceiling in force: the settings' own, or the larger figure the requester approved in writing (env INFINITUNE_BUDGET_APPROVED_H, set by the notebook)."""
+    raw = os.environ.get("INFINITUNE_BUDGET_APPROVED_H", "").strip()
+    try:
+        return max(s.max_gpu_hours, float(raw)) if raw else s.max_gpu_hours
+    except ValueError:
+        raise SystemExit(f"INFINITUNE_BUDGET_APPROVED_H={raw!r} is not a number of hours")
+
+
 def estimate_hours(work: Path, s: Settings) -> Dict[str, Any]:
     """Predict the GPU time of the main runs from the measured speed of the calibration run (same model, same settings): per-step training time and per-check gate time.
     Spent so far = probe + calibration. The gate cost of the main runs is taken 30% above the calibration's (four policies keep four incumbents to score)."""
@@ -541,8 +550,10 @@ def estimate_hours(work: Path, s: Settings) -> Dict[str, Any]:
     remaining = sum(w for seed, w in zip(s.seeds, per_seed) if not _stage_done(work, f"main_seed{seed}"))
     kafka_run = per_seed[0] * 1.1 if per_seed else 0.0           # the optional live run through a broker takes about one more seed
     total = (spent + remaining + kafka_run) / 3600.0
-    return {"kafka_run_allowance_h": kafka_run / 3600.0, "spent_h": spent / 3600.0, "remaining_main_h": remaining / 3600.0, "predicted_total_h": total, "per_seed_h": [w / 3600.0 for w in per_seed],
-            "train_s_per_step": train_per_step, "gate_s_per_check": gate_per_check, "ceiling_h": s.max_gpu_hours, "within_ceiling": total <= s.max_gpu_hours}
+    campaign = (spent + remaining) / 3600.0               # what THIS campaign (probe, calibration, all main seeds) costs; the Kafka run is a separate campaign the requester starts on purpose
+    ceiling = approved_ceiling_h(s)
+    return {"kafka_run_allowance_h": kafka_run / 3600.0, "spent_h": spent / 3600.0, "remaining_main_h": remaining / 3600.0, "predicted_total_h": total, "predicted_this_campaign_h": campaign,
+            "per_seed_h": [w / 3600.0 for w in per_seed], "train_s_per_step": train_per_step, "gate_s_per_check": gate_per_check, "ceiling_h": ceiling, "within_ceiling": campaign <= ceiling}
 
 
 def stage_all(work: Path, raw: Optional[Path], s: Settings, log=print) -> int:
@@ -572,9 +583,10 @@ def stage_all(work: Path, raw: Optional[Path], s: Settings, log=print) -> int:
     est = estimate_hours(work, s)
     (work / "budget_estimate.json").write_text(json.dumps(est, indent=2), encoding="utf-8")
     log(f"[all] measured speed: {est['train_s_per_step']:.2f} s/step training, {est['gate_s_per_check']:.1f} s/gate check. Predicted total {est['predicted_total_h']:.2f} h incl. {est['kafka_run_allowance_h']:.2f} h for the live Kafka run "
-        f"(spent {est['spent_h']:.2f} h, main runs {est['remaining_main_h']:.2f} h still to run), ceiling {s.max_gpu_hours} h.")
+        f"(spent {est['spent_h']:.2f} h, main runs {est['remaining_main_h']:.2f} h still to run). This campaign: {est['predicted_this_campaign_h']:.2f} h; the Kafka run is separate. Approved ceiling {est['ceiling_h']} h.")
     if not est["within_ceiling"] and not os.environ.get("INFINITUNE_BUDGET_APPROVED"):
-        log("[all] STOPPED: the predicted GPU time is above the approved ceiling. Report these numbers to the requester; to go on after approval set INFINITUNE_BUDGET_APPROVED=1.")
+        log("[all] STOPPED: the predicted GPU time of this campaign is above the approved ceiling. Report these numbers to the requester; after approval set GATE_STREAM_APPROVED_GPU_HOURS in the notebook "
+            f"to at least {est['predicted_this_campaign_h']:.1f} (it is passed on as INFINITUNE_BUDGET_APPROVED_H).")
         (work / "STOPPED_BUDGET.txt").write_text(json.dumps(est, indent=2), encoding="utf-8")
         return STOPPED_BUDGET
     for seed in s.seeds:
