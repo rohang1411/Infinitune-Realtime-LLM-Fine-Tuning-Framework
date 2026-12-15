@@ -1,6 +1,6 @@
 # TOY run: the clean-stream design and the propagation analysis through a real Kafka broker
 
-`python scripts/gate_stream_kafka_smoke.py --workdir <dir> --design clean`, run 2026-12-15 in a cloud container on CPU, uncommitted code on top of `b0d285b` (this folder is part of the commit that adds the code).
+`python scripts/gate_stream_kafka_smoke.py --workdir <dir> --design clean`, run 2026-12-15 in a cloud container on CPU, uncommitted code on top of `b0d285b` (this folder lives under docs/, not reports/, so the results dashboard does not show toy numbers).
 A 2-layer GPT-2 pre-trained for a few seconds on a made-up keyword task, synthetic data, a real single-node KRaft broker (Kafka 3.9.0), the repository's `producer.py`, `trainer.py` and
 `inference.py` as separate processes, the continual arm (A_no_gate) publishing.
 

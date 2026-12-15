@@ -109,3 +109,15 @@ def test_every_credibility_kind_is_ingested_and_rendered_in_studies_md(tmp_path)
     for needle in ("Classical baselines", "GSM8K scorer calibration", "Gate operating curve", "Adapter propagation", "Continual learning on a clean stream", "E2E reproduction",
                    "Verdict: **FAIL**", "Verdict: **K1 HOLDS**", "Verdict: **CLOSE**", "| a | b |"):
         assert needle in md
+
+
+def test_the_results_dashboard_loads_credibility_results_without_warnings(tmp_path):
+    """A clean-stream result looks like a gate-in-stream result (per_seed, hypotheses); the dashboard must not try to read it as one, and must show every credibility file as a table."""
+    from infinitune.results.bundle import build_bundle
+    d = tmp_path / "credibility"
+    d.mkdir()
+    (d / "clean_stream_result.json").write_text(json.dumps({"kind": "clean_stream", "status": "ok", "included_seeds": [51], "per_seed": {"51": {"arms": {}, "diffs": {}}},
+                                                           "hypotheses": {"K1": {"holds": True, "per_seed": []}, "primary_holds": True}, "summary_table": {"columns": ["arm"], "rows": [["A"]]}}))
+    (d / "propagation_result.json").write_text(json.dumps({"kind": "propagation", "status": "ok", "n_promotions": 24, "passed": True, "summary_table": {"columns": ["phase"], "rows": [["load"]]}}))
+    b = build_bundle([tmp_path])
+    assert b["warnings"] == []

@@ -476,6 +476,8 @@ def ex_stream_results(ctx: Ctx, sf: SourceFile) -> bool:
     d = ctx.json(sf)
     if not isinstance(d, dict) or "per_seed" not in d or "hypotheses" not in d:
         return False
+    if d.get("kind") == "clean_stream":          # the clean-stream test (infinitune/credibility) has its own result shape; it appears in Explore as a generic table
+        return False
     src = ctx.claim(sf, "gate-in-stream results")
     exp = _experiment(ctx, sf, d)
     transport = ", ".join(d.get("transport") or []) or "unknown"
