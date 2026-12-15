@@ -14,7 +14,13 @@ from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from infinitune.bench.env import gpu_name
 
-KINDS = {"gate_cycles": "gate_result.json", "throughput": "throughput_result.json", "serving": "serving_result.json", "loadtest": "loadtest_result.json"}
+KINDS = {"gate_cycles": "gate_result.json", "throughput": "throughput_result.json", "serving": "serving_result.json", "loadtest": "loadtest_result.json",
+         # credibility tests (infinitune/credibility): each result carries a ``summary_table`` {columns, rows} that the generic section below prints
+         "baselines": "baselines_result.json", "gsm8k_calibration": "gsm8k_calibration_result.json", "gate_curve": "gate_curve_result.json", "propagation": "propagation_result.json",
+         "clean_stream": "clean_stream_result.json", "e2e_repro": "e2e_repro_result.json"}
+CREDIBILITY_TITLES = {"baselines": "Classical baselines (TF-IDF + logistic regression) against the tuned runs", "gsm8k_calibration": "GSM8K scorer calibration against lm-eval-harness",
+                      "gate_curve": "Gate operating curve on unseen rows", "propagation": "Adapter propagation latency over many promotions",
+                      "clean_stream": "Continual learning on a clean stream: frozen, yearly, continual, gated", "e2e_repro": "E2E reproduction of the LoRA paper"}
 _NAMES = set(KINDS.values())
 _EXTRAS = ("report.md", "cycles.jsonl")
 
@@ -39,6 +45,11 @@ def _iter_files(path: Path) -> Iterable[Tuple[str, bytes, Dict[str, bytes]]]:
 
 def _compact(res: Dict[str, Any]) -> Dict[str, Any]:
     """What goes into the index line (the full file is kept beside it)."""
+    if res["kind"] in CREDIBILITY_TITLES:
+        hyp = res.get("hypotheses") or {}
+        verdict = res.get("verdict") if isinstance(res.get("verdict"), str) else (("PASS" if res["passed"] else "FAIL") if "passed" in res else (None if "primary_holds" not in hyp else
+                                                                                         ("K1 HOLDS" if hyp["primary_holds"] else "K1 DOES NOT HOLD") if hyp["primary_holds"] is not None else "NOT RUN"))
+        return {"config": res.get("config"), "summary_table": res.get("summary_table"), "verdict": verdict}
     if res["kind"] == "gate_cycles":
         return {"config": res.get("config"), "summary": res.get("summary"), "margin_sweep": res.get("margin_sweep"), "v1": {k: (res.get("v1") or {}).get(k) for k in ("promoted", "candidate_score", "incumbent_score")}}
     if res["kind"] == "loadtest":
@@ -94,7 +105,8 @@ def _f(x: Optional[float], d: int = 2) -> str:
 
 def _gate_section(e: Dict[str, Any]) -> List[str]:
     cfg = e.get("config") or {}
-    L = [f"{cfg.get('model')} + LoRA on IMDb; {cfg.get('rows_per_cycle')} fresh rows per cycle, {cfg.get('n_eval')} trusted test reviews; first model promoted over base: "
+    from infinitune.bench.gate_cycles import DATASET_SHORT
+    L = [f"{cfg.get('model')} + LoRA on {DATASET_SHORT.get(cfg.get('preset'), 'IMDb')}; {cfg.get('rows_per_cycle')} fresh rows per cycle, {cfg.get('n_eval')} trusted test reviews; first model promoted over base: "
          f"{(e.get('v1') or {}).get('promoted')}.", "",
          "| damage | cycles | promoted | refused | promote rate [95% CI] | mean candidate acc | incumbent acc | mean delta |", "|---|---|---|---|---|---|---|---|"]
     for s in e.get("summary") or []:
@@ -159,6 +171,16 @@ def _loadtest_section(e: Dict[str, Any]) -> List[str]:
     return L
 
 
+def _credibility_section(e: Dict[str, Any]) -> List[str]:
+    t = e.get("summary_table") or {}
+    if not t.get("rows"):
+        return ["NO TABLE in this result (see the linked file)."]
+    L = [f"Verdict: **{e['verdict']}**." if e.get("verdict") else "No automatic verdict; read the table with the report.", "",
+         "| " + " | ".join(t["columns"]) + " |", "|" + "---|" * len(t["columns"])]
+    L += ["| " + " | ".join("" if c is None else str(c) for c in r) + " |" for r in t["rows"]]
+    return L + ["", "Full report: `report.md` next to the result file."]
+
+
 def render_studies_md(studies_dir: Path) -> str:
     entries = load(studies_dir)
     L = ["# Studies: promotion gate on real fine-tunes, training speed and memory, serving and load tests", "",
@@ -166,10 +188,11 @@ def render_studies_md(studies_dir: Path) -> str:
          "(per-cycle decisions, per-round measurements, the full config and environment).", ""]
     if not entries:
         return "\n".join(L + ["No study results yet."])
-    titles = {"gate_cycles": "Promotion-gate cycles", "throughput": "Training speed and memory vs plain HF Trainer", "serving": "Serving: PEFT, vLLM, llama.cpp", "loadtest": "Fixed-QPS load test and capacity at a latency SLO"}
+    titles = {"gate_cycles": "Promotion-gate cycles", "throughput": "Training speed and memory vs plain HF Trainer", "serving": "Serving: PEFT, vLLM, llama.cpp", "loadtest": "Fixed-QPS load test and capacity at a latency SLO", **CREDIBILITY_TITLES}
     for e in entries:
         L += [f"## {titles[e['kind']]}: {e['ingested_at'][:10]} {'QUICK (smoke, not a result) ' if e.get('quick') else ''}{e.get('label') or ''} [{e['entry_id']}]({e['file']})", "",
               f"Hardware {e.get('hardware')}; code `{e.get('code')}`; status {e.get('status')}; wall {_f(e.get('wall_seconds'), 0)} s.", ""]
-        L += {"gate_cycles": _gate_section, "throughput": _throughput_section, "serving": _serving_section, "loadtest": _loadtest_section}[e["kind"]](e)
+        L += {"gate_cycles": _gate_section, "throughput": _throughput_section, "serving": _serving_section, "loadtest": _loadtest_section,
+               **{k: _credibility_section for k in CREDIBILITY_TITLES}}[e["kind"]](e)
         L.append("")
     return "\n".join(L)

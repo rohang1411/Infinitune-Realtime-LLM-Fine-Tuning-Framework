@@ -1,0 +1,117 @@
+{
+  "R": 2,
+  "alpha": 0.05,
+  "clean_manifest_sha256": "a58886d6a7c748f19975ad90a213ffb749af08620c933afde373e82b54443ac4",
+  "code_commit": "b0d285ba81a7c6c83ed169c377ad1644264baca8+dirty",
+  "data_check_vs_v1": {
+    "compared": true,
+    "files": [
+      "eval_sets/anchor.jsonl",
+      "eval_sets/fresh.jsonl",
+      "eval_sets/monitor.jsonl",
+      "streams/train_clean.jsonl"
+    ],
+    "raw_sha256": "bbaac1266e14951193d742489dd95d4c2d278435f5b7a673ec706ff0026f8367"
+  },
+  "design": "clean",
+  "design_note": "designed after the first two experiments; the streams contain NO injected damage, so the test asks what the gated arms never showed: does continual updating beat a frozen or scheduled model on ordinary drift",
+  "draws": 300,
+  "every_k_steps": 20,
+  "experiment": "gate-stream-huffpost-clean-v1",
+  "frozen_at": "2026-12-15 06:01:37",
+  "inherits": {
+    "prereg": "/tmp/clean_smoke/toy_v1/prereg.json",
+    "sha256": "3ff2af2f35634b31580f37e062342c82f8a1ee9580dc6932bed9ff466a87f9ea",
+    "what": "margins of the gated arms; nothing is re-measured"
+  },
+  "margins": {
+    "A_no_gate": null,
+    "C_two_set": {
+      "inherited": true,
+      "m_a": 0.03,
+      "m_f": 0.03,
+      "status": "toy"
+    },
+    "D_fresh_only": {
+      "inherited": true,
+      "m_f": 0.03
+    },
+    "S_frozen": {
+      "note": "no evidence is used; one promotion at the first check on/after 2014-01-01, never again",
+      "schedule": {
+        "every": 0,
+        "first_at": 200
+      }
+    },
+    "Y_yearly": {
+      "note": "no evidence is used; a scheduled update about once per stream year. A shadow policy over the continually trained adapter, NOT a from-scratch retrain",
+      "schedule": {
+        "every": 100,
+        "first_at": 200
+      }
+    }
+  },
+  "multiplicity": "holm",
+  "n_anchor": 40,
+  "n_fresh": 40,
+  "prep_manifest_sha256": "6fa7251d0333d3fcbe92ae9c970fd74478ed01d1604800fdd145ee48f8e75ef9",
+  "primary_endpoint": "mean served accuracy over the evaluation segment (2014-2017), paired by check, per seed",
+  "records_per_step": 16,
+  "schedule": {
+    "first_at": 200,
+    "yearly_every": 100
+  },
+  "seeds": [
+    51
+  ],
+  "settings": {
+    "ablation_d": true,
+    "accum": 4,
+    "alpha": 0.05,
+    "batch_size": 4,
+    "cleanup_every_steps": 1,
+    "design": "clean",
+    "device": "cpu",
+    "draws": 300,
+    "eof_empty_polls": 2,
+    "every_k_steps": 20,
+    "exploratory_arms": false,
+    "gate_batch_size": 16,
+    "gradient_checkpointing": false,
+    "inherit_prereg": "/tmp/clean_smoke/toy_v1/prereg.json",
+    "lagged_width_days": 365,
+    "lora_alpha": 32,
+    "lora_dropout": 0.05,
+    "lora_r": 16,
+    "lr": 0.005,
+    "max_gpu_hours": 4.0,
+    "max_seq_length": 96,
+    "max_staleness_steps": 10000,
+    "min_anchor_rows": 1,
+    "min_fresh_rows": 1,
+    "model": "/tmp/clean_smoke/model",
+    "multiplicity": "holm",
+    "n_anchor": 40,
+    "n_fresh": 40,
+    "n_fresh_max": 60,
+    "precision": "fp32",
+    "probe_eval_rows": 120,
+    "probe_max_rows": 2000,
+    "prompt_template": "Headline: {{ input }}\nCategory:",
+    "response_template": " {{ target }}",
+    "seeds": [
+      51
+    ],
+    "speed": "off",
+    "target_modules": [
+      "c_attn",
+      "c_proj",
+      "c_fc"
+    ],
+    "warmup_steps": 3,
+    "wide_anchor_margin": 0.2
+  },
+  "sha256": "a8a8ebfc073a979e387e4c5eccd5cb693c8bda85a1eb9015c6b39965055d4ccf",
+  "static_document": "docs/ImplementationPlan/PREREG-clean-stream.md",
+  "static_document_sha256": "73c86ccd12167c55de204a3410fd4fe41716b26c7ec4a56525beab27e79b36da"
+}
