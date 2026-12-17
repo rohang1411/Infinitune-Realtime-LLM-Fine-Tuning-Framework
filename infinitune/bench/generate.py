@@ -6,8 +6,8 @@ from typing import Any, List, Sequence
 
 
 def generate_texts(net, tok, prompts: Sequence[str], *, max_prompt_tokens: int, max_new_tokens: int, batch_size: int = 16, device: str = "cpu",
-                   progress=None) -> List[str]:
-    """Greedy continuation of each prompt. A prompt longer than ``max_prompt_tokens`` loses its HEAD (the task cue at the end survives).
+                   progress=None, num_beams: int = 1, length_penalty: float = 1.0, no_repeat_ngram_size: int = 0) -> List[str]:
+    """Greedy continuation of each prompt (beam search when ``num_beams`` > 1). A prompt longer than ``max_prompt_tokens`` loses its HEAD (the task cue at the end survives).
     Outputs are returned in the input order; generation stops at EOS or after ``max_new_tokens``."""
     import torch
     from infinitune.train.runtime import is_oom
@@ -30,8 +30,11 @@ def generate_texts(net, tok, prompts: Sequence[str], *, max_prompt_tokens: int, 
             mask[r, width - len(enc[j]):] = 1
         try:
             with torch.no_grad():
+                extra = {"num_beams": num_beams, "length_penalty": length_penalty, "early_stopping": True} if num_beams > 1 else {}
+                if no_repeat_ngram_size:
+                    extra["no_repeat_ngram_size"] = no_repeat_ngram_size
                 gen = net.generate(input_ids=ids.to(device), attention_mask=mask.to(device), max_new_tokens=max_new_tokens, do_sample=False,
-                                   pad_token_id=pad, eos_token_id=tok.eos_token_id)
+                                   pad_token_id=pad, eos_token_id=tok.eos_token_id, **extra)
         except BaseException as exc:                                # noqa: BLE001 - shrink the batch once per OOM, else surface the error
             if is_oom(exc) and bs > 1:
                 bs = max(1, bs // 2)

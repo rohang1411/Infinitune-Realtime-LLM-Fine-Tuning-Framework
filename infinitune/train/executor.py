@@ -132,8 +132,10 @@ def _peft_model(model, cfg: Dict[str, Any]):
     lo = cfg["lora"]
     targets = lo["target_modules"]
     kw: Dict[str, Any] = {}
-    if getattr(model.config, "model_type", "") in ("gpt2",) and targets == "all-linear":
-        targets, kw["fan_in_fan_out"] = ["c_attn", "c_proj", "c_fc"], True        # GPT-2 uses Conv1D, which "all-linear" skips
+    if getattr(model.config, "model_type", "") in ("gpt2",):
+        kw["fan_in_fan_out"] = True                                               # GPT-2 uses Conv1D (weights stored transposed), which "all-linear" skips
+        if targets == "all-linear":
+            targets = ["c_attn", "c_proj", "c_fc"]
     lc = LoraConfig(r=lo["r"], lora_alpha=lo["alpha"], lora_dropout=lo["dropout"], bias=lo["bias"], target_modules=targets, task_type="CAUSAL_LM", **kw)
     return get_peft_model(model, lc)
 

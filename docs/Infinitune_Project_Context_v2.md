@@ -410,6 +410,12 @@ Status: TESTED on CPU with invented or tiny data (`tests/test_bench.py`, 10 test
 
 **Usage.** `python -m infinitune.cli ui --results reports` (or no `--results`: it uses `reports/` of the checkout), then open the "Results dashboard" link it prints. Offline copy to send to someone: `python -m infinitune.cli results build reports --out infinitune_results.html`. Text summary: `python -m infinitune.cli results summary reports`. Colab results: point `--results` at the downloaded zip, or drop the zip on the page.
 
+### 4.18 `infinitune/credibility/` — tests added to answer a reviewer's first questions (2026-12-15)
+
+**What it is.** Six tests built after a critical read of the results (Claude Doc "Infinitune: current results and pending tests"): (1) continual vs frozen vs yearly vs gated on a clean HuffPost stream (`clean_stream.py`, `experiment.py` design `clean`, a `schedule` policy type in `streaming/controller.py`, pre-registration `docs/ImplementationPlan/PREREG-clean-stream.md`), (2) TF-IDF baselines (`baselines.py`) and a GSM8K scorer calibration against lm-eval-harness (`gsm8k_calibration.py`), (3) a reproduction attempt of the LoRA paper's E2E number (`e2e_repro.py`, preset `e2e-lora-paper`, beam search, unique-MR multi-reference scoring), (4) the gate operating curve on unseen rows and a second dataset (`gate_curve.py`, preset `yelp-distilgpt2`), (5) adapter propagation latency over 20+ promotions (`propagation.py`, the Kafka stage's publishing policy is now a setting). Rules and run steps: `docs/ImplementationPlan/07_Credibility_Tests.md`. Each result carries a `summary_table`; `bench ingest` adds it to STUDIES.md.
+
+**Checks.** TESTED on tiny models: `tests/test_credibility_*.py`; the clean design plus propagation ran through a real KRaft broker on a toy model (`docs/evidence/toy_clean_kafka_smoke/`, toy numbers, not findings). **NOT RUN on a GPU or on the real data: all six tests.** No number from them exists yet.
+
 ## 5. How the pieces connect (a typical session)
 
 1. `infinitune data inspect mydata.csv` → source reader (encoding fallbacks, DLQ) → format detection (`ok/ask/…` with evidence) → normalisation → profile (lengths, balance, duplicates, PII, contamination).
@@ -565,6 +571,8 @@ Run on 2026-12-10 (Python 3.13, CPU, after the load-test, capacity, TensorRT-LLM
 - Real vLLM and llama.cpp servers (backends tested against a fake HTTP server only); real llama.cpp GGUF conversion (stub converters only).
 - The gate-cycle study has been run on the T4 and confirmed on a second seed (§4.16), on one model and dataset only; the training-speed study has two T4 runs on two small models; the serving and load-test studies have run on CPU with tiny models and fake engines only, and their T4 numbers do not exist yet.
 - A real LLM-judge call, `lm-eval-harness`, code execution for pass@k, or any shipped anchor set (the metrics aggregate caller-supplied results).
+
+- The six credibility tests of §4.18 (clean-stream continual learning, TF-IDF baselines, GSM8K calibration with lm-eval-harness, E2E paper reproduction, gate operating curve on Yelp and unseen IMDb rows, propagation latency over 20+ promotions): built and unit-tested, never run on real data or a GPU.
 
 **Not implemented**
 - Classification-*head* objective (classification is done as constrained label generation); GRPO / online RL; base-model migration.

@@ -99,12 +99,47 @@ def settings(model: Path, device: str = "cpu") -> E.Settings:
                       gate_batch_size=16, probe_max_rows=2000, probe_eval_rows=120, device=device, min_anchor_rows=1, min_fresh_rows=1, max_staleness_steps=10_000)
 
 
+def main_clean(a, work: Path, raw: Path, s: E.Settings) -> int:
+    """The clean design on the toy world. The 'first experiment' pre-registration it inherits from is a TOY stand-in built from the same toy data (as in the unit tests): the real one
+    is checked against the real HuffPost files. Toy numbers are not findings; what this checks is the plumbing, the schedule arms and the propagation analysis."""
+    import dataclasses
+    from infinitune.streaming import analysis as A
+    s.design, s.seeds = "clean", (51,)
+    E.stage_prepare(work, raw, s)
+    E._mark(work, "prepare")
+    prep = json.loads((work / "data" / "prep_manifest.json").read_text())
+    v1_dir = work / "toy_v1"
+    (v1_dir / "data").mkdir(parents=True, exist_ok=True)
+    (v1_dir / "data" / "prep_manifest.json").write_text(json.dumps(prep))
+    skip = ("design", "inherit_prereg", "wide_anchor_margin", "lagged_width_days")
+    A.freeze_prereg(v1_dir / "prereg.json", {"experiment": "toy-v1", "margins": {"A_no_gate": None, "B_anchor_only": {"m_a": 0.03}, "C_two_set": {"m_f": 0.03, "m_a": 0.03, "status": "toy"},
+                                                                                  "D_fresh_only": {"m_f": 0.03}}, "R": 2, "seeds": [42, 43, 44], "alpha": s.alpha, "draws": s.draws, "n_fresh": s.n_fresh,
+                                             "settings": {**{k: v for k, v in dataclasses.asdict(s).items() if k not in skip}, "seeds": [42, 43, 44]}, "injection_check": {}, "calibration_caveat": "toy"})
+    s.inherit_prereg = str(v1_dir / "prereg.json")
+    rc = E.stage_all(work, raw, s)
+    if rc != 0:
+        print(f"[smoke] the in-process clean run stopped (exit {rc})")
+        return rc
+    ls = KL.LiveSettings(kafka_port=a.kafka_port, server_port=a.server_port, client_interval_s=a.client_interval, startup_timeout_s=300.0, settle_timeout_s=120.0, publisher="A_no_gate")
+    try:
+        meta = E.stage_kafka(work, s, 51, ls)
+    except KL.LiveError as exc:
+        print(f"[smoke] LIVE RUN FAILED: {exc}")
+        return 4
+    prop = json.loads((work / "kafka" / "seed_51" / "propagation" / "propagation_result.json").read_text())
+    print(json.dumps({"verification_passed": meta["verification_passed"], "promotions": prop["n_promotions"], "propagation_rules": {k: v["ok"] for k, v in prop["rules"].items()},
+                      "end_to_end_p95_s": prop["end_to_end_s"]["p95"], "report": str(work / "kafka" / "seed_51" / "LIVE_REPORT.md")}))
+    return 0 if meta["verification_passed"] else 5
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--workdir", required=True)
     ap.add_argument("--kafka-port", type=int, default=19092, help="broker port (an existing broker there is reused; default avoids 9092)")
     ap.add_argument("--server-port", type=int, default=18000)
     ap.add_argument("--client-interval", type=float, default=0.5)
+    ap.add_argument("--design", choices=["v1", "clean"], default="v1", help="clean: the clean-stream test (no injected damage; frozen / yearly / continual / gated arms) and a live run with the continual arm publishing, "
+                                                                        "followed by the propagation analysis (credibility test 5)")
     ap.add_argument("--exploratory", action="store_true", help="add the two exploratory shadow arms to the live run (as GATE_STREAM_EXPLORATORY_ARMS does in the notebook)")
     a = ap.parse_args()
     work = Path(a.workdir)
@@ -117,6 +152,8 @@ def main() -> int:
         make_model(model)
     s = settings(model)
     s.exploratory_arms = a.exploratory
+    if a.design == "clean":
+        return main_clean(a, work, raw, s)
     rc = E.stage_all(work, raw, s)        # prepare, probe, calibrate, freeze, in-process main for seed 7, analyze
     if rc != 0:
         print(f"[smoke] the probe stopped the run (exit {rc}); see {work / 'STOPPED_AFTER_PROBE.txt'}")

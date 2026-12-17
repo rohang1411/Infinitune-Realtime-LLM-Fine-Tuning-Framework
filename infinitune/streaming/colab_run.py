@@ -50,7 +50,7 @@ def _files(work: Path) -> List[Path]:
 
 
 def experiment_of(work: Path) -> str:
-    """Which experiment a work folder belongs to: "v2" for the confirmation run (marker file EXPERIMENT.txt), otherwise the first experiment, "v1"."""
+    """Which experiment a work folder belongs to: "v2" for the confirmation run, "clean" for the clean-stream test (marker file EXPERIMENT.txt), otherwise the first experiment, "v1"."""
     f = Path(work) / "EXPERIMENT.txt"
     if not f.is_file():
         return "v1"
@@ -79,7 +79,7 @@ def make_progress_zip(work: Path, dest_dir: Path, name: str = LATEST, *, results
     tmp = dest_dir / (name + ".part")
     files = _files(work)
     if results_only:
-        files = [f for f in files if f.name != "run_state.pt" and "data/streams/" not in f.relative_to(work).as_posix()]
+        files = [f for f in files if f.name != "run_state.pt" and "data/streams/" not in f.relative_to(work).as_posix() and "data/clean_streams/" not in f.relative_to(work).as_posix()]
     n = 0
     with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED, compresslevel=1) as zf:
         for f in files:
