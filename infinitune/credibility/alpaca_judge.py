@@ -19,12 +19,16 @@ Rules, written before any run (docs/ImplementationPlan/07_Credibility_Tests.md, 
       the flag JUDGE UNRELIABLE and must not be quoted.
   If the judge cannot be reached (no credentials, or the SDK is missing) the result is NOT RUN. Nothing is ever filled in by hand.
 
-The judge is ``claude-opus-5-5`` through the official ``anthropic`` Python SDK, with the server-side refusal fallback turned on (beta ``server-side-fallback-2026-07-01``,
-``fallbacks="default"``); refusals are counted, never treated as a verdict. Credentials: ``ant auth login`` on your own machine (the SDK picks it up), or ``ANTHROPIC_API_KEY``.
-Cost, a planning estimate: 2 calls per prompt, about 1,000 input and a few hundred output tokens each, so roughly 4 US dollars for 200 prompts at Opus 5.5 prices.
+Two judge backends, chosen before any run (the rules are the same for both):
+  hf (default, no key, free)  ``microsoft/phi-4`` (14B, MIT licence, not gated), loaded in 4-bit on the Colab GPU, greedy decoding. A different model family from the Qwen
+                              models being compared, so it has no reason to prefer either one's style. Batched; about 20-30 min for 400 judgments on a T4 or L4 (estimate).
+  anthropic (optional)        ``claude-opus-5-5`` through the official ``anthropic`` Python SDK, with the server-side refusal fallback on (beta
+                              ``server-side-fallback-2026-07-01``, ``fallbacks="default"``). Needs Console API credentials (``ant auth login`` or ``ANTHROPIC_API_KEY``); a
+                              claude.ai Pro plan does not include API access. Roughly 4 US dollars for 200 prompts (estimate).
+Refusals and unparseable answers are counted, never treated as a verdict.
 
     python -m infinitune.credibility.alpaca_judge generate --root /content/infinitune_bench/credibility/alpaca_root --out DIR [--n 200]
-    python -m infinitune.credibility.alpaca_judge judge --generations DIR/generations.jsonl --out DIR [--limit 20]
+    python -m infinitune.credibility.alpaca_judge judge --generations DIR/generations.jsonl --out DIR [--backend hf|anthropic] [--model ID] [--limit 20]
 """
 from __future__ import annotations
 
@@ -45,6 +49,8 @@ FILENAME = "alpaca_judge_result.json"
 GENERATIONS = "generations.jsonl"
 PRESET = "alpaca-qwen0.5b"
 JUDGE_MODEL = "claude-opus-5-5"
+HF_JUDGE_MODEL = "microsoft/phi-4"
+BACKENDS = {"hf": HF_JUDGE_MODEL, "anthropic": JUDGE_MODEL}
 MIN_CONSISTENCY = 0.70
 MAX_NEW_TOKENS = 256
 
@@ -88,6 +94,49 @@ def anthropic_judge(model: str = JUDGE_MODEL, effort: str = "medium") -> Callabl
         usage = getattr(resp, "usage", None)
         return {"verdict": parse_verdict(text), "refusal": False, "text": text[-400:], "model": getattr(resp, "model", model),
                 "input_tokens": getattr(usage, "input_tokens", None), "output_tokens": getattr(usage, "output_tokens", None)}
+    return call
+
+
+def hf_judge(model: str = HF_JUDGE_MODEL, *, device: Optional[str] = None, four_bit: Optional[bool] = None, batch_size: int = 8, max_new_tokens: int = 96,
+             model_override=None, tokenizer_override=None) -> Callable[[str, str, str], Dict[str, Any]]:
+    """A judge function backed by an open-weight chat model run locally with transformers (greedy decoding). On CUDA the model is loaded in 4-bit NormalFloat unless
+    ``four_bit`` is False. The returned function also has ``.batch(list of (instruction, first, second))`` so the judge stage can run many prompts per forward pass."""
+    import torch
+    from transformers import AutoModelForCausalLM, AutoTokenizer
+    from infinitune.bench.generate import generate_texts
+    from infinitune.train.executor import _device
+    dev = _device(device)
+    if model_override is not None:
+        net, tok = model_override, tokenizer_override
+    else:
+        tok = AutoTokenizer.from_pretrained(model)
+        if dev == "cuda" and four_bit is not False:
+            from transformers import BitsAndBytesConfig
+            q = BitsAndBytesConfig(load_in_4bit=True, bnb_4bit_quant_type="nf4", bnb_4bit_compute_dtype=torch.float16, bnb_4bit_use_double_quant=True)
+            net = AutoModelForCausalLM.from_pretrained(model, quantization_config=q, device_map={"": 0}, torch_dtype=torch.float16)
+        else:
+            net = AutoModelForCausalLM.from_pretrained(model, torch_dtype=torch.float16 if dev == "cuda" else torch.float32).to(dev)
+    if tok.pad_token_id is None:
+        tok.pad_token = tok.eos_token
+    net.eval()
+
+    def render(ins: str, first: str, second: str) -> str:
+        msgs = [{"role": "system", "content": JUDGE_SYSTEM}, {"role": "user", "content": judge_prompt(ins, first, second)}]
+        if getattr(tok, "chat_template", None):
+            return tok.apply_chat_template(msgs, tokenize=False, add_generation_prompt=True)
+        return JUDGE_SYSTEM + "\n\n" + judge_prompt(ins, first, second) + "\n"
+
+    def batch(items: Sequence[Sequence[str]]) -> List[Dict[str, Any]]:
+        prompts = [render(*it) for it in items]
+        ctx = getattr(getattr(net, "config", None), "max_position_embeddings", None) or getattr(getattr(net, "config", None), "n_positions", None) or 4096
+        new = min(max_new_tokens, max(8, ctx // 4))
+        with torch.no_grad():
+            outs = generate_texts(net, tok, prompts, max_prompt_tokens=max(16, min(4096, ctx) - new - 8), max_new_tokens=new, batch_size=batch_size, device=dev)
+        return [{"verdict": parse_verdict(o), "refusal": False, "text": o[-400:], "model": model} for o in outs]
+
+    def call(instruction: str, first: str, second: str) -> Dict[str, Any]:
+        return batch([(instruction, first, second)])[0]
+    call.batch = batch                                              # type: ignore[attr-defined]
     return call
 
 
@@ -216,7 +265,7 @@ def _instruction(prompt: str) -> str:
 
 
 def judge(generations: Path, out_dir: Path, *, judge_fn: Optional[Callable[[str, str, str], Dict[str, Any]]] = None, limit: Optional[int] = None,
-          model: str = JUDGE_MODEL) -> Dict[str, Any]:
+          backend: str = "hf", model: Optional[str] = None, device: Optional[str] = None) -> Dict[str, Any]:
     t0 = time.time()
     gen_path = Path(generations)
     rows = [json.loads(x) for x in gen_path.read_text(encoding="utf-8").splitlines() if x.strip()]
@@ -224,18 +273,34 @@ def judge(generations: Path, out_dir: Path, *, judge_fn: Optional[Callable[[str,
         rows = rows[:limit]
     meta_p = gen_path.parent / "generations_meta.json"
     meta = json.loads(meta_p.read_text(encoding="utf-8")) if meta_p.is_file() else {}
-    res = K.new_result(KIND, "alpaca_pairwise_judge", config={"preset": PRESET, "judge_model": model if judge_fn is None else "injected judge (test)", "limit": limit,
+    if backend not in BACKENDS:
+        raise ValueError(f"unknown judge backend {backend!r}; known: {sorted(BACKENDS)}")
+    model = model or BACKENDS[backend]
+    res = K.new_result(KIND, "alpaca_pairwise_judge", config={"preset": PRESET, "judge_backend": backend if judge_fn is None else "injected", "judge_model": model if judge_fn is None else "injected judge (test)", "limit": limit,
                                                                "rules": {"J1": "Wilson 95% of tuned share of decisive pairs above / below 0.5", "J2_min_position_consistency": MIN_CONSISTENCY},
                                                                "generation": meta, "quick": bool(meta.get("quick"))}, seed=meta.get("seed"), n=len(rows))
     try:
-        fn = judge_fn or anthropic_judge(model)
-    except RuntimeError as exc:
+        fn = judge_fn or (anthropic_judge(model) if backend == "anthropic" else hf_judge(model, device=device))
+    except (RuntimeError, OSError, ImportError, ValueError) as exc:
         res["reason"] = str(exc)
         res["verdict"] = "NOT RUN"
         K.write_result(out_dir, FILENAME, res, f"# Alpaca pairwise judge\n\nNOT RUN: {exc}\n", status=K.STATUS_NOT_RUN, t0=t0)
         return res
     pairs: List[Dict[str, Any]] = []
     tokens = {"input": 0, "output": 0}
+    if hasattr(fn, "batch"):                                        # local model: both orders of every prompt in batched forward passes
+        items = [x for r in rows for x in ((_instruction(r["prompt"]), r["tuned"], r["base"]), (_instruction(r["prompt"]), r["base"], r["tuned"]))]
+        try:
+            outs = fn.batch(items)
+        except Exception as exc:                                    # noqa: BLE001
+            res.update({"verdict": "NOT RUN", "reason": f"the local judge failed: {type(exc).__name__}: {exc}"})
+            K.write_result(out_dir, FILENAME, res, f"# Alpaca pairwise judge\n\nNOT RUN: {res['reason']}\n", status=K.STATUS_ERROR, t0=t0)
+            return res
+        for i, r in enumerate(rows):
+            v1, v2 = outs[2 * i], outs[2 * i + 1]
+            pairs.append({"row": r["row"], "tuned_first": v1.get("verdict"), "base_first": v2.get("verdict"), "outcome": combine(v1.get("verdict"), v2.get("verdict")),
+                          "refusals": 0, "judge_models": [str(v1.get("model"))], "reasons": [v1.get("text", "")[-200:], v2.get("text", "")[-200:]]})
+        rows = []
     for r in rows:
         ins = _instruction(r["prompt"])
         try:
@@ -243,7 +308,7 @@ def judge(generations: Path, out_dir: Path, *, judge_fn: Optional[Callable[[str,
             v2 = fn(ins, r["base"], r["tuned"])
         except Exception as exc:                                    # noqa: BLE001
             if not pairs:                                           # the very first call failed: no credentials, no network or no SDK access. Nothing is judged.
-                hint = " Run `ant auth login` or set ANTHROPIC_API_KEY." if _is_auth_error(exc) else ""
+                hint = " Run `ant auth login` or set ANTHROPIC_API_KEY, or use --backend hf (no key)." if _is_auth_error(exc) else ""
                 res["reason"] = f"the judge could not be reached: {type(exc).__name__}: {exc}.{hint}"
                 res["verdict"] = "NOT RUN"
                 K.write_result(out_dir, FILENAME, res, f"# Alpaca pairwise judge\n\nNOT RUN: {res['reason']}\n", status=K.STATUS_NOT_RUN, t0=t0)
@@ -299,16 +364,18 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     g.add_argument("--seed", type=int, default=42)
     g.add_argument("--quick", action="store_true")
     g.add_argument("--device")
-    j = sub.add_parser("judge", help="judge stage: needs `ant auth login` or ANTHROPIC_API_KEY")
+    j = sub.add_parser("judge", help="judge stage: --backend hf (default, open-weight microsoft/phi-4 on the local GPU, no key) or anthropic (needs Console API credentials)")
     j.add_argument("--generations", required=True)
     j.add_argument("--out", required=True)
     j.add_argument("--limit", type=int)
-    j.add_argument("--model", default=JUDGE_MODEL)
+    j.add_argument("--backend", default="hf", choices=sorted(BACKENDS))
+    j.add_argument("--model", help=f"judge model (default: {BACKENDS})")
+    j.add_argument("--device")
     a = ap.parse_args(argv)
     if a.stage == "generate":
         print("generations written to", generate(Path(a.root), Path(a.out), n=a.n, seed=a.seed, quick=a.quick, device=a.device))
         return 0
-    res = judge(Path(a.generations), Path(a.out), limit=a.limit, model=a.model)
+    res = judge(Path(a.generations), Path(a.out), limit=a.limit, backend=a.backend, model=a.model, device=a.device)
     print(render_report(res) if res.get("summary") else f"NOT RUN: {res.get('reason')}")
     return 0 if res.get("status") == K.STATUS_OK else 1
 

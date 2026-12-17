@@ -106,3 +106,22 @@ def test_a_judge_that_fails_on_many_prompts_gives_no_verdict(tmp_path):
         return {"verdict": "A" if first == ins[-1] else "B"}
     res = AJ.judge(_gen_file(tmp_path, 5), tmp_path / "out", judge_fn=flaky)
     assert res["status"] == "error" and res["verdict"] == "NOT RUN" and "summary" not in res
+
+
+def test_the_local_open_weight_judge_runs_batched_through_the_same_rules(tmp_path):
+    tok = build_tiny_tokenizer(CORPUS + ["A", "B", "TIE", "answer_a answer_b instruction"])
+    tok.pad_token = tok.eos_token
+    net = build_tiny_lm(len(tok), n_positions=512)
+    fn = AJ.hf_judge("tiny-judge", device="cpu", model_override=net, tokenizer_override=tok, batch_size=4, max_new_tokens=6)
+    assert hasattr(fn, "batch")
+    res = AJ.judge(_gen_file(tmp_path, 3), tmp_path / "out", judge_fn=fn)
+    s = res["summary"]
+    assert res["status"] == "ok" and s["n_prompts"] == 3 and s["tuned_wins"] + s["base_wins"] + s["ties"] + s["inconsistent"] == 3
+    assert all(len(p["reasons"]) == 2 for p in res["pairs"])                 # both orders were asked
+
+
+def test_the_default_backend_is_the_free_local_judge_and_an_unknown_one_is_refused(tmp_path):
+    import inspect
+    assert inspect.signature(AJ.judge).parameters["backend"].default == "hf" and AJ.BACKENDS["hf"] == "microsoft/phi-4"
+    with pytest.raises(ValueError, match="unknown judge backend"):
+        AJ.judge(_gen_file(tmp_path, 1), tmp_path / "out", backend="nope")
