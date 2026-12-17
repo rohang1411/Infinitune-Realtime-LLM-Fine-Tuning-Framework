@@ -367,7 +367,7 @@ def live_config(base: Dict[str, Any], *, stream: Path, run_dir: Path, bootstrap:
     cfg["inference"] = {"host": "127.0.0.1", "port": port, "max_new_tokens": prompt_max_new_tokens, "do_sample": False, "auto_load_latest_checkpoint": False}
     cfg["project"]["output_dir"] = str(run_dir / "trainer_out")
     if "gate" in cfg:
-        cfg["gate"]["resume"] = False         # Kafka offsets are not part of a resumable state: a failed Kafka run starts again from the beginning
+        cfg["gate"]["resume"] = False         # kept as the pre-registered Kafka runs were made: a failed Kafka run starts again from the beginning (trainer resume through Kafka now exists: training.run_state / gate.resume with consumer_offsets, see scripts/kafka_resume_smoke.py)
         cfg["gate"]["save_run_state"] = False
         for p in cfg["gate"]["policies"]:
             p["publish"] = p["name"] == publisher

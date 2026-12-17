@@ -1,0 +1,3 @@
+[2026-12-17 00:54:08][TRAINER] Resuming from /tmp/kafka_resume/res2/rs/run_state.pt at optimization step 8
+[2026-12-17 00:54:08][TRAINER] resume: consumer positioned at {'res2:0': 0, 'res2:1': 64}
+[2026-12-17 00:54:08][TRAINER] Resumed: optimization_step=8, records seen=64, offsets={'res2:0': 0, 'res2:1': 64}
