@@ -29,7 +29,7 @@ All GPU numbers come from one free Colab Tesla T4, except the gate-in-the-stream
 | Claim | Numbers | Say this if asked |
 |---|---|---|
 | Fine-tuning measured end to end on four task types | 4 tasks x 3 training seeds (12 runs) plus 12 single-setting ablations | Small models (DistilGPT-2, GPT-2 medium, Qwen2.5-0.5B), one GPU type |
-| Sentiment classification (IMDb, DistilGPT-2 + LoRA) beats prompting the same base | accuracy 0.918 mean of 3 seeds (seed 42: 0.919 [0.900, 0.934], n=1000) against a 4-shot base mean of 0.531: +39 points | Compare with the 4-shot baseline, never with the zero-shot "0%" |
+| Sentiment classification (IMDb, DistilGPT-2 + LoRA) beats prompting the same base | accuracy 0.918 mean of 3 seeds (seed 42: 0.919 [0.900, 0.934], n=1000) against a 4-shot base mean of 0.531 | Lead with 0.918, not with "+39 points": a 4-shot DistilGPT-2 at 0.53 is close to chance, so the gap says little. The honest reference is a classical baseline (a bag-of-words logistic regression reached 88.9% on IMDb in Maas et al., 2011); the same-rows TF-IDF number comes from test 2a (`cred-baselines`, not run yet). Never compare with the zero-shot "0%" |
 | Data-to-text (E2E, GPT-2 medium + LoRA) beats prompting | ROUGE-L 0.516 mean of 3 seeds against a 3-shot base mean of 0.356 (+0.160), n=400 | ROUGE-L is word overlap, not a human quality rating |
 | Statistical promotion gate for model updates (paired-bootstrap non-inferiority, 3-point margin) | on real LoRA fine-tunes: **0 of 15** heavily damaged updates promoted (25% or 50% of labels flipped, or under-trained), **4 of 5** clean ones promoted, 1 of 5 with 10% flipped labels | One model and dataset; margin chosen on an earlier run and confirmed with new training data on the same 500 test reviews; the product default margin is 0 |
 | Training loop keeps pace with the Hugging Face Trainer (LoRA, fp16) | T4, same rows and adapter, autocast on: tokens/s +4% on GPT-2 medium and +6% on Qwen2.5-0.5B, peak GPU memory +3% and -1% | Say "on par", not "faster": 60 steps, 2 rounds, one run of each model size |
@@ -46,7 +46,7 @@ All GPU numbers come from one free Colab Tesla T4, except the gate-in-the-stream
 
 ### Mention only with the caveat attached
 
-- Alpaca (Qwen2.5-0.5B): held-out loss 1.376 (mean of 3 seeds) against 1.551 untuned. Zero-shot comparison only, and loss is not answer quality.
+- Alpaca (Qwen2.5-0.5B): held-out loss 1.376 (mean of 3 seeds) against 1.551 untuned. Zero-shot comparison only, and loss is not answer quality. **Not a headline:** lower loss shows the model learnt the dataset's wording, not that its answers are better. Test 10 (`cred-alpaca-judge`, a pairwise judge with the answer order swapped, §4.18) decides whether anything about answer quality can be said; until it has run, quote Alpaca only as "the pipeline also runs instruction tuning".
 - Response-only output layer: 19% less peak memory and 31% more tokens/s, measured once, on CPU, DistilGPT-2, invented data (§6). It did not engage in the T4 speed comparison.
 
 ### Do not claim
@@ -416,6 +416,15 @@ Status: TESTED on CPU with invented or tiny data (`tests/test_bench.py`, 10 test
 
 **Checks.** TESTED on tiny models: `tests/test_credibility_*.py`; the clean design plus propagation ran through a real KRaft broker on a toy model (`docs/evidence/toy_clean_kafka_smoke/`, toy numbers, not findings). **NOT RUN on a GPU or on the real data: all six tests.** No number from them exists yet.
 
+**Added 2026-12-17 (tests 6 to 10 and two fixes; built and unit-tested, NOT RUN on a GPU or real data unless a line says otherwise).**
+- Test 6, larger models: campaign `scale` (`gsm8k-qwen1.5b` LoRA, `gsm8k-qwen3b-qlora`), with the notebook preflight checking both presets.
+- Test 7, Apple silicon and the fit checker: `credibility/fit_accuracy.py` runs short probes on 4 calibration and 6 held-out configs (plus one built to run out of memory) and scores the estimator on the held-out ones (F1 median relative error at most 15% after calibration, F2 no "runs" verdict that ran out of memory, F3 at least 5 of 6 held-out configs finished). The probe now measures the training device's memory (CUDA peak, sampled MPS driver memory), not process RSS. Runners: notebook `cred-fit-accuracy`, `scripts/mac/run_mac_checks.sh`, `scripts/windows/run_laptop_checks.ps1`.
+- Test 8, damage only the anchor can see: injection kind `anchor_era_rotate` (old-era rows of the category most over-represented before 2014, one consistent wrong label) and `streaming.prep --plan anchor_only`, which records `anchor_visibility` (share of the anchor, fresh and monitor sets the damage can reach) before any GPU time. The experiment runner for this plan is NOT built: build it only if the visibility check on the real HuffPost data shows the anchor share at least 3 times the fresh share.
+- Test 9, serving while adapters swap: `serve/swap_load.py` and a swap phase at the end of `bench loadtest` on vLLM (load and unload runtime LoRA adapters every 10 s at half the max QPS that met the SLO; rules S1 no failed request, S2 p95 during swaps at most 1.10 times steady, S3 every load/unload succeeded, S4 no answer from an unloaded adapter). Checked against a fake vLLM app only.
+- Test 10, Alpaca answer quality: `credibility/alpaca_judge.py`. GPU stage generates greedy answers from the tuned and base model for 200 held-out prompts; judge stage asks Claude Opus 5.5 (official `anthropic` SDK, refusal fallback on) twice per prompt with the order swapped; only a verdict that survives the swap is a win. J1 Wilson 95% interval of the tuned share of decisive pairs above / below 0.5; J2 position consistency at least 70% or the verdict is flagged unreliable. NOT RUN without credentials (no number is ever filled in).
+- Fix: `/generate` reports `stream_degraded` and `stream_error` (and the header `X-Stream-Degraded: 1`) when the Kafka consumer or applier thread has died; `inference.refuse_when_stream_degraded: true` answers 503 instead. Before this, answers silently came from the last adapter with no sign that updates had stopped.
+- Kafka offsets in checkpoints (crash-safe streaming resume): `trainer.py` saves the consumer position of every partition in the run state (`training.run_state`) and, on `training.resume`, seeks there once partitions are assigned; it refuses a run state without offsets, a partition not assigned, or an offset already deleted by retention. MEASURED on a real KRaft broker with a tiny model (`scripts/kafka_resume_smoke.py`, evidence `docs/evidence/kafka_resume_smoke/`): a run killed with SIGKILL at step 8 and resumed produced the same adapter as an uninterrupted run, with 1 and 2 partitions (5 of 5 checks). Toy model; it proves the mechanism, not a production figure. Pre-registered gate-stream runs keep resume off, as before.
+
 ## 5. How the pieces connect (a typical session)
 
 1. `infinitune data inspect mydata.csv` → source reader (encoding fallbacks, DLQ) → format detection (`ok/ask/…` with evidence) → normalisation → profile (lengths, balance, duplicates, PII, contamination).
@@ -570,14 +579,15 @@ Run on 2026-12-10 (Python 3.13, CPU, after the load-test, capacity, TensorRT-LLM
 - Hub push (dry-run only; never executed).
 - Real vLLM and llama.cpp servers (backends tested against a fake HTTP server only); real llama.cpp GGUF conversion (stub converters only).
 - The gate-cycle study has been run on the T4 and confirmed on a second seed (§4.16), on one model and dataset only; the training-speed study has two T4 runs on two small models; the serving and load-test studies have run on CPU with tiny models and fake engines only, and their T4 numbers do not exist yet.
-- A real LLM-judge call, `lm-eval-harness`, code execution for pass@k, or any shipped anchor set (the metrics aggregate caller-supplied results).
+- A real LLM-judge call (the Alpaca pairwise judge of test 10 exists and is tested with a fake judge; it has never called the API), `lm-eval-harness` (wired in test 2b, not run), code execution for pass@k, or any shipped anchor set (the metrics aggregate caller-supplied results).
+- Tests 6 to 10 of §4.18 (larger models, fit-checker accuracy and the Mac runs, anchor-only damage, serving while adapters swap, Alpaca judge): built and unit-tested, never run on real data or a GPU. The test 8 experiment runner is not built (see §4.18).
 
 - The six credibility tests of §4.18 (clean-stream continual learning, TF-IDF baselines, GSM8K calibration with lm-eval-harness, E2E paper reproduction, gate operating curve on Yelp and unseen IMDb rows, propagation latency over 20+ promotions): built and unit-tested, never run on real data or a GPU.
 
 **Not implemented**
 - Classification-*head* objective (classification is done as constrained label generation); GRPO / online RL; base-model migration.
 - Trainer backends (MLX, Unsloth); MLX↔PEFT converter; MLX conversion/serving.
-- Kafka offsets in checkpoints (crash-safe streaming resume) and Kafka feedback ingestion; experiment-tracker exporters; scheduled retraining.
+- Kafka feedback ingestion; experiment-tracker exporters; scheduled retraining. (Kafka offsets in checkpoints were implemented on 2026-12-17, §4.18.)
 - UI: Data-studio editor, remote/Colab UI.
 
 **Not verified**
@@ -599,4 +609,4 @@ Run on 2026-12-10 (Python 3.13, CPU, after the load-test, capacity, TensorRT-LLM
 3. Re-run the v1 evaluator end to end on run10 with the truncation fix (`utils/eval_metrics_train.py`, `utils/eval_qualitative.py`) to confirm the fixed online evaluator reproduces the re-score, and re-check any other v1 metric that used right truncation.
 4. Repeat the gate study on a second model and dataset, with the margin fixed in advance and test rows not used to choose it.
 5. Stand up real vLLM and llama.cpp servers, run the backend tests against them, and **measure** throughput and swap latency; re-run the SDE suites.
-6. Wire a real judge model and an anchor set, and add Kafka offsets to checkpoints.
+6. Run the Alpaca judge (test 10) once with real credentials; ship an anchor set. (Kafka offsets in checkpoints: done 2026-12-17.)
