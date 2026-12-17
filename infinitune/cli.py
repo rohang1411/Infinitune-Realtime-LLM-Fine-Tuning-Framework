@@ -925,7 +925,10 @@ def bench_loadtest(root: Path = typer.Option(DEFAULT_ROOT), engines: str = typer
                    vllm_python: Optional[str] = typer.Option(None, help="Python of an environment that has vLLM installed"), no_direct: bool = typer.Option(False, "--no-direct", help="Skip the direct-to-vLLM sweep"),
                    steps: int = typer.Option(60, help="Training steps for the adapter (reused if the serving study already made one)"),
                    quick: bool = typer.Option(False, "--quick", help="A smoke check (short levels, few tokens). Not a result."), seed: int = typer.Option(42),
-                   device: Optional[str] = typer.Option(None), precision: Optional[str] = typer.Option(None)):
+                   device: Optional[str] = typer.Option(None), precision: Optional[str] = typer.Option(None),
+                   swap_every: float = typer.Option(10.0, help="vLLM only: after the sweeps, load a new adapter every N seconds under load (test 9); 0 turns it off"),
+                   swap_duration: float = typer.Option(120.0, help="Seconds of each swap-phase run (steady, then swapping)"),
+                   swap_qps: Optional[float] = typer.Option(None, help="Request rate for the swap phase (default: half the measured maximum at the SLO)")):
     """Fixed-QPS open-loop load test of the OpenAI-compatible serving layer: p50/p95/p99 latency, TTFT, 429/error rate, and the maximum request rate per GPU at a p95 SLO."""
     from infinitune.bench.load_study import run_load_study, summary_rows
     try:
@@ -935,7 +938,7 @@ def bench_loadtest(root: Path = typer.Option(DEFAULT_ROOT), engines: str = typer
         raise typer.Exit(1)
     res = run_load_study(Path(root), engines=tuple(x.strip() for x in engines.split(",") if x.strip()), levels=lv, slo_p95_ms=slo_p95_ms, slo_ttft_p95_ms=slo_ttft_p95_ms,
                          max_error_rate=max_error_rate, duration_s=duration, max_tokens=max_tokens, vllm_python=vllm_python, vllm_direct=not no_direct, steps=steps,
-                         quick=quick, seed=seed, device=device, precision=precision)
+                         quick=quick, seed=seed, device=device, precision=precision, swap_every_s=swap_every, swap_duration_s=swap_duration, swap_qps=swap_qps)
     for r in summary_rows(res):
         _say(f"{r['engine']:<10} {r['path']:<15} {r['status']:<8} " + (f"max {r['max_qps_at_slo']} req/s at the SLO ({r['max_qps_per_gpu_at_slo']} per GPU)" if r["status"] == "ok" else str(r.get("reason")))[:200])
     _say(f"status {res['status']}: {Path(root) / 'bench' / res['name'] / 'report.md'}")
