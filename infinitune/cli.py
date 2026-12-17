@@ -821,7 +821,7 @@ def bench_ledger(ledger_dir: Path = typer.Option(Path("reports/ledger")), result
 
 
 @bench_app.command("campaign")
-def bench_campaign(names: str = typer.Argument("core", help="Comma-separated campaign names: core, seeds, ablations, qlora; studies: gate, gate-confirm, throughput, serving, loadtest"), root: Path = typer.Option(DEFAULT_ROOT),
+def bench_campaign(names: str = typer.Argument("core", help="Comma-separated campaign names: core, seeds, ablations, qlora, scale; studies: gate, gate-confirm, throughput, serving, loadtest"), root: Path = typer.Option(DEFAULT_ROOT),
                    quick: bool = typer.Option(False, "--quick"), device: Optional[str] = typer.Option(None), precision: Optional[str] = typer.Option(None),
                    budget_minutes: Optional[float] = typer.Option(None, help="Stop starting new runs after this many minutes (a running one is not interrupted)"),
                    list_only: bool = typer.Option(False, "--list", help="Print the runs and the estimated time, then stop"), force: bool = typer.Option(False)):
