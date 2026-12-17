@@ -1,15 +1,11 @@
-# Runbook: every run still pending, in order (2026-12-17)
+# Runbook: every run still pending, in order (2026-12-17, updated after the merges)
 
 Everything below is built and unit-tested. **None of it has run on a GPU or on the real data.** Only you can do these steps: they need your GitHub approval, your Colab session or your own machines.
 Send back each zip named in the last column; I ingest it (`infinitune bench ingest <zip>`), then the docs and the dashboard get MEASURED numbers, failed hypotheses included.
 
-## Step 0: merge the open pull requests (GitHub, 5 minutes)
+## Step 0: merges (done)
 
-1. Merge **PR #22** (confirmation-run results, seed 45).
-2. Merge **PR #23** (the six credibility tests).
-3. Merge **the PR for branch `claude/project-thread-pl8qfv`** (tests 6 to 10, Kafka resume, `/generate` stream status). It contains #22 and #23, so after those two merges it shows only its own commits.
-
-They merge in that order without conflicts (checked 2026-12-17). If you want to start Colab before merging, set `REPO_BRANCH = "claude/project-thread-pl8qfv"` in the settings cell; after the merges, leave it at `"main"`.
+PRs #22, #23 and #24 were merged on 2026-12-17; `main` has everything. Leave `REPO_BRANCH = "main"` in the settings cell. If a newer PR from this thread is open, merge it first (it changes only the Alpaca judge and adds the test 8 check).
 
 ## Colab: one session per row (notebook `notebooks/infinitune_bench_colab.ipynb`)
 
@@ -18,18 +14,18 @@ Keep the tab open. Long gate-stream runs download `progress_*.zip` every 10 minu
 
 | # | `CAMPAIGNS = ...` | GPU | Time (estimate, not measured) | Send back |
 |---|---|---|---|---|
-| 1 | `["cred-baselines", "cred-gsm8k", "cred-fit-accuracy"]` | T4 or L4 | about 1 h | `infinitune_credibility_results.zip` |
+| 1 | `["cred-baselines", "cred-gsm8k", "cred-fit-accuracy", "cred-anchor-check"]` | T4 or L4 | about 1 h | `infinitune_credibility_results.zip` |
 | 2 | `["gate-stream-clean", "gate-stream-clean-kafka"]` | L4 | 3.5 to 4.5 h (clean part stops itself above 3.5 h) | `gate_stream_clean_results.zip` |
 | 3 | `["cred-e2e-repro"]` | L4 | 2 to 3 h | `infinitune_credibility_results.zip` |
 | 4 | `["cred-gate-curve"]` | T4 or L4 | about 2.7 h | `infinitune_credibility_results.zip` |
 | 5 | `["scale"]` | L4 | about 1.7 h (guess) | `infinitune_bench_results.zip` |
-| 6 | `["cred-alpaca-judge"]` | T4 or L4 | about 15 min + roughly 4 USD of API use | `infinitune_credibility_results.zip` |
+| 6 | `["cred-alpaca-judge"]` | T4 or L4 | about 40 min, no API key needed | `infinitune_credibility_results.zip` |
 | 7 | `["loadtest"]` (alone, fresh session) | T4 or L4 | 40 to 60 min | `infinitune_bench_results.zip` |
 
 Notes per row:
 - Row 1: `cred-baselines` also scores HuffPost only if `/content/gate_stream_work/data` exists (drop an earlier gate-stream progress zip in `/content` first); without it only IMDb runs, and the result says so.
 - Row 2 is the most important run (continual vs frozen vs yearly, and propagation latency over 20+ promotions). Seeds 51 to 53 are pre-registered.
-- Row 6, the judge: before Run all, click the key icon on Colab's left bar, add a secret named `ANTHROPIC_API_KEY` with your Anthropic API key and switch on notebook access. Without it the cell only writes the answers; then judge them on your laptop: `ant auth login` (or set `ANTHROPIC_API_KEY`), then `python -m infinitune.credibility.alpaca_judge judge --generations generations.jsonl --out alpaca_judge`.
+- Row 6: the judge is the open-weight `microsoft/phi-4`, loaded in 4-bit on the same Colab GPU; no API key and no cost. (Only if you ever have Anthropic Console API credentials, add `ANTHROPIC_API_KEY` to Colab secrets and Claude judges the same answers as a second result. A claude.ai Pro plan does not include API access.)
 - Row 7 ends with the adapter-swap phase (test 9). It needs vLLM to install on the session's GPU.
 - Total: about 12 to 14 GPU hours. Every row is independent; stop whenever you have what you need. Row 2 first if you only do one.
 
@@ -42,11 +38,9 @@ Notes per row:
 
 The Mac script runs the fit-checker accuracy test on MPS (test 7), trains `imdb-distilgpt2` on MPS (compare with the T4's 0.919) and the TF-IDF baseline. The Windows script runs the baseline and the fit-checker test on CPU.
 
-## Test 8 check (CPU, minutes; decides whether test 8 is worth building further)
+## Test 8 check
 
-With the HuffPost file (`News_Category_Dataset_v3.json` from Kaggle):
-`python -m infinitune.streaming.prep --raw News_Category_Dataset_v3.json --out /tmp/anchor_only --plan anchor_only`
-It prints which category the damage targets and the share of the anchor and fresh sets it can reach. Rule: continue only if the anchor share is at least 3 times the fresh share and at least 0.10. Send me the printed line or `/tmp/anchor_only/prep_manifest.json`.
+Now part of row 1 (`cred-anchor-check`, CPU, minutes). It uses `News_Category_Dataset_v3.json` if you dropped it in `/content`, else the Hugging Face mirror, and writes POSSIBLE or NOT POSSIBLE ON THIS DATA. Only after POSSIBLE do I build the GPU part of test 8.
 
 ## Also open with you
 

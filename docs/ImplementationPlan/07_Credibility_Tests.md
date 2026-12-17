@@ -66,9 +66,9 @@ plus `lm_eval` itself. Rule: the project scorer within 3 points of the harness's
 |---|---|---|---|
 | `scale` | 6 Qwen2.5-1.5B LoRA and Qwen2.5-3B QLoRA on GSM8K | L4 suggested | about 45 + 55 min (guesses) |
 | `cred-fit-accuracy`; `scripts/mac/run_mac_checks.sh`; `scripts/windows/run_laptop_checks.ps1` | 7 fit-checker accuracy on held-out configs, and the Mac runs | Colab GPU, M4 Mac, Windows CPU | about 20 min each |
-| `streaming.prep --plan anchor_only` (CPU check only) | 8 damage only the anchor can see | CPU | minutes |
+| `cred-anchor-check` (step 1, CPU) | 8 damage only the anchor can see | CPU | minutes |
 | `loadtest` (now ends with a swap phase) | 9 serving under load while adapters are loaded and unloaded | GPU with vLLM | adds about 2 min to `loadtest` |
-| `cred-alpaca-judge` | 10 Alpaca answers judged pairwise | GPU for answers, API for the judge | about 15 min + roughly 4 USD of API use |
+| `cred-alpaca-judge` | 10 Alpaca answers judged pairwise | GPU (answers and the open-weight judge) | about 40 min |
 
 **Test 6, larger models** (`infinitune/bench/campaigns.py`, campaign `scale`). The existing presets `gsm8k-qwen1.5b` (LoRA, fp16) and `gsm8k-qwen3b-qlora` (nf4) through the normal benchmark
 runner: same scorer, same 300 test problems, 4-shot base baseline. Nothing is a pass/fail; it answers "does it run and what does it cost at 1.5B and 3B", and whether the GSM8K gain over
@@ -85,7 +85,7 @@ window also saw, so they could not show what the anchor adds. This damage replac
 in the old era, all with one wrong label. Before any GPU time, `prep --plan anchor_only` writes `anchor_visibility` into `prep_manifest.json`: the share of the anchor, fresh and monitor sets
 whose true label is that category. Rule written now: build and run the experiment only if the anchor share is at least 3 times the fresh share and at least 0.10; otherwise the design
 cannot separate the two sets on HuffPost and the test is reported as NOT POSSIBLE ON THIS DATA. The experiment runner (arms A, C, D on the anchor_only streams, new seeds) is not built.
-Check: `python -m infinitune.streaming.prep --raw <News_Category_Dataset_v3.json> --out /tmp/ao --plan anchor_only` (prints the shares).
+Step 1: `cred-anchor-check` in Colab, or `python -m infinitune.credibility.anchor_check --out DIR [--raw News_Category_Dataset_v3.json]`; it writes `anchor_check_result.json` with POSSIBLE or NOT POSSIBLE ON THIS DATA.
 
 **Test 9, serving while adapters swap** (`infinitune/serve/swap_load.py`, swap phase of `bench loadtest`). After the QPS sweep, the vLLM backend keeps a steady load at half the highest
 QPS that met the SLO while a new runtime LoRA adapter is loaded every 10 s and the oldest unloaded (120 s). Rules: S1 no failed request; S2 p95 latency during swap windows at most 1.10
@@ -93,11 +93,7 @@ times the steady p95; S3 every load and unload succeeded and at least 5 swaps ha
 
 **Test 10, Alpaca answer quality** (`infinitune/credibility/alpaca_judge.py`). The Alpaca result is a held-out loss, which shows the model learnt the dataset's wording, not that its answers
 are better. Stage `generate` (GPU) reuses or runs `alpaca-qwen0.5b` and writes greedy answers (up to 256 new tokens) from the tuned model and from the base model with the adapter off, for the
-first 200 of the preset's 300 held-out prompts. Stage `judge` asks Claude Opus 5.5 (`claude-opus-5-5`, official `anthropic` SDK, server-side refusal fallback on) twice per prompt, once in each
-order; only a verdict that survives the swap counts as a win. Rules: J1 TUNED BETTER if the 95% Wilson interval of the tuned share of decisive pairs is above 0.5, BASE BETTER if below,
-otherwise NO CLEAR DIFFERENCE; J2 the verdict may be quoted only if at least 70% of prompts get the same verdict in both orders. Without credentials the result is NOT RUN. In Colab the judge
-step runs only if `ANTHROPIC_API_KEY` is in Colab secrets; otherwise judge the zip's `generations.jsonl` on your own machine after `ant auth login`:
-`python -m infinitune.credibility.alpaca_judge judge --generations generations.jsonl --out alpaca_judge`.
+first 200 of the preset's 300 held-out prompts. Stage `judge` asks the judge twice per prompt, once in each order; only a verdict that survives the swap counts as a win. Judge, decided before any run: the open-weight `microsoft/phi-4` (14B, MIT licence, not gated), 4-bit on the Colab GPU, greedy decoding, no API key; it is a different model family from the Qwen models being compared. Optional second judge, reported separately: Claude Opus 5.5 (`claude-opus-5-5`, official `anthropic` SDK, server-side refusal fallback on), which needs Console API credentials (a claude.ai Pro plan does not include them). Rules: J1 TUNED BETTER if the 95% Wilson interval of the tuned share of decisive pairs is above 0.5, BASE BETTER if below, otherwise NO CLEAR DIFFERENCE; J2 the verdict may be quoted only if at least 70% of prompts get the same verdict in both orders. A judge that cannot load or be reached gives NOT RUN. Re-judge saved answers: `python -m infinitune.credibility.alpaca_judge judge --generations generations.jsonl --out alpaca_judge [--backend hf|anthropic]`.
 
 ## What each result may and may not be used to claim
 
@@ -110,7 +106,7 @@ step runs only if `ANTHROPIC_API_KEY` is in Colab secrets; otherwise judge the z
 - Test 7 F1-F3 holding supports "the fit checker's calibrated estimate was within 15% (median) on held-out configs on this device"; one device per run.
 - Test 8 can only be claimed if the visibility rule passes AND the experiment is built and run; until then say nothing about anchor-only damage.
 - Test 9 supports "adapter swaps under load did not fail requests and raised p95 by at most X%" on one GPU with vLLM.
-- Test 10 TUNED BETTER with J2 met supports "a judge model preferred the tuned 0.5B model's answers in X% of decisive pairs (n, interval)"; one judge, one seed.
+- Test 10 TUNED BETTER with J2 met supports "an open-weight judge model (phi-4) preferred the tuned 0.5B model's answers in X% of decisive pairs (n, interval)"; one judge, one seed.
 
 ## Checks done without a GPU (2026-12-15)
 
