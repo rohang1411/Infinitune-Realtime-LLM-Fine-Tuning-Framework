@@ -16,6 +16,8 @@ if [ ! -d .venv-mac ]; then
 fi
 . .venv-mac/bin/activate
 pip install -q --upgrade pip
+# torch 2.16.0 broke MPS training on GitHub's macOS runners (2026-12-17); 2.15 is the version the project was tested with. Set TORCH_SPEC="torch" to try the newest.
+pip install -q "${TORCH_SPEC:-torch<2.16}" 2>&1 | tail -2
 pip install -q -e ".[train,eval,kafka,dev]" scikit-learn 2>&1 | tail -2
 python -c "import torch; print('torch', torch.__version__, '| MPS available:', torch.backends.mps.is_available())" | tee "$OUT/env.txt"
 
