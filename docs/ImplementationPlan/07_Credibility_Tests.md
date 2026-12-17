@@ -1,0 +1,118 @@
+# Credibility tests: what was built, the rules written before any run, how to run each one
+
+Status on 2026-12-15 (tests 6 to 10 added 2026-12-17, same status): **all six tests are built and pass their unit tests on tiny models; none of them has been run on a GPU or on the real data. No result below is a finding.** Every
+result file records `status: ok | error | not_run`; a test that did not run says NOT RUN, never a number.
+
+Why these tests: `docs/` and the dashboard already show what the system does; a reviewer's first questions are (1) is the headline gain against a weak baseline, (2) is the evaluation
+code right, (3) does the framework reproduce a number someone else published, (4) where exactly does the gate flip, and (5) does continual updating beat the cheap alternatives on an
+ordinary stream. These six runs answer them. The ranking and the reasoning are in the Claude Doc "Infinitune: current results and pending tests".
+
+All commands run from the repo root; in Colab use the notebook's `CAMPAIGNS` list (names in the first column). Every run writes `<test>/…_result.json` and `report.md`; `infinitune bench ingest <folder or zip>` adds them to `reports/STUDIES.md` and the dashboard reads them.
+
+| Colab name | Test | Hardware | Time (estimate, not measured) |
+|---|---|---|---|
+| `cred-baselines` | 2a TF-IDF + logistic regression on IMDb and HuffPost | CPU | minutes |
+| `cred-gsm8k` | 2b GSM8K scorer against lm-eval-harness | GPU | about 30 min |
+| `gate-stream-clean` | 1 frozen / yearly / continual / gated on a clean HuffPost stream | GPU (L4 suggested) | 2.5 to 3 h, ceiling 3.5 h |
+| `gate-stream-clean-kafka` | 5 adapter propagation over 20+ promotions | GPU | about 1 h |
+| `cred-e2e-repro` | 3 the LoRA paper's E2E number | GPU | 2 to 3 h per seed |
+| `cred-gate-curve` | 4 gate operating curve, IMDb and Yelp | GPU | about 80 min per dataset |
+
+Adding these up is about **9 to 10 GPU hours**, more than the "about 6 to 8" first quoted; the tests are independent, so run them one at a time in the order of the table and stop when
+you have what you need. Only `gate-stream-clean` has an automatic ceiling (3.5 h, checked after the first seed); the others are one run each.
+
+## Test 1: continual learning on a clean stream (`gate-stream-clean`)
+
+Pre-registration: `PREREG-clean-stream.md` (hashed into `prereg.json` when the run starts). HuffPost 2012-2017, Qwen2.5-0.5B, **no injected damage**, new seeds 51, 52, 53, one training run per
+seed with five policies over the same candidates: A_no_gate (continual), D_fresh_only and C_two_set (gated, margins inherited), S_frozen (one update at the start of 2014, then never), Y_yearly
+(one update per stream year). Y is a scheduled push of the continual adapter, **not** a from-scratch yearly retrain.
+Rules: K1 (primary) A beats S by at least 10 points in every seed with an interval above 0; K2 D within 2 points of A in every seed; K3 A beats Y by at least 2 points in at least 2 of 3 seeds.
+Code: `infinitune/streaming/experiment.py` (`design: clean`), `controller.py` (`schedule` policy), `infinitune/credibility/clean_stream.py` (analysis). Send back `gate_stream_clean_results.zip`.
+
+## Test 5: propagation latency (`gate-stream-clean-kafka`, after test 1 in the same session or with its progress zip in /content)
+
+The same seed 51 through a real Kafka broker with A_no_gate publishing, so one run produces 20+ promotions (the earlier Kafka run produced one). `infinitune/credibility/propagation.py` times each
+promotion: publish start to assembled, assembled to applied, end to end, and the first answer that names the new version; and compares answer latency during swaps with steady state.
+Rules: at least 20 promotions; p95 end to end at most 15 s; no failed client request; the live run's own delivery checks V0 to V7 all pass. The one earlier measurement was 10.4 s end to end
+(Qwen2.5-0.5B, L4); the limit is a threshold for this adapter size on one machine with a local broker, not a claim about other sizes or networks.
+Also run offline on any finished live folder: `python -m infinitune.credibility.propagation --live <run>/live --out <dir>`.
+
+## Test 3: reproduce the LoRA paper's E2E result (`cred-e2e-repro`)
+
+Preset `e2e-lora-paper`: GPT-2 Medium, r=4, alpha 32, lr 2e-4, 5 epochs over all 42,061 training pairs (13,144 steps of 16), beam search 10, length penalty 0.8, no-repeat-ngram 4, scored on
+the unique test meaning representations with all their references. Paper: BLEU 70.4, ROUGE-L 71.8 (Hu et al. 2021, Table 3).
+Rules: BLEU within 2.0 points of 70.4 = REPRODUCED; within 5.0 = CLOSE; otherwise NOT REPRODUCED, reported with the gap. Nothing is tuned to reach the number.
+Deviations that stay (listed in every report): batch 16 not 8, fused `c_attn` adapted instead of Wq and Wv, no label smoothing or weight decay, 2% of training pairs held out as a dev set,
+sacreBLEU instead of the official toolkit, project ROUGE-L, no NIST/METEOR/CIDEr. **Unverified from this container:** whether the GEM test split carries references (the loader stops with a clear
+message if not; then set `eval_split="validation"` and the result is not comparable with the paper's test numbers). Run one seed first; `E2E_REPRO_SEEDS = [42, 43, 44]` for the spread.
+
+## Test 4: gate operating curve (`cred-gate-curve`)
+
+`infinitune/credibility/gate_curve.py`: margin 0.03, damage 0, 2, 5, 10, 15, 25, 40% of labels flipped, 10 cycles per level, 1,000 trusted rows drawn with a new seed with every earlier trusted
+review removed (IMDb), and Yelp polarity as a second dataset. Rules: R1 clean promote rate at least 0.80 on both datasets; R2 no promotion at 25% or 40%; R3 the promote rate never rises by more
+than 0.20 between consecutive levels; R4 the 50% crossing exists and lies between 2% and 25%. New preset `yelp-distilgpt2` (not part of any benchmark campaign).
+
+## Test 2: baselines and scorer calibration (`cred-baselines`, `cred-gsm8k`)
+
+2a `infinitune/credibility/baselines.py`: TF-IDF logistic regression (regularisation chosen by cross-validation on training rows only) on the same IMDb rows as the DistilGPT-2 run, and per-year on
+HuffPost trained on 2012 and on 2016 (needs the prepared data: run after `gate-stream` or drop its progress zip in /content). It compares with the ledger's tuned runs by Newcombe interval.
+Nothing is a pass/fail: the point is that "+39 points over prompting" is shown next to a bag-of-words floor.
+2b `infinitune/credibility/gsm8k_calibration.py`: 4-shot Qwen2.5-0.5B outputs on all 1,319 test problems scored with the project's extractor, the harness's strict and flexible rules and an oracle,
+plus `lm_eval` itself. Rule: the project scorer within 3 points of the harness's flexible-extract number. The ledger's 0.340 against the Qwen report's 41.6 is the reason.
+
+## Tests 6 to 10 (added 2026-12-17; built and unit-tested, NOT RUN on a GPU or real data)
+
+| Colab name / runner | Test | Hardware | Time (estimate, not measured) |
+|---|---|---|---|
+| `scale` | 6 Qwen2.5-1.5B LoRA and Qwen2.5-3B QLoRA on GSM8K | L4 suggested | about 45 + 55 min (guesses) |
+| `cred-fit-accuracy`; `scripts/mac/run_mac_checks.sh`; `scripts/windows/run_laptop_checks.ps1` | 7 fit-checker accuracy on held-out configs, and the Mac runs | Colab GPU, M4 Mac, Windows CPU | about 20 min each |
+| `streaming.prep --plan anchor_only` (CPU check only) | 8 damage only the anchor can see | CPU | minutes |
+| `loadtest` (now ends with a swap phase) | 9 serving under load while adapters are loaded and unloaded | GPU with vLLM | adds about 2 min to `loadtest` |
+| `cred-alpaca-judge` | 10 Alpaca answers judged pairwise | GPU for answers, API for the judge | about 15 min + roughly 4 USD of API use |
+
+**Test 6, larger models** (`infinitune/bench/campaigns.py`, campaign `scale`). The existing presets `gsm8k-qwen1.5b` (LoRA, fp16) and `gsm8k-qwen3b-qlora` (nf4) through the normal benchmark
+runner: same scorer, same 300 test problems, 4-shot base baseline. Nothing is a pass/fail; it answers "does it run and what does it cost at 1.5B and 3B", and whether the GSM8K gain over
+prompting grows with size. Run after `cred-gsm8k`, so the scorer is calibrated first.
+
+**Test 7, fit checker and Apple silicon** (`infinitune/credibility/fit_accuracy.py`). 4 calibration configs fit one correction factor; 6 held-out configs are then predicted and probed
+(a few real training steps each); one config is built to exceed memory. Rules: F1 median relative error of the calibrated estimate on the held-out configs at most 15%; F2 no config the
+checker called "runs" ran out of memory; F3 at least 5 of 6 held-out configs finished. The probe measures the training device (CUDA peak allocated, MPS driver memory sampled every 50 ms,
+process RSS on CPU). On a Mac, `run_mac_checks.sh` also trains `imdb-distilgpt2` on MPS (compare with the T4's 0.919; the same seed, different hardware, so expect small differences) and
+runs the TF-IDF baseline. Send back `mac_results_*.zip` / `laptop_results_*.zip`.
+
+**Test 8, anchor-only damage** (`infinitune/streaming/injections.py` kind `anchor_era_rotate`, `prep.py --plan anchor_only`). The first two experiments injected damage that the fresh
+window also saw, so they could not show what the anchor adds. This damage replaces two windows of the 2014-2017 stream with OLD-era (before 2014) rows of the category most over-represented
+in the old era, all with one wrong label. Before any GPU time, `prep --plan anchor_only` writes `anchor_visibility` into `prep_manifest.json`: the share of the anchor, fresh and monitor sets
+whose true label is that category. Rule written now: build and run the experiment only if the anchor share is at least 3 times the fresh share and at least 0.10; otherwise the design
+cannot separate the two sets on HuffPost and the test is reported as NOT POSSIBLE ON THIS DATA. The experiment runner (arms A, C, D on the anchor_only streams, new seeds) is not built.
+Check: `python -m infinitune.streaming.prep --raw <News_Category_Dataset_v3.json> --out /tmp/ao --plan anchor_only` (prints the shares).
+
+**Test 9, serving while adapters swap** (`infinitune/serve/swap_load.py`, swap phase of `bench loadtest`). After the QPS sweep, the vLLM backend keeps a steady load at half the highest
+QPS that met the SLO while a new runtime LoRA adapter is loaded every 10 s and the oldest unloaded (120 s). Rules: S1 no failed request; S2 p95 latency during swap windows at most 1.10
+times the steady p95; S3 every load and unload succeeded and at least 5 swaps happened; S4 no answer came from an adapter already unloaded. Checked against a fake vLLM app only.
+
+**Test 10, Alpaca answer quality** (`infinitune/credibility/alpaca_judge.py`). The Alpaca result is a held-out loss, which shows the model learnt the dataset's wording, not that its answers
+are better. Stage `generate` (GPU) reuses or runs `alpaca-qwen0.5b` and writes greedy answers (up to 256 new tokens) from the tuned model and from the base model with the adapter off, for the
+first 200 of the preset's 300 held-out prompts. Stage `judge` asks Claude Opus 5.5 (`claude-opus-5-5`, official `anthropic` SDK, server-side refusal fallback on) twice per prompt, once in each
+order; only a verdict that survives the swap counts as a win. Rules: J1 TUNED BETTER if the 95% Wilson interval of the tuned share of decisive pairs is above 0.5, BASE BETTER if below,
+otherwise NO CLEAR DIFFERENCE; J2 the verdict may be quoted only if at least 70% of prompts get the same verdict in both orders. Without credentials the result is NOT RUN. In Colab the judge
+step runs only if `ANTHROPIC_API_KEY` is in Colab secrets; otherwise judge the zip's `generations.jsonl` on your own machine after `ant auth login`:
+`python -m infinitune.credibility.alpaca_judge judge --generations generations.jsonl --out alpaca_judge`.
+
+## What each result may and may not be used to claim
+
+- Test 1 K1 holding supports "on a clean drifting stream, updating continually beat a frozen model by X points (three seeds)". It does not support "beat retraining" (Y is not a retrain).
+- Test 5 passing supports "adapters reached the server within Y s at p95 over N promotions, on one GPU with a local broker".
+- Test 3 REPRODUCED supports "the training and decoding path reproduces the paper's BLEU within 2 points with these deviations"; CLOSE and NOT REPRODUCED are reported as they are.
+- Test 4 shows where the gate flips on two sentiment datasets with label-flip damage; it says nothing about other damage types.
+- Test 2 shows the floor and the scorer's agreement; it supports or removes a claim, it is not a result of its own.
+- Test 6 supports "trained and evaluated at 1.5B (LoRA) and 3B (QLoRA) on one GPU" with the measured memory and time; not a scaling law.
+- Test 7 F1-F3 holding supports "the fit checker's calibrated estimate was within 15% (median) on held-out configs on this device"; one device per run.
+- Test 8 can only be claimed if the visibility rule passes AND the experiment is built and run; until then say nothing about anchor-only damage.
+- Test 9 supports "adapter swaps under load did not fail requests and raised p95 by at most X%" on one GPU with vLLM.
+- Test 10 TUNED BETTER with J2 met supports "a judge model preferred the tuned 0.5B model's answers in X% of decisive pairs (n, interval)"; one judge, one seed.
+
+## Checks done without a GPU (2026-12-15)
+
+Unit tests on tiny hermetic models: `tests/test_credibility_*.py` (baselines, gsm8k, gate curve, clean stream, propagation, e2e), and the existing colab/notebook tests updated for the new campaigns.
+The clean-stream design and the propagation analysis also ran end to end on the toy world through a real KRaft broker (`scripts/gate_stream_kafka_smoke.py --design clean`); toy numbers are not findings.

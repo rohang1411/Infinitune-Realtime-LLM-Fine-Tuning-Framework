@@ -56,6 +56,7 @@ def slot_value_rate(mr: str, text: str) -> Tuple[int, int]:
 # ------------------------------------------------------------------ data loading
 
 IMDB_IDS = ("stanfordnlp/imdb", "imdb")            # namespaced id first: current Hub clients reject bare ids
+YELP_IDS = ("Yelp/yelp_polarity", "yelp_polarity")      # the second binary-sentiment dataset of the gate operating curve (restaurant reviews, 560k train / 38k test)
 GSM8K_IDS = ("openai/gsm8k", "gsm8k")
 ALPACA_IDS = ("tatsu-lab/alpaca",)
 
@@ -106,15 +107,30 @@ def load_task(p: Preset, seed: int = SEED, loaders: Optional[Dict[str, Any]] = N
         ev = _take(pos, half, eval_seed) + _take(neg, n_eval - half, eval_seed)
         random.Random(eval_seed).shuffle(ev)
         return train, [{"input": r["text"], "label": names[r["label"]]} for r in ev]
+    if p.task == "yelp":
+        names = {0: "negative", 1: "positive"}
+        tr, te = _hf(YELP_IDS, "train"), _hf(YELP_IDS, "test")
+        idx = list(range(len(tr)))
+        random.Random(seed).shuffle(idx)
+        train = [{"input": r["text"], "label": names[r["label"]]} for r in tr.select(idx[:n_train])]
+        te_list = list(te)
+        pos = [r for r in te_list if r["label"] == 1]
+        neg = [r for r in te_list if r["label"] == 0]
+        half = n_eval // 2
+        ev = _take(pos, half, eval_seed) + _take(neg, n_eval - half, eval_seed)
+        random.Random(eval_seed).shuffle(ev)
+        return train, [{"input": r["text"], "label": names[r["label"]]} for r in ev]
     if p.task == "gsm8k":
         tr, te = list(_hf(GSM8K_IDS, "train", "main")), list(_hf(GSM8K_IDS, "test", "main"))
         train = [{"prompt": f"Question: {r['question']}\nAnswer:", "completion": " " + r["answer"]} for r in _take(tr, n_train, seed)]
         ev = [{"prompt": f"Question: {r['question']}\nAnswer:", "gold": gsm8k_gold(r["answer"])} for r in _take(te, n_eval, eval_seed)]
         return train, ev
     if p.task == "e2e":
-        tr, va = _e2e("train"), _e2e("validation")
+        tr, va = _e2e("train"), _e2e(p.eval_split)
         train = [{"prompt": f"Meaning representation: {r['meaning_representation']}\nDescription:", "completion": " " + r["target"]} for r in _take(tr, n_train, seed)]
         ev = []
+        if p.unique_mr:
+            return train, e2e_unique_mr_rows(va, n_eval, eval_seed)
         for r in _take(va, n_eval, eval_seed):
             refs = [x for x in (r.get("references") or []) if x] or [r["target"]]
             ev.append({"prompt": f"Meaning representation: {r['meaning_representation']}\nDescription:", "mr": r["meaning_representation"], "refs": list(refs)})
@@ -173,6 +189,25 @@ def score_gsm8k(rows, outputs):
                                                  "no_answer_rate": {"status": "ok", "value": sum(p == "" for p in preds) / len(preds), "ci95": None, "reason": None}}
 
 
+def e2e_unique_mr_rows(rows: Sequence[Dict[str, Any]], n_eval: int = 0, eval_seed: int = SEED) -> List[Dict[str, Any]]:
+    """One evaluation row per DISTINCT meaning representation, carrying every reference written for it (the GEM files repeat an MR once per reference). The official
+    E2E scoring generates once per MR and compares with all of its references. ``n_eval`` 0 keeps every MR. A split with no references at all is refused with a clear message
+    (some GEM test files carry empty targets), never scored against nothing."""
+    by_mr: Dict[str, List[str]] = {}
+    for r in rows:
+        refs = by_mr.setdefault(r["meaning_representation"], [])
+        for x in list(r.get("references") or []) + [r.get("target")]:
+            if x and x.strip() and x not in refs:
+                refs.append(x)
+    empty = [mr for mr, refs in by_mr.items() if not refs]
+    if empty:
+        raise RuntimeError(f"{len(empty)} of {len(by_mr)} meaning representations in this split have no reference text; use eval_split=validation or a copy of the split that has references")
+    mrs = sorted(by_mr)
+    if n_eval and n_eval < len(mrs):
+        mrs = _take(mrs, n_eval, eval_seed)
+    return [{"prompt": f"Meaning representation: {mr}\nDescription:", "mr": mr, "refs": list(by_mr[mr])} for mr in mrs]
+
+
 def score_e2e(rows, outputs):
     first = [{"label": x["refs"][0], "prediction": o} for x, o in zip(rows, outputs)]
     metrics = {"bleu_single_ref": _m("bleu", first, bootstrap_draws=200), "rouge_l": _m("rouge_l", first, bootstrap_draws=200), "chrf": _m("chrf", first, bootstrap_draws=200)}
@@ -190,9 +225,15 @@ def score_e2e(rows, outputs):
     except Exception as exc:                                          # noqa: BLE001
         metrics["bleu_multi_ref_sacrebleu"] = {"status": "not_run", "value": None, "ci95": None, "reason": f"sacrebleu unavailable: {type(exc).__name__}"}
     per_row = []
-    for r in first:
+    best = []
+    for x, r, o in zip(rows, first, outputs):
         res = compute_metric("rouge_l", [r])
         per_row.append(float(res.value) if res.status == "ok" else 0.0)
+        scored = [compute_metric("rouge_l", [{"label": ref, "prediction": o}]) for ref in x["refs"]] if len(x["refs"]) > 1 else [res]
+        best.append(max((float(q.value) for q in scored if q.status == "ok"), default=0.0))
+    if rows and any(len(x["refs"]) > 1 for x in rows):
+        metrics["rouge_l_best_of_refs"] = {"status": "ok", "value": sum(best) / len(best), "ci95": None, "reason": None,
+                                           "note": "per output: the best ROUGE-L F1 over all of its references, averaged; the official toolkit uses a different F-measure weighting, so compare with care"}
     return "rouge_l", per_row, metrics
 
 
@@ -201,7 +242,7 @@ def score_alpaca(losses: Sequence[float]):
     return "neg_loss", [-float(l) for l in losses], {"heldout_loss": _m("heldout_loss", r), "perplexity": _m("perplexity", r)}
 
 
-SCORERS = {"imdb": score_imdb, "gsm8k": score_gsm8k, "e2e": score_e2e}
+SCORERS = {"imdb": score_imdb, "yelp": score_imdb, "gsm8k": score_gsm8k, "e2e": score_e2e}
 
 
 # ------------------------------------------------------------------ fair baselines, output cleaning, fingerprints
@@ -221,7 +262,7 @@ def clean_output(task: str, text: str) -> str:
     text = text[:cut]
     if task == "e2e":
         text = text.split("\n")[0]
-    return text.strip() if task in ("e2e", "imdb") else text
+    return text.strip() if task in ("e2e", "imdb", "yelp") else text
 
 
 def fewshot_prefix(p: Preset, train_records: Sequence[Dict[str, Any]]) -> Tuple[str, Dict[str, Any]]:
@@ -229,7 +270,7 @@ def fewshot_prefix(p: Preset, train_records: Sequence[Dict[str, Any]]) -> Tuple[
     k = p.few_shot_k
     if k <= 0 or not train_records:
         return "", {"k": 0}
-    if p.task == "imdb":
+    if p.task in ("imdb", "yelp"):
         pos = [r for r in train_records if r["label"] == "positive"]
         neg = [r for r in train_records if r["label"] == "negative"]
         chosen = []

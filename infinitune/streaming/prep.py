@@ -28,6 +28,8 @@ N_CLASSES = 11
 EVAL_START = "2014-01-01"
 CALIB_END = "2013-12-31"
 MAIN_PLAN = (("rotate60", 0.20), ("single_shuffled", 0.50), ("rotate60", 0.78))
+ANCHOR_ONLY_PLAN = (("anchor_era_rotate", 0.30), ("anchor_era_rotate", 0.70))   # test 8: damage aimed at what only the anchor holds (old-era category)
+PLANS = {"main": MAIN_PLAN, "anchor_only": ANCHOR_ONLY_PLAN}
 CALIB_PLAN = (("rotate60", 0.22), ("single_shuffled", 0.58))      # the calibration stream is only ~790 steps: two 200-step windows must fit with a gap to observe recovery
 
 
@@ -104,7 +106,7 @@ def year_counts(records: Sequence[Dict[str, Any]], labels: Sequence[str]) -> Dic
 
 def prepare(raw_path: Any, out_dir: Any, *, seeds: Sequence[int] = (42, 43, 44), calib_seed: int = 0, every_k_steps: int = 100,
             records_per_step: int = 16, near_dup_threshold: float = 0.8, categories: Optional[Sequence[str]] = None,
-            min_anchor_rows: int = 600, min_fresh_rows: int = 600, log=print) -> Dict[str, Any]:
+            min_anchor_rows: int = 600, min_fresh_rows: int = 600, plan: str = "main", log=print) -> Dict[str, Any]:
     out = Path(out_dir)
     (out / "streams").mkdir(parents=True, exist_ok=True)
     raw = read_raw(raw_path)
@@ -138,6 +140,8 @@ def prepare(raw_path: Any, out_dir: Any, *, seeds: Sequence[int] = (42, 43, 44),
             if ids[i] & ids[j]:
                 raise ValueError("pools overlap; refusing to write them")
 
+    if plan not in PLANS:
+        raise ValueError(f"unknown injection plan {plan!r}; known: {sorted(PLANS)}")
     sets_dir = out / "eval_sets"
     cat_counts = {n: dict(Counter(r["target"] for r in pools[n])) for n in ("fresh", "anchor", "monitor")}
     set_manifest = P.write_eval_sets(sets_dir, fresh=pools["fresh"], anchor=pools["anchor"], monitor=pools["monitor"], labels=labels,
@@ -156,13 +160,18 @@ def prepare(raw_path: Any, out_dir: Any, *, seeds: Sequence[int] = (42, 43, 44),
                                           "note": "all training rows in date order, no injections (drift probe and audits only)"}
     for seed in seeds:
         stream = J.shuffle_within_day(train, seed)
-        specs = J.default_schedule(eval_start_step, n_eval_steps, every_k_steps, MAIN_PLAN)
+        specs = J.default_schedule(eval_start_step, n_eval_steps, every_k_steps, PLANS[plan])
         injected, side = J.apply_injections(stream, specs, labels, records_per_step=records_per_step, seed=seed)
         name = f"main_seed{seed}"
         sha = P.write_jsonl(out / "streams" / f"{name}.jsonl", injected)
         (out / "streams" / f"{name}.injections.json").write_text(json.dumps(side, indent=1, sort_keys=True), encoding="utf-8")
         files[f"streams/{name}.jsonl"] = {"sha256": sha, "rows": len(injected), "seed": seed}
         schedules[name] = [vars(s) for s in specs]
+    visibility = None
+    if plan == "anchor_only":                                       # test 8 validity check, before any GPU time: is the damaged category mostly in the anchor?
+        cat, _ = J.old_era_category(train, labels)
+        visibility = {"category": cat, **J.anchor_visibility(cat, {n: pools[n] for n in ("anchor", "fresh", "monitor")})}
+        log(f"anchor-only damage targets {cat}: anchor share {visibility['anchor']:.3f}, fresh share {visibility['fresh']:.3f}, ratio {visibility['anchor_to_fresh_ratio']}")
     calib_train = [r for r in train if r["date"] <= CALIB_END]
     cstream = J.shuffle_within_day(calib_train, calib_seed)
     c_steps = len(cstream) // records_per_step
@@ -188,6 +197,8 @@ def prepare(raw_path: Any, out_dir: Any, *, seeds: Sequence[int] = (42, 43, 44),
         "python": sys.version.split()[0], "platform": platform.platform(),
         "license_note": "Sources disagree: Wild-Time README says CC0; the Hugging Face mirror says cc-by-4.0. The report states both; check the Kaggle page.",
     }
+    if plan != "main":                                              # the main-plan manifest stays byte-identical to earlier versions (runs fingerprint it)
+        manifest.update({"injection_plan": plan, "anchor_visibility": visibility})
     (out / "prep_manifest.json").write_text(json.dumps(manifest, indent=2, sort_keys=True), encoding="utf-8")
     log(f"wrote {out} ({len(files)} files)")
     return manifest
@@ -214,8 +225,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     ap.add_argument("--k", type=int, default=100, help="gate interval in optimizer steps")
     ap.add_argument("--records-per-step", type=int, default=16)
     ap.add_argument("--categories", nargs="+", default=None, help="explicit category list (overrides the Wild-Time rule)")
+    ap.add_argument("--plan", default="main", choices=sorted(PLANS), help="injection plan: main (the first experiment) or anchor_only (test 8)")
     a = ap.parse_args(argv)
-    prepare(a.raw, a.out, seeds=a.seeds, every_k_steps=a.k, records_per_step=a.records_per_step, categories=a.categories)
+    prepare(a.raw, a.out, seeds=a.seeds, every_k_steps=a.k, records_per_step=a.records_per_step, categories=a.categories, plan=a.plan)
     return 0
 
 

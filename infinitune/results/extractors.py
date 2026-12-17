@@ -401,15 +401,15 @@ def ex_throughput(ctx: Ctx, sf: SourceFile) -> bool:
 def _experiment(ctx: Ctx, sf: SourceFile, d: Optional[Row] = None) -> str:
     """Which gate-in-stream experiment a file belongs to: a ``gate-stream*`` folder in its path, else the progress manifest of
     the zip it came in (``"experiment": "v2"``), else its pre-registration hash looked up in ``labels.prereg``."""
-    for part in PurePosixPath(sf.rel).parts:
-        if part.startswith("gate-stream") or part.startswith("gate_stream"):
-            return part
-    for up in range(len(PurePosixPath(sf.rel).parts)):
+    for up in range(len(PurePosixPath(sf.rel).parts)):          # a progress manifest that names its experiment wins (the confirmation run is stored inside the first experiment's folder)
         man = ctx.near(sf, "../" * up + "PROGRESS_MANIFEST.json")
         if man is not None:
             exp = (ctx.json(man) or {}).get("experiment")
             if exp:
                 return ctx.labels.get("experiment", {}).get(exp, f"gate-stream-{exp}")
+    for part in PurePosixPath(sf.rel).parts:
+        if part.startswith("gate-stream") or part.startswith("gate_stream"):
+            return part
     sha = str((d or {}).get("prereg_sha256") or "")
     for k, v in (ctx.labels.get("prereg") or {}).items():
         if sha.startswith(str(k)):
@@ -475,6 +475,8 @@ def ex_stream_results(ctx: Ctx, sf: SourceFile) -> bool:
         return False
     d = ctx.json(sf)
     if not isinstance(d, dict) or "per_seed" not in d or "hypotheses" not in d:
+        return False
+    if d.get("kind") == "clean_stream":          # the clean-stream test (infinitune/credibility) has its own result shape; it appears in Explore as a generic table
         return False
     src = ctx.claim(sf, "gate-in-stream results")
     exp = _experiment(ctx, sf, d)
@@ -547,10 +549,12 @@ def ex_speed_profile(ctx: Ctx, sf: SourceFile) -> bool:
     src = ctx.claim(sf, "speed probe")
     hw = _hardware(ctx, d.get("hardware"))
     asrun = _f(((d.get("variants") or {}).get("as_run") or {}).get("s_per_step"))
+    parts = PurePosixPath(sf.rel).parts
+    probe = parts[-3] if len(parts) >= 3 and parts[-2] == "speed" else (parts[-2] if len(parts) >= 2 else "")      # the folder the probe was stored in: one row set per probe
     rows = []
     for name, v in (d.get("variants") or {}).items():
         sps = _f(v.get("s_per_step"))
-        rows.append({"experiment": _experiment(ctx, sf, d), "hardware": hw, "variant": name, "variant_label": ctx.label("speed_variant", name), "s_per_step": sps,
+        rows.append({"experiment": _experiment(ctx, sf, d), "probe": probe, "hardware": hw, "variant": name, "variant_label": ctx.label("speed_variant", name), "s_per_step": sps,
                      "speedup": (asrun / sps) if asrun and sps else None, "peak_gb": _f(v.get("peak_gb")), "same_math": bool(v.get("same_math")),
                      "adopted": name == d.get("chosen_variant"),
                      "status": "adopted" if name == d.get("chosen_variant") else ("baseline (as run)" if name == "as_run" else ("changes the maths: measured, not adopted" if not v.get("same_math") else "same maths, superseded")),

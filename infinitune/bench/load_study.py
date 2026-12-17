@@ -149,8 +149,47 @@ def _run_vllm(ctx: Dict[str, Any]) -> Dict[str, Any]:
             finally:
                 b.close()
             out["paths"]["direct"] = _sweep(vurl, ctx, "v1", "vLLM direct (no infinitune layer)")
+        if ctx.get("swap_every_s"):
+            out["swap"] = _swap_phase(vurl, ctx, out["paths"].get("direct") or out["paths"]["via_infinitune"])
     out["capacity"] = _capacity(ctx, out["paths"].get("direct") or out["paths"]["via_infinitune"])
     return out
+
+
+def _swap_phase(vurl: str, ctx: Dict[str, Any], sweep_res: Dict[str, Any]) -> Dict[str, Any]:
+    """Test 9: the same adapter copied to several folders, loaded one after another into vLLM while open-loop load runs at half the measured
+    maximum rate at the SLO (or ``swap_qps``). Copies, so every load reads its files and registers a new adapter; the weights are the same,
+    which does not matter for timing. Recorded, never raised: a failure here must not lose the sweep results."""
+    import shutil
+    from infinitune.serve import swap_load as SW
+    from infinitune.serve.loadtest import LoadSpec
+    from infinitune.serve.remote_backends import VllmBackend
+    try:
+        best = sweep_res.get("max_qps_at_slo")
+        qps = ctx.get("swap_qps") or (round(best * 0.5, 3) if best else None)
+        if not qps:
+            return {"status": "not_run", "reason": "no load level met the SLO, so there is no rate to test swaps at (pass swap_qps)"}
+        src = Path(ctx["bundles"]["v1"])
+        root = Path(ctx["out_dir"]) / "swap_adapters"
+        adapters = []
+        for i in range(1, int(ctx.get("swap_adapters", 6)) + 1):
+            d = root / f"s{i}"
+            if not d.is_dir():
+                shutil.copytree(src, d)
+            adapters.append((f"s{i}", str(d.resolve())))
+        spec = LoadSpec(url=vurl, prompts=ctx["prompts"], qps=float(qps), duration_s=float(ctx.get("swap_duration_s", 120.0)), warmup_s=ctx["warmup_s"],
+                        max_tokens=ctx["max_tokens"], stream=True, ignore_eos=True, seed=ctx["seed"] + 101, timeout_s=ctx["timeout_s"])
+        swap = SW.SwapSpec(swap_every_s=float(ctx["swap_every_s"]), keep_loaded=2, grace_s=1.0,
+                           min_swaps=max(1, int((spec.duration_s - spec.warmup_s) // float(ctx["swap_every_s"])) - 1))
+        b = VllmBackend(vurl, base_model=ctx["base_model"])
+        try:
+            res = SW.run_swap_study(spec, adapters=adapters, load=lambda n, pth: b._register(n, pth), unload=b.unload, swap=swap, log=_say)
+        finally:
+            b.close()
+        res["status"] = "ok"
+        res["markdown"] = SW.render_markdown(res)
+        return res
+    except Exception as exc:                                        # noqa: BLE001 - recorded with the reason
+        return {"status": "error", "reason": f"{type(exc).__name__}: {exc}"[:500]}
 
 
 _RUNNERS = {"simulated": _run_simulated, "peft": _run_peft, "vllm": _run_vllm}
@@ -183,12 +222,14 @@ def run_load_study(root: Path, *, engines: Sequence[str] = ENGINES, levels: Sequ
                    vllm_python: Optional[str] = None, vllm_direct: bool = True, vllm_gpu_util: float = 0.85, quick: bool = False, max_inflight: int = 512,
                    peft_max_batch: int = 16, gpus: Optional[int] = None, sim_params=None, preset: Optional[str] = None, name: Optional[str] = None,
                    loaders: Optional[Dict[str, Callable]] = None, tokenizer=None, model_factory: Optional[Callable[[], Any]] = None,
-                   runners: Optional[Dict[str, Callable]] = None, cooldown_s: float = 2.0) -> Dict[str, Any]:
+                   runners: Optional[Dict[str, Callable]] = None, cooldown_s: float = 2.0, swap_every_s: float = 10.0, swap_duration_s: float = 120.0,
+                   swap_qps: Optional[float] = None) -> Dict[str, Any]:
     from infinitune.bench.env import capture_environment
     from infinitune.bench.serving_study import PRESET, prepare_adapters
     from infinitune.train.executor import _device
     if quick:
         levels, duration_s, warmup_s, max_tokens, steps, refine_steps = [lv for lv in levels if lv <= 4][:4] or [0.5, 1, 2, 4], min(duration_s, 8.0), min(warmup_s, 2.0), min(max_tokens, 16), min(steps, 12), min(refine_steps, 1)
+        swap_every_s, swap_duration_s = (min(swap_every_s, 3.0) if swap_every_s else 0.0), min(swap_duration_s, 15.0)
     dev = _device(device)
     name = name or "loadtest" + ("_quick" if quick else "")
     out_dir = Path(root) / "bench" / name
@@ -203,7 +244,8 @@ def run_load_study(root: Path, *, engines: Sequence[str] = ENGINES, levels: Sequ
             n_gpus = 1
     cfg = {"engines": list(engines), "levels": list(levels), "slo_p95_ms": slo_p95_ms, "slo_ttft_p95_ms": slo_ttft_p95_ms, "max_error_rate": max_error_rate,
            "duration_s": duration_s, "warmup_s": warmup_s, "max_tokens": max_tokens, "refine_steps": refine_steps, "adapter_steps": steps, "gpus": n_gpus,
-           "max_inflight": max_inflight, "peft_max_batch": peft_max_batch, "vllm_gpu_util": vllm_gpu_util, "arrival": "poisson", "stream": True, "ignore_eos": True}
+           "max_inflight": max_inflight, "peft_max_batch": peft_max_batch, "vllm_gpu_util": vllm_gpu_util, "arrival": "poisson", "stream": True, "ignore_eos": True,
+           "swap_every_s": swap_every_s, "swap_duration_s": swap_duration_s, "swap_qps": swap_qps}
     t0 = time.time()
     res: Dict[str, Any] = {"status": "error", "kind": "loadtest", "loadtest_result_version": LOADTEST_RESULT_VERSION, "name": name, "quick": quick, "seed": seed,
                            "device": dev, "environment": env, "config": cfg, "engines": []}
@@ -309,6 +351,11 @@ def render_report(res: Dict[str, Any]) -> str:
             L += ["", f"{e['engine']}: {e['note']}"]
         for sw in (e.get("paths") or {}).values():
             L += ["", sw.get("markdown", "")]
+        swp = e.get("swap") or {}
+        if swp.get("status") == "ok":
+            L += ["", swp["markdown"]]
+        elif swp:
+            L += ["", f"Adapter-swap phase for {e['engine']}: {swp.get('status')}: {swp.get('reason')}"]
         cap = e.get("capacity") or {}
         if cap.get("status") == "ok":
             ck = cap["check"]

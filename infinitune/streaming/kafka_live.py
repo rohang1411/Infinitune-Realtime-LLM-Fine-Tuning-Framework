@@ -351,7 +351,7 @@ class Client(threading.Thread):
 
 # --------------------------------------------------------------------------------------------------------------- config
 def live_config(base: Dict[str, Any], *, stream: Path, run_dir: Path, bootstrap: str, rid: str, port: int, server_device: Optional[str],
-                prompt_max_new_tokens: int = 8, max_message_bytes: int = 8 * 2 ** 20) -> Dict[str, Any]:
+                prompt_max_new_tokens: int = 8, max_message_bytes: int = 8 * 2 ** 20, publisher: str = PUBLISHER) -> Dict[str, Any]:
     """Turn the in-process trainer config of the experiment into the config the three scripts share. Training hyper-parameters are copied, never re-typed,
     so the Kafka run trains exactly like the in-process run of the same seed."""
     cfg = json.loads(json.dumps(base))        # deep copy, JSON-safe on purpose
@@ -367,10 +367,10 @@ def live_config(base: Dict[str, Any], *, stream: Path, run_dir: Path, bootstrap:
     cfg["inference"] = {"host": "127.0.0.1", "port": port, "max_new_tokens": prompt_max_new_tokens, "do_sample": False, "auto_load_latest_checkpoint": False}
     cfg["project"]["output_dir"] = str(run_dir / "trainer_out")
     if "gate" in cfg:
-        cfg["gate"]["resume"] = False         # Kafka offsets are not part of a resumable state: a failed Kafka run starts again from the beginning
+        cfg["gate"]["resume"] = False         # kept as the pre-registered Kafka runs were made: a failed Kafka run starts again from the beginning (trainer resume through Kafka now exists: training.run_state / gate.resume with consumer_offsets, see scripts/kafka_resume_smoke.py)
         cfg["gate"]["save_run_state"] = False
         for p in cfg["gate"]["policies"]:
-            p["publish"] = p["name"] == PUBLISHER
+            p["publish"] = p["name"] == publisher
     return cfg
 
 
@@ -549,6 +549,7 @@ class LiveSettings:
     settle_timeout_s: float = 180.0
     kafka_home: Optional[str] = None
     keep_broker: bool = False
+    publisher: str = PUBLISHER          # the policy whose approved versions are sent to the server; the clean-stream latency test uses A_no_gate (every candidate, many promotions)
 
 
 def _prompts_from_stream(stream: Path, template: str, n: int = 40) -> List[str]:
@@ -594,7 +595,7 @@ def run_live(work: Path, run_dir: Path, base_cfg: Dict[str, Any], stream: Path, 
     t0 = time.time()
     try:
         port = free_port(settings.server_port)
-        cfg = live_config(base_cfg, stream=stream, run_dir=run_dir, bootstrap=broker.bootstrap, rid=rid, port=port, server_device=device)
+        cfg = live_config(base_cfg, stream=stream, run_dir=run_dir, bootstrap=broker.bootstrap, rid=rid, port=port, server_device=device, publisher=settings.publisher)
         cfg_path = live / "live_config.yaml"
         import yaml
         cfg_path.write_text(yaml.safe_dump(cfg, sort_keys=True), encoding="utf-8")
@@ -641,7 +642,7 @@ def run_live(work: Path, run_dir: Path, base_cfg: Dict[str, Any], stream: Path, 
         train_wall = time.time() - t_train
         log(f"[live] trainer finished after {train_wall / 60:.1f} min; waiting for the server to apply the last approved version")
         last_approved = None
-        dec = [d for d in _jsonl(run_dir / "gate" / "gate_decisions.jsonl") if d.get("policy") == PUBLISHER and d.get("promoted")]
+        dec = [d for d in _jsonl(run_dir / "gate" / "gate_decisions.jsonl") if d.get("policy") == settings.publisher and d.get("promoted")]
         if dec:
             last_approved = dec[-1]["version"]
 

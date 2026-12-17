@@ -10,7 +10,7 @@ from typing import Any, Dict, List, Optional
 class Preset:
     id: str
     title: str
-    task: str                           # imdb | gsm8k | e2e | alpaca
+    task: str                           # imdb | yelp | gsm8k | e2e | alpaca
     model: str
     objective: str                      # classification | sft
     max_seq_length: int
@@ -29,6 +29,12 @@ class Preset:
     lora_dropout: float = 0.05
     few_shot_k: int = 0                 # examples shown to the UNTUNED base model as a fair baseline (taken from the training rows, never the evaluation rows)
     few_shot_max_chars: int = 600       # long inputs in the examples are cut to this many characters
+    num_beams: int = 1                  # 1 = greedy decoding (every older preset); >1 = beam search
+    length_penalty: float = 1.0
+    no_repeat_ngram_size: int = 0
+    eval_split: str = "validation"      # e2e: which upstream split is scored ("test" for the paper comparison)
+    unique_mr: bool = False             # e2e: one evaluation row per distinct meaning representation, carrying ALL its references (the way the task is scored officially)
+    lora_targets: Optional[tuple] = None  # None = the executor's default (all linear layers); a tuple names the modules to adapt
     est_minutes_t4: str = "not measured"
     notes: str = ""
 
@@ -40,6 +46,8 @@ class Preset:
 PRESETS: Dict[str, Preset] = {p.id: p for p in [
     Preset("imdb-distilgpt2", "IMDb sentiment, DistilGPT-2 + LoRA", "imdb", "distilgpt2", "classification", 512, 1000, 8, 2, 3e-4, 1000, 6,
            few_shot_k=4, few_shot_max_chars=300, est_minutes_t4="MEASURED 6.7 min on a T4 (first run, before the few-shot baseline was added)", notes="Binary label generated as a word; metrics: accuracy, macro-F1, MCC with Wilson CI; base vs tuned on the same 1,000 test reviews."),
+    Preset("yelp-distilgpt2", "Yelp polarity sentiment, DistilGPT-2 + LoRA", "yelp", "distilgpt2", "classification", 512, 1000, 8, 2, 3e-4, 1000, 6,
+           few_shot_k=4, few_shot_max_chars=300, est_minutes_t4="NOT MEASURED (same shape as the IMDb preset)", notes="Second binary-sentiment dataset, used for the gate operating curve (credibility test 4); not part of the benchmark campaigns."),
     Preset("gsm8k-qwen0.5b", "GSM8K math word problems, Qwen2.5-0.5B + LoRA", "gsm8k", "Qwen/Qwen2.5-0.5B", "sft", 512, 400, 4, 4, 2e-4, 300, 256,
            few_shot_k=4, est_minutes_t4="MEASURED 18.6 min on a T4 (first run, before the few-shot baseline was added)", notes="Exact numeric answer after the reasoning; 300 test problems, greedy decoding."),
     Preset("gsm8k-qwen1.5b", "GSM8K math word problems, Qwen2.5-1.5B + LoRA", "gsm8k", "Qwen/Qwen2.5-1.5B", "sft", 512, 300, 2, 8, 2e-4, 300, 256,
@@ -47,6 +55,12 @@ PRESETS: Dict[str, Preset] = {p.id: p for p in [
            notes="Same protocol as the 0.5B preset with a larger model; gradient checkpointing keeps it inside 15 GB."),
     Preset("e2e-gpt2-medium", "E2E NLG restaurant descriptions, GPT-2 medium + LoRA", "e2e", "gpt2-medium", "sft", 160, 600, 16, 1, 3e-4, 400, 80,
            few_shot_k=3, est_minutes_t4="MEASURED 7.8 min on a T4 (first run, before the few-shot baseline was added)", notes="Meaning representation to text; single-reference BLEU/ROUGE-L/chrF plus a simple slot-value check on 400 validation inputs."),
+    Preset("e2e-lora-paper", "E2E NLG, GPT-2 medium + LoRA, the LoRA paper's recipe (reproduction attempt)", "e2e", "gpt2-medium", "sft", 160, 13144, 16, 1, 2e-4, 0, 80,
+           lora_r=4, lora_alpha=32, lora_dropout=0.1, lora_targets=("c_attn",), num_beams=10, length_penalty=0.8, no_repeat_ngram_size=4, eval_split="test", unique_mr=True,
+           est_minutes_t4="NOT MEASURED (estimate 120-200 min on an L4, longer on a T4)",
+           notes="5 epochs over all 42,061 training pairs (13,144 steps of 16), r=4, alpha 32, lr 2e-4, beam search 10, length penalty 0.8, no-repeat-ngram 4, scored on the unique test MRs "
+                 "with all their references. Differences from the paper (batch 16 not 8, fused c_attn instead of Wq and Wv, no label smoothing or weight decay, 2% of the training pairs "
+                 "held out as a dev set, sacreBLEU instead of the official toolkit) are listed in the report."),
     Preset("gsm8k-qwen3b-qlora", "GSM8K math word problems, Qwen2.5-3B + QLoRA (4-bit)", "gsm8k", "Qwen/Qwen2.5-3B", "sft", 512, 200, 2, 8, 2e-4, 200, 256,
            precision="nf4", gradient_checkpointing=True, few_shot_k=4, est_minutes_t4="NOT MEASURED (planning guess 40-70 min)",
            notes="4-bit NormalFloat base weights with fp16 LoRA adapters (QLoRA). The point is the memory and speed at a model size that does not fit in fp16 LoRA on a T4, "
@@ -68,7 +82,8 @@ def get_preset(pid: str) -> Preset:
 def quick_variant(p: Preset) -> Preset:
     """A few minutes on a laptop CPU or a free GPU: same code path, far fewer steps and rows. Numbers are a smoke check, not a result."""
     steps = min(p.max_steps, 30)
-    return replace(p, id=p.id + ":quick", title=p.title + " (quick)", max_steps=steps, batch_size=min(p.batch_size, 4), grad_accum=1, eval_rows=min(p.eval_rows, 40),
+    return replace(p, id=p.id + ":quick", title=p.title + " (quick)", max_steps=steps, batch_size=min(p.batch_size, 4), grad_accum=1, eval_rows=min(p.eval_rows or 40, 40),
+                   num_beams=min(p.num_beams, 2),
                    max_new_tokens=min(p.max_new_tokens, 96 if p.task == "gsm8k" else p.max_new_tokens), train_rows=None, few_shot_k=min(p.few_shot_k, 2), est_minutes_t4="1-3 (quick)")
 
 
@@ -79,7 +94,7 @@ def build_config(p: Preset, *, device: Optional[str] = None, precision: Optional
         "model": {"name": p.model, "precision": prec, "max_seq_length": p.max_seq_length, **({"device": device} if device else {})},
         "dataset": {"name": "inline"},
         "preprocessing": {"prompt_template": "{{ input }}", "response_template": " {{ target }}"},
-        "lora": {"r": p.lora_r, "alpha": p.lora_alpha, "dropout": p.lora_dropout},
+        "lora": {"r": p.lora_r, "alpha": p.lora_alpha, "dropout": p.lora_dropout, **({"target_modules": list(p.lora_targets)} if p.lora_targets else {})},
         "objective": {"type": p.objective, "label_masking": p.label_masking},
         "training": {"batch_size": p.batch_size, "gradient_accumulation_steps": p.grad_accum, "learning_rate": p.learning_rate, "max_steps": p.max_steps,
                      "logging_steps": max(1, p.max_steps // 40), "gradient_checkpointing": p.gradient_checkpointing,

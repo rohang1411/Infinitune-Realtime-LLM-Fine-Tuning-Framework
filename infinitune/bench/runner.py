@@ -85,10 +85,11 @@ def _evaluate(net, tok, p: Preset, cfg, rows, device, label: str, gen_batch: int
             max_prompt = len(pre_ids) + budget + 8
         else:
             prompts, max_prompt = bodies, budget
-        gen_info = {"max_prompt_tokens": max_prompt, "question_token_budget": budget, "max_new_tokens": p.max_new_tokens, "decoding": "greedy", "batch_size": gen_batch,
+        gen_info = {"max_prompt_tokens": max_prompt, "question_token_budget": budget, "max_new_tokens": p.max_new_tokens, "decoding": "greedy" if p.num_beams <= 1 else f"beam search, {p.num_beams} beams, length penalty {p.length_penalty}, no-repeat-ngram {p.no_repeat_ngram_size}", "batch_size": gen_batch,
                     "few_shot_prefix_tokens": len(pre_ids) if prefix else 0}
         _say(f"generating {len(prompts)} outputs with the {label} model")
-        raw_outputs = generate_texts(net, tok, prompts, max_prompt_tokens=max_prompt, max_new_tokens=p.max_new_tokens, batch_size=gen_batch, device=device)
+        raw_outputs = generate_texts(net, tok, prompts, max_prompt_tokens=max_prompt, max_new_tokens=p.max_new_tokens, batch_size=gen_batch, device=device,
+                                    num_beams=p.num_beams, length_penalty=p.length_penalty, no_repeat_ngram_size=p.no_repeat_ngram_size)
         outputs = [T.clean_output(p.task, o) for o in raw_outputs]
         primary, per_row, metrics = T.SCORERS[p.task](rows, outputs)
     return {"primary_metric": primary, "metrics": metrics, "per_row": per_row, "outputs": outputs, "raw_outputs": raw_outputs, "seconds": time.perf_counter() - t0, "generation": gen_info}

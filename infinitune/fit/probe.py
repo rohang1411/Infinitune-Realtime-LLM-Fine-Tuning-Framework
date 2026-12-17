@@ -90,7 +90,8 @@ def probe(raw_config: Dict[str, Any], *, steps: int = 3, max_rows: int = 200, lo
     rec = {"status": "ok", "ts": time.time(), "machine_key": machine_key(machine), "model": raw_config["model"]["name"], "config_hash": chk["config_hash"],
            "predicted_gb": round(predicted, 4), "measured_gb": round(res["peak_gb"], 4), "ratio": round(res["peak_gb"] / predicted, 4) if predicted else None,
            "step_seconds_median": res["step_seconds_median"], "tokens_per_second": res["tokens_per_second"], "steps": steps, "probe_seconds": time.time() - t0,
-           "loss_path": res["loss_path"], "device": res["device"], "precision": res["precision"], "profile_note": profile_note}
+           "loss_path": res["loss_path"], "device": res["device"], "precision": res["precision"], "profile_note": profile_note,
+           "measure": res.get("measure"), "peak_rss_gb": res.get("peak_rss_gb"), "verdict": chk["advice"].get("verdict")}
     if log is not None:
         append_log(log, rec)
         rec["calibration"] = load_calibration(log, rec["machine_key"]).__dict__

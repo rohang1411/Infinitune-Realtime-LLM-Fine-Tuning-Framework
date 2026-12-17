@@ -37,6 +37,9 @@ from infinitune.provenance import Provenance
 
 GATE_RESULT_VERSION = 2                # 2: per-example scores are kept, the gate margin is a setting, and the result carries an offline margin sweep
 PRESET = "imdb-distilgpt2"
+DATASETS = {"imdb-distilgpt2": "stanfordnlp/imdb (train split for training rows, test split for the trusted rows)",
+            "yelp-distilgpt2": "Yelp/yelp_polarity (train split for training rows, test split for the trusted rows)"}
+DATASET_SHORT = {"imdb-distilgpt2": "IMDb", "yelp-distilgpt2": "Yelp polarity"}
 CYCLE_STEPS = 180                       # 180 steps x batch 8 = 1,440 rows per cycle; 16 disjoint chunks fit in IMDb's 25,000 training reviews
 CYCLE_BATCH = 8
 N_EVAL = 500                            # trusted, balanced, from the test split
@@ -149,8 +152,12 @@ def render_report(res: Dict[str, Any]) -> str:
 
 def run_gate_cycles(root: Path, *, device: Optional[str] = None, precision: Optional[str] = None, seed: int = T.SEED, reps: int = 3, levels: Sequence[Level] = LEVELS,
                     steps: int = CYCLE_STEPS, n_eval: int = N_EVAL, margin: float = 0.0, quick: bool = False, budget_minutes: Optional[float] = None, loaders: Optional[Dict[str, Callable]] = None,
-                    tokenizer=None, model=None, name: Optional[str] = None) -> Dict[str, Any]:
-    """Run the plan above; resumable (a finished cycle is read back from ``cycles.jsonl``). Returns the dict written to ``gate_result.json``."""
+                    tokenizer=None, model=None, name: Optional[str] = None, preset_id: str = PRESET, eval_seed: int = T.SEED, exclude_eval_rows: Optional[Sequence[Dict[str, Any]]] = None,
+                    max_pool_rows: int = 24000) -> Dict[str, Any]:
+    """Run the plan above; resumable (a finished cycle is read back from ``cycles.jsonl``). Returns the dict written to ``gate_result.json``.
+    ``preset_id`` picks the dataset and model (imdb-distilgpt2 or yelp-distilgpt2). ``eval_seed`` and ``exclude_eval_rows`` choose trusted rows that were not used before (the operating-curve
+    study draws 1,000 rows with another seed and removes any review that was ever in an earlier trusted set); ``max_pool_rows`` caps how many training rows are loaded (cycles reuse a chunk
+    of the pool only after it is used up; the result records ``pool_reused``)."""
     from infinitune.bench.env import capture_environment
     from infinitune.config import resolve
     from infinitune.eval.gate import GateConfig, ModelRegistry
@@ -160,11 +167,12 @@ def run_gate_cycles(root: Path, *, device: Optional[str] = None, precision: Opti
 
     if quick:
         steps, n_eval, reps = min(steps, 12), min(n_eval, 40), min(reps, 1)
-    base_p = get_preset(PRESET)
+    base_p = get_preset(preset_id)
     n_chunks = 1 + len(levels) * reps
     rows_per_cycle = steps * CYCLE_BATCH
-    p = replace(base_p, max_steps=steps, batch_size=CYCLE_BATCH, grad_accum=1, eval_rows=n_eval, train_rows=min(rows_per_cycle * n_chunks, 24000), few_shot_k=0)
-    name = name or f"gate_{PRESET}" + (f"__margin{margin}" if margin else "") + (f"__seed{seed}" if seed != 42 else "") + ("_quick" if quick else "")      # another seed must not resume from these cycles
+    n_ask = n_eval + (60 if exclude_eval_rows else 0)               # a few extra, so removing earlier rows still leaves n_eval
+    p = replace(base_p, max_steps=steps, batch_size=CYCLE_BATCH, grad_accum=1, eval_rows=n_ask, train_rows=min(rows_per_cycle * n_chunks, max_pool_rows), few_shot_k=0)
+    name = name or f"gate_{preset_id}" + (f"__margin{margin}" if margin else "") + (f"__seed{seed}" if seed != 42 else "") + ("_quick" if quick else "")      # another seed must not resume from these cycles
     out_dir = Path(root) / "bench" / name
     out_dir.mkdir(parents=True, exist_ok=True)
     store_dir = Path(root) / "gate_store" / name                  # outside bench/, so the big per-run folders are not in the results zip
@@ -172,7 +180,17 @@ def run_gate_cycles(root: Path, *, device: Optional[str] = None, precision: Opti
     dev = _device(device)
     gate = GateConfig(primary="auto", min_n=min(200, n_eval), alpha=0.05, noninferiority_margin=margin, draws=1000, seed=0)
     t0 = time.time()
-    pool, trusted = T.load_task(p, seed, loaders)
+    pool, trusted = T.load_task(p, seed, loaders, eval_seed=eval_seed)
+    removed = 0
+    if exclude_eval_rows:
+        seen = {r["input"] for r in exclude_eval_rows}
+        kept = [r for r in trusted if r["input"] not in seen]
+        removed = len(trusted) - len(kept)
+        trusted = kept[:n_eval]
+        if len(trusted) < n_eval:
+            raise RuntimeError(f"only {len(trusted)} trusted rows remain after removing earlier evaluation rows (wanted {n_eval})")
+    else:
+        trusted = trusted[:n_eval]
     pool_reused = len(pool) < rows_per_cycle * n_chunks
     chunk = lambda i: [pool[(i * rows_per_cycle + j) % len(pool)] for j in range(rows_per_cycle)]            # noqa: E731
     eval_sha = _fingerprint(trusted)
@@ -182,7 +200,7 @@ def run_gate_cycles(root: Path, *, device: Optional[str] = None, precision: Opti
                                             sort_keys=True, default=str).encode()).hexdigest()
     res: Dict[str, Any] = {"status": "incomplete", "kind": "gate_cycles", "gate_result_version": GATE_RESULT_VERSION, "name": name, "quick": quick, "seed": seed, "device": dev,
                            "environment": capture_environment(), "provenance": Provenance.capture(seed=seed, config_hash=config_hash, n=len(trusted)).to_dict(),
-                           "config": {"preset": PRESET, "model": p.model, "dataset": "stanfordnlp/imdb (train split for training rows, test split for the trusted rows)",
+                           "config": {"preset": preset_id, "model": p.model, "dataset": DATASETS.get(preset_id, preset_id), "eval_seed": eval_seed, "eval_rows_removed_as_seen_before": removed,
                                       "steps_per_cycle": steps, "undertrained_steps": next((int(lv.value) for lv in levels if lv.kind == "undertrained"), None),
                                       "rows_per_cycle": rows_per_cycle, "n_eval": len(trusted), "reps": reps, "levels": [asdict(lv) for lv in levels], "gate": asdict(gate),
                                       "resolved": base_cfg, "config_hash": config_hash, "eval_rows_sha": eval_sha, "pool_reused": pool_reused, "pool_rows": len(pool)},

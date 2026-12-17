@@ -29,6 +29,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence
 
 from infinitune.streaming import analysis as A
+from infinitune.streaming import injections as J
 from infinitune.streaming import pools as P
 from infinitune.streaming import prep as R
 from infinitune.streaming import probe as PR
@@ -38,6 +39,9 @@ EXPERIMENT_ID = "gate-stream-huffpost-v1"
 STATIC_PREREG = "docs/ImplementationPlan/PREREG-gate-stream.md"
 EXPERIMENT_ID_V2 = "gate-stream-huffpost-v2"
 STATIC_PREREG_V2 = "docs/ImplementationPlan/PREREG-gate-stream-v2.md"
+EXPERIMENT_ID_CLEAN = "gate-stream-huffpost-clean-v1"
+STATIC_PREREG_CLEAN = "docs/ImplementationPlan/PREREG-clean-stream.md"
+CLEAN_SEEDS = (51, 52, 53)
 V1_SEEDS = (42, 43, 44)
 V2_OVERHEAD_H = 0.25                  # setup, model download, preflight and speed probe, as a share of the budget guard's prediction
 STOPPED = 3
@@ -83,7 +87,7 @@ class Settings:
     cleanup_every_steps: int = 1       # SPEED setting: garbage collection and GPU cache emptying every N steps (1 = the pre-registered runs' behaviour)
     speed: str = "off"                 # "auto": measure the speed settings on this machine first and adopt the same-maths ones that are clearly faster; "off": use the settings as written
     exploratory_arms: bool = False     # Kafka run only: two extra SHADOW arms with looser anchor margins (post-hoc, exploratory; they never publish)
-    design: str = "v1"                 # "v1": the first pre-registration (fixed anchor); "v2": the confirmation run with a moving "recent past" anchor (PREREG-gate-stream-v2.md)
+    design: str = "v1"                 # "v1": the first pre-registration (fixed anchor); "v2": the confirmation run with a moving "recent past" anchor (PREREG-gate-stream-v2.md); "clean": no injected damage, frozen / yearly / continual / gated (PREREG-clean-stream.md)
     inherit_prereg: str = "reports/studies/gate-stream-huffpost-v1/main_run/prereg.json"      # v2: the frozen first pre-registration whose margins, R and drift probe are reused
     wide_anchor_margin: float = 0.20   # v2: anchor margin of the exploratory arm G (fixed anchor, wide margin); chosen after the first experiment, reported descriptively
     lagged_width_days: int = 365       # v2: width of the moving recent-past window used by arm F
@@ -188,8 +192,56 @@ def _data_fingerprint(work: Path, stream_name: Optional[str] = None) -> Dict[str
     fp = {"prep_manifest_sha256": P.file_sha256(work / "data" / "prep_manifest.json"), "raw_sha256": man["raw_sha256"]}
     if stream_name:
         fp["stream"] = stream_name
-        fp["stream_sha256"] = man["files"][f"streams/{stream_name}.jsonl"]["sha256"]
+        if stream_name.startswith("clean_seed"):
+            fp["stream_sha256"] = _clean_manifest(work)["files"][f"clean_streams/{stream_name}.jsonl"]["sha256"]
+            fp["clean_manifest_sha256"] = P.file_sha256(work / "data" / "clean_manifest.json")
+        else:
+            fp["stream_sha256"] = man["files"][f"streams/{stream_name}.jsonl"]["sha256"]
     return fp
+
+
+# ------------------------------------------------------------------------------------------------ clean design (no injected damage)
+def _clean_manifest(work: Path) -> Dict[str, Any]:
+    return json.loads((work / "data" / "clean_manifest.json").read_text(encoding="utf-8"))
+
+
+def stream_name(s: Settings, seed: int) -> str:
+    return f"clean_seed{seed}" if s.design == "clean" else f"main_seed{seed}"
+
+
+def stream_path(work: Path, s: Settings, seed: int) -> Path:
+    return work / "data" / ("clean_streams" if s.design == "clean" else "streams") / f"{stream_name(s, seed)}.jsonl"
+
+
+def sidecar_path(work: Path, s: Settings, seed: int) -> Path:
+    return stream_path(work, s, seed).with_suffix(".injections.json")
+
+
+def stage_clean_streams(work: Path, s: Settings, log=print) -> Dict[str, Any]:
+    """Streams WITHOUT injected damage: the clean training rows of the prepared data in date order, order inside a day shuffled by the seed. The sidecar says 'no damaged windows'.
+    The files are hashed in their own manifest (the prepared data's manifest is left untouched)."""
+    train = [json.loads(ln) for ln in (work / "data" / "streams" / "train_clean.jsonl").read_text(encoding="utf-8").splitlines() if ln.strip()]
+    out = work / "data" / "clean_streams"
+    out.mkdir(parents=True, exist_ok=True)
+    files: Dict[str, Any] = {}
+    for seed in s.seeds:
+        rows = J.shuffle_within_day(train, seed)
+        sha = P.write_jsonl(out / f"clean_seed{seed}.jsonl", rows)
+        side = {"windows": [], "changed": [], "note": "clean stream: no injected damage"}
+        (out / f"clean_seed{seed}.injections.json").write_text(json.dumps(side, indent=1, sort_keys=True), encoding="utf-8")
+        files[f"clean_streams/clean_seed{seed}.jsonl"] = {"sha256": sha, "rows": len(rows), "seed": seed}
+    man = {"kind": "gate_stream_clean_streams_v1", "source": "streams/train_clean.jsonl", "source_sha256": _prep(work)["files"]["streams/train_clean.jsonl"]["sha256"], "seeds": list(s.seeds), "files": files}
+    (work / "data" / "clean_manifest.json").write_text(json.dumps(man, indent=2, sort_keys=True), encoding="utf-8")
+    log(f"[clean] wrote {len(files)} clean streams under {out}")
+    return man
+
+
+def verify_clean_streams(work: Path) -> None:
+    man = _clean_manifest(work)
+    for name, meta in man["files"].items():
+        p = work / "data" / name
+        if not p.is_file() or P.file_sha256(p) != meta["sha256"]:
+            raise ValueError(f"clean stream {name} is missing or changed after it was written")
 
 
 # ------------------------------------------------------------------------------------------------ stages
@@ -532,7 +584,51 @@ def stage_freeze_v2(work: Path, s: Settings, log=print) -> Dict[str, Any]:
     return pre
 
 
+def clean_schedule(work: Path, s: Settings) -> Dict[str, int]:
+    """The frozen and yearly arms are scheduled from the stream itself: first promotion at the first check on/after 2014-01-01 (the models have then seen all of 2012-2013), a
+    yearly update every n_eval_steps / 4 steps (2014-2017 is four years), rounded to the check interval."""
+    man = _prep(work)
+    first = int(man["eval_start_step"])
+    year = max(s.every_k_steps, int(round(man["n_eval_steps"] / 4 / s.every_k_steps)) * s.every_k_steps)
+    return {"first_at": first, "yearly_every": year}
+
+
+def stage_freeze_clean(work: Path, s: Settings, log=print) -> Dict[str, Any]:
+    """Pre-registration of the clean-stream test: margins come from the frozen first pre-registration (verified by its hash); seeds are new; no probe, no calibration, no injections."""
+    v1_path = Path(s.inherit_prereg)
+    if not v1_path.is_absolute():
+        v1_path = repo_root() / v1_path
+    v1 = A.load_prereg(v1_path)
+    SP.require_same_experiment(s, v1)
+    used = sorted(set(s.seeds) & (set(V1_SEEDS) | set(v1.get("seeds", [])) | {45, 46, 47}))
+    if used:
+        raise SystemExit(f"the clean-stream test needs NEW seeds; {used} were used by an earlier experiment")
+    data_check = _same_data_as_v1(work, v1_path, log)
+    static = repo_root() / STATIC_PREREG_CLEAN
+    if not static.is_file():
+        raise SystemExit(f"{STATIC_PREREG_CLEAN} is missing: the clean-stream test must be written down before it runs")
+    sch = clean_schedule(work, s)
+    c = v1["margins"]["C_two_set"]
+    body = {"experiment": EXPERIMENT_ID_CLEAN, "design": "clean", "frozen_at": time.strftime("%Y-%m-%d %H:%M:%S"), "static_document": STATIC_PREREG_CLEAN,
+            "static_document_sha256": P.file_sha256(static),
+            "inherits": {"prereg": str(s.inherit_prereg), "sha256": v1["sha256"], "what": "margins of the gated arms; nothing is re-measured"},
+            "margins": {"A_no_gate": None, "C_two_set": {**c, "inherited": True}, "D_fresh_only": {**v1["margins"]["D_fresh_only"], "inherited": True},
+                        "S_frozen": {"schedule": {"first_at": sch["first_at"], "every": 0}, "note": "no evidence is used; one promotion at the first check on/after 2014-01-01, never again"},
+                        "Y_yearly": {"schedule": {"first_at": sch["first_at"], "every": sch["yearly_every"]}, "note": "no evidence is used; a scheduled update about once per stream year. A shadow policy over the continually trained adapter, NOT a from-scratch retrain"}},
+            "R": v1["R"], "seeds": list(s.seeds), "every_k_steps": s.every_k_steps, "records_per_step": s.records_per_step, "alpha": s.alpha, "draws": s.draws,
+            "n_fresh": s.n_fresh, "n_anchor": s.n_anchor, "multiplicity": s.multiplicity, "settings": dataclasses.asdict(s), "data_check_vs_v1": data_check,
+            "schedule": sch, "prep_manifest_sha256": P.file_sha256(work / "data" / "prep_manifest.json"), "clean_manifest_sha256": P.file_sha256(work / "data" / "clean_manifest.json"),
+            "code_commit": git_commit(), "primary_endpoint": "mean served accuracy over the evaluation segment (2014-2017), paired by check, per seed",
+            "design_note": "designed after the first two experiments; the streams contain NO injected damage, so the test asks what the gated arms never showed: does continual updating beat a frozen or scheduled model on ordinary drift"}
+    pre = A.freeze_prereg(work / "prereg.json", body)
+    log(f"[freeze] clean-stream pre-registration {pre['sha256'][:16]} written to {work / 'prereg.json'} (schedule {sch})")
+    _mark(work, "freeze", {"sha256": pre["sha256"]})
+    return pre
+
+
 def stage_freeze(work: Path, s: Settings, log=print) -> Dict[str, Any]:
+    if s.design == "clean":
+        return stage_freeze_clean(work, s, log)
     if s.design == "v2":
         return stage_freeze_v2(work, s, log)
     cal = json.loads((work / "calibration" / "calibration_result.json").read_text())
@@ -558,6 +654,13 @@ EXPLORATORY_ANCHOR_MARGINS = (0.05, 0.10)
 
 def arm_policies(pre: Dict[str, Any], ablation_d: bool, exploratory: bool = False) -> List[Dict[str, Any]]:
     m = pre["margins"]
+    if pre.get("design") == "clean":
+        sc = m["S_frozen"]["schedule"], m["Y_yearly"]["schedule"]
+        return [{"name": "A_no_gate", "type": "publish_all", "publish": True},
+                {"name": "C_two_set", "type": "two_set", "m_f": m["C_two_set"]["m_f"], "m_a": m["C_two_set"]["m_a"]},
+                {"name": "D_fresh_only", "type": "fresh_only", "m_f": m["D_fresh_only"]["m_f"], "m_a": m["D_fresh_only"]["m_f"]},
+                {"name": "S_frozen", "type": "schedule", "first_at": sc[0]["first_at"], "every": sc[0]["every"]},
+                {"name": "Y_yearly", "type": "schedule", "first_at": sc[1]["first_at"], "every": sc[1]["every"]}]
     if pre.get("design") == "v2":        # A, C (first experiment's rule, for reference), D, F (moving recent-past anchor: the arm under test), G (exploratory wide margin)
         pol = [{"name": "A_no_gate", "type": "publish_all", "publish": True},
                {"name": "C_two_set", "type": "two_set", "m_f": m["C_two_set"]["m_f"], "m_a": m["C_two_set"]["m_a"]}]
@@ -581,8 +684,8 @@ def stage_main(work: Path, s: Settings, seed: int, log=print) -> Dict[str, Any]:
     SP.require_same_experiment(s, pre, seed=seed)
     run = work / "runs" / f"seed_{seed}"
     gate = gate_block(s, work, arm_policies(pre, s.ablation_d), run / "gate")
-    cfg = trainer_config(s, work, work / "data" / "streams" / f"main_seed{seed}.jsonl", run_dir=run, seed=seed, gate=gate)
-    meta = _run_with_meta(work, s, run, f"main_seed{seed}", seed, cfg, transport="in_process", prereg_sha=pre["sha256"], extra={"arms": [p["name"] for p in gate["policies"]]})
+    cfg = trainer_config(s, work, stream_path(work, s, seed), run_dir=run, seed=seed, gate=gate)
+    meta = _run_with_meta(work, s, run, stream_name(s, seed), seed, cfg, transport="in_process", prereg_sha=pre["sha256"], extra={"arms": [p["name"] for p in gate["policies"]]})
     log(f"[main] seed {seed} done: wall {meta['total_wall_s'] / 60:.1f} min, gate {meta['gate_wall_s'] / 60:.1f} min, peak GPU {meta.get('peak_gpu_gb')} GB")
     _mark(work, f"main_seed{seed}")
     return meta
@@ -600,7 +703,7 @@ def stage_kafka(work: Path, s: Settings, seed: int, ls: Any = None, log=print) -
     if meta_path.is_file() and json.loads(meta_path.read_text()).get("status") == "done":
         log(f"[kafka] seed {seed} already finished: {meta_path}")
         return json.loads(meta_path.read_text())
-    stream = work / "data" / "streams" / f"main_seed{seed}.jsonl"
+    stream = stream_path(work, s, seed)
     n_rows = sum(1 for ln in stream.open(encoding="utf-8") if ln.strip())
     gate = gate_block(s, work, arm_policies(pre, s.ablation_d, exploratory=s.exploratory_arms), run / "gate")
     base = trainer_config(s, work, stream, run_dir=run, seed=seed, gate=gate)
@@ -611,7 +714,7 @@ def stage_kafka(work: Path, s: Settings, seed: int, ls: Any = None, log=print) -
         run.mkdir(parents=True, exist_ok=True)
         _write_meta(meta_path, {"status": "failed", "error": str(exc)[-4000:], "started": t_start, "seed": seed, "transport": "kafka"})
         raise
-    verdict = KL.verify_live(run, expected_training_records=n_rows)
+    verdict = KL.verify_live(run, publisher=ls.publisher, expected_training_records=n_rows)
     topic_ok = info["training_topic_records"] == n_rows + 2        # the rows, the producer's verification message and its end-of-stream marker
     verdict["checks"].append({"id": "V7b", "ok": topic_ok, "what": "the training topic holds every stream row plus the two control messages",
                               "records_on_topic": info["training_topic_records"], "expected": n_rows + 2})
@@ -621,23 +724,27 @@ def stage_kafka(work: Path, s: Settings, seed: int, ls: Any = None, log=print) -
     c_quality: Any
     all_policies: Dict[str, Any] = {}
     try:
-        side = json.loads((work / "data" / "streams" / f"main_seed{seed}.injections.json").read_text())
+        side = json.loads(sidecar_path(work, s, seed).read_text())
         gr = A.load_run(run)
         n_labels = len(_prep(work)["labels"])
-        c_quality = A.arm_metrics(gr, KL.PUBLISHER, side, pre["R"], s.every_k_steps, s.records_per_step, n_labels)
+        c_quality = A.arm_metrics(gr, ls.publisher, side, pre["R"], s.every_k_steps, s.records_per_step, n_labels)
         for pol in sorted({d["policy"] for d in gr.decisions if d.get("policy") not in (None, "record_only")}):
-            m = c_quality if pol == KL.PUBLISHER else A.arm_metrics(gr, pol, side, pre["R"], s.every_k_steps, s.records_per_step, n_labels)
+            m = c_quality if pol == ls.publisher else A.arm_metrics(gr, pol, side, pre["R"], s.every_k_steps, s.records_per_step, n_labels)
             all_policies[pol] = {k: m[k] for k in ("n_checks", "mean_served_acc", "mean_served_acc_in_tainted_spans", "mean_served_acc_outside_tainted_spans", "promotions", "refusals",
                                                    "false_promotions", "false_refusals", "damage_exposure_checks", "steps_since_promotion_max")}
     except (A.AnalysisError, KeyError, ValueError, OSError) as exc:      # recorded in the report, never hidden
         c_quality = {"unavailable": f"{type(exc).__name__}: {exc}"}
     meta = {"seed": seed, "transport": "kafka", "prereg_sha256": pre["sha256"], "config": __import__("yaml").safe_load(Path(info["config_path"]).read_text()),
-            "data_fingerprint": _data_fingerprint(work, f"main_seed{seed}"), "environment": environment(), "git_commit": git_commit(), "status": "done",
+            "data_fingerprint": _data_fingerprint(work, stream_name(s, seed)), "environment": environment(), "git_commit": git_commit(), "status": "done",
             "segments": [{"wall_s": info["wall_s"], "finished": time.strftime("%Y-%m-%d %H:%M:%S")}], "total_wall_s": info["wall_s"], "train_wall_s": info["train_wall_s"],
-            "settings": dataclasses.asdict(s), "live": info, "started": t_start, "verification_passed": verdict["passed"], "publisher": KL.PUBLISHER}
+            "settings": dataclasses.asdict(s), "live": info, "started": t_start, "verification_passed": verdict["passed"], "publisher": ls.publisher}
     _write_meta(meta_path, meta)
     (run / "live" / "verification.json").write_text(json.dumps({"verdict": verdict, "equivalence_with_in_process": equivalence, "publisher_quality": c_quality, "all_policies": all_policies}, indent=1, default=str), encoding="utf-8")
     (run / "LIVE_REPORT.md").write_text(render_live_report(seed, pre, meta, verdict, equivalence, c_quality, all_policies), encoding="utf-8")
+    if ls.publisher != KL.PUBLISHER:         # a run made for the propagation test: time every promotion (infinitune/credibility/propagation.py)
+        from infinitune.credibility import propagation as PG
+        pg = PG.run(run / "live", run / "propagation", label=f"seed {seed}, publisher {ls.publisher}")
+        log(f"[kafka] propagation over {pg.get('n_promotions')} promotions: {'PASS' if pg.get('passed') else 'FAIL'}; report {run / 'propagation' / 'report.md'}")
     log(f"[kafka] seed {seed}: verification {'PASSED' if verdict['passed'] else 'FAILED'} ({sum(c['ok'] for c in verdict['checks'])}/{len(verdict['checks'])} checks); report {run / 'LIVE_REPORT.md'}")
     _mark(work, f"kafka_seed{seed}", {"passed": verdict["passed"]})
     return meta
@@ -838,7 +945,52 @@ def stage_all_v2(work: Path, raw: Optional[Path], s: Settings, log=print) -> int
     return 0
 
 
+def stage_all_clean(work: Path, raw: Optional[Path], s: Settings, log=print) -> int:
+    """The clean-stream test: prepare (same data, new seeds), clean streams, preflight, pre-registration inheriting the margins, the seeds (with the budget guard after the first), the analysis."""
+    work.mkdir(parents=True, exist_ok=True)
+    (work / "EXPERIMENT.txt").write_text("clean\n", encoding="utf-8")
+    if not _stage_done(work, "prepare"):
+        if raw is None:
+            raise SystemExit("--raw is required for the first run (the downloaded HuffPost file)")
+        stage_prepare(work, raw, s, log)
+        _mark(work, "prepare")
+    if not _stage_done(work, "clean_streams"):
+        stage_clean_streams(work, s, log)
+        _mark(work, "clean_streams")
+    verify_clean_streams(work)
+    if not _stage_done(work, "preflight"):
+        pf = stage_preflight(work, s, log)
+        if not pf["ok"]:
+            log("[all] STOPPED by the preflight: " + "; ".join(f"{c['check']}: {c['detail']}" for c in pf["checks"] if not c["ok"]))
+            return FAILED_PREFLIGHT
+    if s.speed == "auto":
+        if not _stage_done(work, "speed") and not _stage_done(work, "freeze"):
+            stage_speed(work, s, log)
+        else:
+            prof = SP.load_profile(work)
+            if prof:
+                SP.apply_profile(s, prof)
+    if not _stage_done(work, "freeze"):
+        stage_freeze_clean(work, s, log)
+    for i, seed in enumerate(s.seeds):
+        if not _stage_done(work, f"main_seed{seed}"):
+            stage_main(work, s, seed, log)
+        if i == 0:
+            b = v2_budget(work, s)
+            (work / "budget_estimate.json").write_text(json.dumps(b, indent=2), encoding="utf-8")
+            log(f"[all] the first seed took {b['first_seed_h']:.2f} h; predicted total for {len(b['seeds'])} seeds incl. {b['overhead_h']} h set-up: {b['predicted_total_h']:.2f} h; approved ceiling {b['ceiling_h']} h.")
+            if not b["within_ceiling"]:
+                log("[all] STOPPED: the predicted GPU time is above the approved ceiling. Report these numbers to the requester; nothing more was run.")
+                (work / "STOPPED_BUDGET.txt").write_text(json.dumps(b, indent=2), encoding="utf-8")
+                return STOPPED_BUDGET
+    from infinitune.credibility import clean_stream as CS
+    CS.analyze_work(work, s, log)
+    return 0
+
+
 def stage_all(work: Path, raw: Optional[Path], s: Settings, log=print) -> int:
+    if s.design == "clean":
+        return stage_all_clean(work, raw, s, log)
     if s.design == "v2":
         return stage_all_v2(work, raw, s, log)
     work.mkdir(parents=True, exist_ok=True)
@@ -897,6 +1049,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     ap.add_argument("--kafka-home", help="kafka stage: an existing Kafka install (default: look in /content and the cache, else download Kafka 3.9.0)")
     ap.add_argument("--server-port", type=int, default=8000, help="kafka stage: inference server port")
     ap.add_argument("--client-interval", type=float, default=1.0, help="kafka stage: seconds between answers requested from the server")
+    ap.add_argument("--publisher", help="kafka stage: the policy whose approved versions are published (default C_two_set; the clean-stream test uses A_no_gate)")
     ap.add_argument("--settings-json", help="JSON file overriding Settings fields (used by smoke tests)")
     a = ap.parse_args(argv)
     s = Settings()
@@ -933,7 +1086,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         stage_analyze(work, s)
     elif a.stage == "kafka":
         from infinitune.streaming import kafka_live as KL
-        ls = KL.LiveSettings(kafka_port=a.kafka_port, server_port=a.server_port, client_interval_s=a.client_interval, kafka_home=a.kafka_home)
+        ls = KL.LiveSettings(kafka_port=a.kafka_port, server_port=a.server_port, client_interval_s=a.client_interval, kafka_home=a.kafka_home,
+                             publisher=a.publisher or ("A_no_gate" if s.design == "clean" else KL.PUBLISHER))
         try:
             for seed in ([a.seed] if a.seed is not None else [s.seeds[0]]):
                 meta = stage_kafka(work, s, seed, ls)

@@ -9,6 +9,8 @@ Policies (several may run on the same candidates; at most one publishes, the res
     anchor_only   non-inferior on the fixed early anchor set only
     two_set       non-inferior on the fresh window AND on the anchor set (Holm)
     fresh_only    non-inferior on the fresh window only (an ablation)
+    schedule      no evidence at all: promote the first candidate at step >= first_at, then one every ``every`` steps (0 = never again).
+                  ``every: 0`` is a FROZEN model; ``every`` = one stream year is a scheduled yearly update. Baselines for a continual-learning claim.
 
 Every decision, per-example score and set hash is written under ``out_dir`` so any gate setting can be re-decided offline.
 """
@@ -31,7 +33,7 @@ from infinitune.eval.gate import ModelRegistry, SetScores, StreamGateDecision, T
 from infinitune.streaming import pools as P
 from infinitune.streaming import scoring as S
 
-POLICY_TYPES = ("two_set", "anchor_only", "fresh_only", "publish_all")
+POLICY_TYPES = ("two_set", "anchor_only", "fresh_only", "publish_all", "schedule")
 
 
 class GateConfigError(ValueError):
@@ -59,6 +61,8 @@ class PolicySpec:
     m_f: float = 0.03
     m_a: float = 0.03
     anchor: str = "fixed"            # "fixed": the early anchor set; "lagged": a moving window of the recent past, just before the fresh window (pools.lagged_window)
+    first_at: int = 0                # schedule policies only: first step at which a candidate may be promoted
+    every: int = 0                   # schedule policies only: promote again after this many steps (0 = never again)
 
     def two_set_config(self, s: "GateSettings") -> TwoSetGateConfig:
         return TwoSetGateConfig(m_f=self.m_f, m_a=self.m_a, alpha=s.alpha, min_n_fresh=s.n_fresh, min_n_anchor=s.n_anchor, draws=s.draws, seed=s.seed,
@@ -167,6 +171,10 @@ def parse_gate_config(raw: Optional[Dict[str, Any]], *, default_out_dir: str = "
             problems.append(f"policy {p.name}: anchor: lagged only applies to two_set and anchor_only policies")
         if p.m_f < 0 or p.m_a < 0:
             problems.append(f"policy {p.name}: margins must be >= 0")
+        if p.type == "schedule" and (p.first_at < 1 or p.every < 0):
+            problems.append(f"policy {p.name}: a schedule policy needs first_at >= 1 and every >= 0")
+        if p.type != "schedule" and (p.first_at or p.every):
+            problems.append(f"policy {p.name}: first_at and every only apply to schedule policies")
     if problems:
         raise GateConfigError("; ".join(problems))
     return s
@@ -395,6 +403,12 @@ class GateController:
                 sets: Dict[str, Sequence[Dict[str, Any]]], anchor_ok: bool) -> StreamGateDecision:
         if p.type == "publish_all":
             return StreamGateDecision(True, ["publish_all policy: every candidate is promoted"], [{"check": "publish_all", "passed": True}], status="promoted", reason_codes=["publish_all"])
+        if p.type == "schedule":
+            never_promoted = self.last_promotion_step[p.name] == 0 and live_v == "step_0"
+            due = step >= p.first_at and (never_promoted or (p.every > 0 and step - self.last_promotion_step[p.name] >= p.every))
+            code = "schedule_due" if due else "schedule_not_due"
+            return StreamGateDecision(due, [f"schedule policy (first_at={p.first_at}, every={p.every}): {'due' if due else 'not due'} at step {step}"],
+                                      [{"check": "schedule", "passed": due}], status="promoted" if due else "refused", reason_codes=[code])
         cfg = p.two_set_config(self.s)
         unavailable: Dict[str, str] = {}
         fresh = anchor = None

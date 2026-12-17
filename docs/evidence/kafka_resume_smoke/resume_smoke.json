@@ -1,0 +1,67 @@
+{
+  "records": 192,
+  "kill_after": 8,
+  "checks": {
+    "R1_killed_mid_run": true,
+    "R2_each_record_once": true,
+    "R3_adapter_identical_to_reference": true,
+    "R4_offsets_at_end": true,
+    "R5_two_partitions": true
+  },
+  "reference": {
+    "counters": {
+      "optimization_step": 24,
+      "total_messages_seen": 192,
+      "grad_accum_counter": 48,
+      "consumer_offset": 192,
+      "consumer_offsets": {
+        "ref1:0": 192
+      }
+    }
+  },
+  "one_partition": {
+    "killed_at": {
+      "optimization_step": 8,
+      "total_messages_seen": 64,
+      "grad_accum_counter": 16,
+      "consumer_offset": 64,
+      "consumer_offsets": {
+        "res1:0": 64
+      }
+    },
+    "final_counters": {
+      "optimization_step": 24,
+      "total_messages_seen": 192,
+      "grad_accum_counter": 48,
+      "consumer_offset": 192,
+      "consumer_offsets": {
+        "res1:0": 192
+      }
+    },
+    "resume_line": "[2026-12-17 00:53:32][TRAINER] resume: consumer positioned at {'res1:0': 64}"
+  },
+  "two_partitions": {
+    "killed_at": {
+      "optimization_step": 8,
+      "total_messages_seen": 64,
+      "grad_accum_counter": 16,
+      "consumer_offset": 0,
+      "consumer_offsets": {
+        "res2:0": 0,
+        "res2:1": 64
+      }
+    },
+    "final_counters": {
+      "optimization_step": 24,
+      "total_messages_seen": 192,
+      "grad_accum_counter": 48,
+      "consumer_offset": 97,
+      "consumer_offsets": {
+        "res2:0": 97,
+        "res2:1": 96
+      }
+    },
+    "resume_line": "[2026-12-17 00:54:08][TRAINER] resume: consumer positioned at {'res2:0': 0, 'res2:1': 64}"
+  },
+  "passed": true
+}

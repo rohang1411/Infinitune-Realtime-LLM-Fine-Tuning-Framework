@@ -1,0 +1,16 @@
+{
+  "first_seed": 45,
+  "first_seed_h": 0.9614008931318919,
+  "seeds": [
+    45,
+    46,
+    47
+  ],
+  "seeds_done": [
+    45
+  ],
+  "overhead_h": 0.25,
+  "predicted_total_h": 3.134202679395676,
+  "ceiling_h": 3.0,
+  "within_ceiling": false
+}

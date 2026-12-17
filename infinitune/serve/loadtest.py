@@ -75,6 +75,8 @@ class RequestRecord:
     status: Optional[int] = None
     tokens: int = 0                           # usage.completion_tokens when the server reports it, else streamed text chunks
     error: Optional[str] = None
+    model: Optional[str] = None               # the model/adapter name the request asked for (set when it varies during a run)
+    served_model: Optional[str] = None        # the ``model`` field of the answer, when the server reports one
 
 
 def arrival_times(qps: float, duration_s: float, *, arrival: str = "poisson", seed: int = 0) -> List[float]:
@@ -102,8 +104,8 @@ def pct(vals: Sequence[float], q: float) -> Optional[float]:
     return s[max(0, min(len(s) - 1, math.ceil(q * len(s)) - 1))]
 
 
-def _body(spec: LoadSpec, prompt: str) -> Dict[str, Any]:
-    b: Dict[str, Any] = {"model": spec.model, "max_tokens": spec.max_tokens, "temperature": 0.0, "stream": spec.stream}
+def _body(spec: LoadSpec, prompt: str, model: Optional[str] = None) -> Dict[str, Any]:
+    b: Dict[str, Any] = {"model": model or spec.model, "max_tokens": spec.max_tokens, "temperature": 0.0, "stream": spec.stream}
     if spec.ignore_eos:
         b["ignore_eos"] = True
     if spec.stream:
@@ -115,14 +117,16 @@ def _body(spec: LoadSpec, prompt: str) -> Dict[str, Any]:
     return b
 
 
-async def _one(client, spec: LoadSpec, rec: RequestRecord, prompt: str, t0: float, clock: Callable[[], float]) -> None:
+async def _one(client, spec: LoadSpec, rec: RequestRecord, prompt: str, t0: float, clock: Callable[[], float], model: Optional[str] = None) -> None:
     import httpx
     path = "/v1/chat/completions" if spec.chat else "/v1/completions"
     headers = {"Authorization": f"Bearer {spec.api_key}"} if spec.api_key else {}
     rec.sent = clock() - t0
+    if model is not None:
+        rec.model = model
     try:
         if spec.stream:
-            async with client.stream("POST", spec.url.rstrip("/") + path, json=_body(spec, prompt), headers=headers) as r:
+            async with client.stream("POST", spec.url.rstrip("/") + path, json=_body(spec, prompt, model), headers=headers) as r:
                 rec.status = r.status_code
                 if r.status_code != 200:
                     await r.aread()
@@ -146,6 +150,8 @@ async def _one(client, spec: LoadSpec, rec: RequestRecord, prompt: str, t0: floa
                         break
                     if obj.get("usage"):
                         usage = obj["usage"]
+                    if obj.get("model") and rec.served_model is None:
+                        rec.served_model = str(obj["model"])
                     ch = (obj.get("choices") or [{}])[0] if obj.get("choices") else {}
                     piece = (ch.get("delta") or {}).get("content") or ch.get("text") or ""
                     if piece:
@@ -159,14 +165,16 @@ async def _one(client, spec: LoadSpec, rec: RequestRecord, prompt: str, t0: floa
                 rec.tokens = int((usage or {}).get("completion_tokens") or chunks)
                 rec.outcome = "ok"
         else:
-            r = await client.post(spec.url.rstrip("/") + path, json=_body(spec, prompt), headers=headers)
+            r = await client.post(spec.url.rstrip("/") + path, json=_body(spec, prompt, model), headers=headers)
             rec.done = clock() - t0
             rec.status = r.status_code
             if r.status_code != 200:
                 rec.outcome = "rejected" if r.status_code == 429 else "http_error"
                 rec.error = r.text[:200]
                 return
-            rec.tokens = int(((r.json() or {}).get("usage") or {}).get("completion_tokens") or 0)
+            body = r.json() or {}
+            rec.tokens = int((body.get("usage") or {}).get("completion_tokens") or 0)
+            rec.served_model = str(body["model"]) if body.get("model") else None
             rec.outcome = "ok"
     except httpx.ConnectTimeout as exc:                    # never connected (Windows retries a refused connect for ~2 s): not a slow server
         rec.done, rec.outcome, rec.error = clock() - t0, "conn_error", type(exc).__name__
@@ -176,7 +184,10 @@ async def _one(client, spec: LoadSpec, rec: RequestRecord, prompt: str, t0: floa
         rec.done, rec.outcome, rec.error = clock() - t0, "conn_error", f"{type(exc).__name__}: {exc}"[:200]
 
 
-async def _run_level_async(spec: LoadSpec, transport=None) -> List[RequestRecord]:
+async def _run_level_async(spec: LoadSpec, transport=None, *, model_fn: Optional[Callable[[], str]] = None,
+                           side_task: Optional[Callable[[float, Callable[[], float]], Any]] = None) -> List[RequestRecord]:
+    """``model_fn`` picks the model name at send time (the adapter-swap study routes traffic to the newest loaded adapter);
+    ``side_task(t0, clock)`` is an async function started with the schedule and awaited at the end (the swapper)."""
     import httpx
     offsets = arrival_times(spec.qps, spec.duration_s, arrival=spec.arrival, seed=spec.seed)
     order = list(range(len(spec.prompts)))
@@ -190,13 +201,17 @@ async def _run_level_async(spec: LoadSpec, transport=None) -> List[RequestRecord
     async with httpx.AsyncClient(**kw) as client:
         tasks = []
         t0 = clock()
+        side = asyncio.create_task(side_task(t0, clock)) if side_task is not None else None
         for i, rec in enumerate(recs):
             delay = rec.scheduled - (clock() - t0)
             if delay > 0:
                 await asyncio.sleep(delay)
-            tasks.append(asyncio.create_task(_one(client, spec, rec, spec.prompts[order[i % len(order)]], t0, clock)))
+            tasks.append(asyncio.create_task(_one(client, spec, rec, spec.prompts[order[i % len(order)]], t0, clock,
+                                                  model_fn() if model_fn is not None else None)))
         if tasks:
             await asyncio.gather(*tasks)
+        if side is not None:
+            await side
     return recs
 
 

@@ -164,9 +164,15 @@ def test_registry_is_consistent_with_the_data(repo_bundle):
             pytest.fail(f"fact {fid} computes to nothing on the repository results")
 
 
-def test_pending_v2_run_is_reported_not_invented(repo_bundle):
-    exps = {r["experiment"] for r in repo_bundle["tables"]["stream_arms"]["rows"]}
-    assert exps == {"gate-stream-huffpost-v1"}                        # no v2 numbers exist; the page shows the pending note
+def test_the_v2_run_is_shown_for_the_one_seed_that_ran_and_is_never_mixed_into_the_first_experiment(repo_bundle):
+    arms = repo_bundle["tables"]["stream_arms"]["rows"]
+    assert {r["experiment"] for r in arms} == {"gate-stream-huffpost-v1", "gate-stream-huffpost-v2"}
+    v2 = [r for r in arms if r["experiment"] == "gate-stream-huffpost-v2"]
+    assert {r["seed"] for r in v2} == {45}                                     # seeds 46 and 47 were not run (budget rule): nothing is invented for them
+    hyp = [r for r in repo_bundle["tables"]["stream_hypotheses"]["rows"] if r["experiment"] == "gate-stream-huffpost-v2"]
+    assert sorted(r["id"] for r in hyp) == ["H4", "H5", "H6"] and not any(r["holds"] for r in hyp)
+    v1_hyp = [r for r in repo_bundle["tables"]["stream_hypotheses"]["rows"] if r["experiment"] == "gate-stream-huffpost-v1"]
+    assert len(v1_hyp) == 3                                                    # the first experiment's H1-H3 are untouched by the second run
 
 
 def test_a_user_registry_adds_a_fact_and_chart_without_code(tmp_path):

@@ -496,6 +496,20 @@ router_global: Optional[DoubleBufferedAdapterRouter] = None
 serving_mode_global: str = "router"
 active_version_global: str = "v0_base" 
 
+def _stream_error() -> Optional[str]:
+    """The consumer or applier error when the adapter stream is enabled and one of its threads has died, else None."""
+    if not stream_state_global.get("enabled"):
+        return None
+    errs = [f"{k}: {stream_state_global[k]}" for k in ("consumer_error", "applier_error") if stream_state_global.get(k)]
+    return "; ".join(errs) or None
+
+
+def _served_version() -> str:
+    if serving_mode_global == "router" and router_global is not None:
+        return router_global.active_version
+    return active_version_global
+
+
 @app.route('/generate', methods=['POST'])
 def handle_generate():
     """API endpoint to handle generation requests."""
@@ -515,6 +529,13 @@ def handle_generate():
          return jsonify({"error": "Model not initialized yet. Please wait."}), 503 # Service Unavailable
 
     print(f"Received generation request for prompt: '{prompt[:80]}...' [mode={serving_mode_global}]")
+    # A dead consumer or applier thread means this server will not receive further adapter versions: the answer still comes
+    # from the last version that was applied, which may be stale. Say so on every answer (and refuse, if configured), instead
+    # of answering as if the stream were healthy.
+    stream_error = _stream_error()
+    if stream_error and bool((config_global or {}).get("inference", {}).get("refuse_when_stream_degraded", False)):
+        return jsonify({"error": "adapter stream is down; refusing to answer from a possibly stale version",
+                        "stream_error": stream_error, "adapter_version": _served_version()}), 503
     try:
         if serving_mode_global == "router" and router_global is not None:
             res = router_global.generate(prompt, config_global['inference'])
@@ -524,8 +545,12 @@ def handle_generate():
                 "adapter_version": res["version"],
                 "latency_ms": res["latency_ms"],
                 "serving_mode": "router",
+                "stream_degraded": bool(stream_error),
+                "stream_error": stream_error,
             })
             resp.headers["X-Adapter-Version"] = res["version"]
+            if stream_error:
+                resp.headers["X-Stream-Degraded"] = "1"
             return resp, 200
         else:
             generated_text = generate_text(
@@ -540,8 +565,12 @@ def handle_generate():
                 "adapter_version": v,
                 "latency_ms": round((end_time - start_time) * 1000.0, 2),
                 "serving_mode": "legacy_lock",
+                "stream_degraded": bool(stream_error),
+                "stream_error": stream_error,
             })
             resp.headers["X-Adapter-Version"] = v
+            if stream_error:
+                resp.headers["X-Stream-Degraded"] = "1"
             return resp, 200
     except Exception as e:
         print(f"Error during generation endpoint: {e}")
