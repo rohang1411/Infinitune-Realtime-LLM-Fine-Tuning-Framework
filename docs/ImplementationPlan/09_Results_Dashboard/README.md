@@ -61,7 +61,7 @@ Each phase is one pull request. Running the new experiments in `05_next_tests.md
 
 | Phase | Status | PR | Notes for the next agent |
 |---|---|---|---|
-| 0 Fix wrong figures | not started | | |
+| 0 Fix wrong figures | done, waiting for merge | #29 | See "Notes from phase 0" below |
 | 1 Test summaries and verdicts | not started | | |
 | 2 Row-level data | not started | | |
 | 3 Page shell and charts | not started | | |
@@ -71,6 +71,18 @@ Each phase is one pull request. Running the new experiments in `05_next_tests.md
 | 7 Advanced: stream, gate, delivery, speed | not started | | |
 | 8 Next tests and Data | not started | | |
 | 9 Polish and switch over | not started | | |
+
+### Notes from phase 0
+
+- `stream_windows` also holds seeds 46 and 47 of the confirmation run: the prep manifest planned them, they were never run.
+- `stream_arms.duplicate_of` names the run a Kafka row repeats (4 rows: arms A to D of seed 42). "Same decisions" is judged on the
+  counts and the served accuracy, because the main run ships no per-step decision file. E1 and E2 only ran through Kafka and are not marked.
+- `01_findings.md` says 19 full runs have saved answers. The files hold 20 (the 11,800 rows it gives match).
+- `finetune_runs.has_rows` comes from the paths of `predictions*.jsonl` seen while loading (`discover(..., row_files=...)`); the files are still not read.
+- `bundle["skipped"]` lists folders not read (`benchmark_runs`). The new Data page (phase 8) must show it, as the Sources view does now.
+- Registry keys added for the current page: `bands` (shaded windows from a table), `fold` (rows left out of a table), `{delta_label}` in `x_label`,
+  `metric_meta.*.delta_label`. They can go with the old page in phase 9.
+- The gain axis was also wrong on the ablation chart; both are fixed.
 
 ## Rules for every agent
 
