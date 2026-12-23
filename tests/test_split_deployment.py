@@ -100,7 +100,7 @@ def test_watcher_applies_new_committed_checkpoint_once(tmp_path, mock_tiny_model
     assert router.swap_count == 1, "Must not re-apply already applied directory"
 
 
-def test_watcher_retries_transient_checksum_mismatch(tmp_path, mock_tiny_model):
+def test_watcher_retries_transient_checksum_mismatch(tmp_path, mock_tiny_model, monkeypatch):
     router = DoubleBufferedAdapterRouter(mock_tiny_model, None, "cpu")
     initial_version = router.active_version
 
@@ -125,17 +125,23 @@ def test_watcher_retries_transient_checksum_mismatch(tmp_path, mock_tiny_model):
     import threading
     stop_event = threading.Event()
 
+    # The watcher gives up after 5 tries, so the file is restored right after the first one is seen; with fixed sleeps a slow machine used up all 5 before that.
+    saw_mismatch = threading.Event()
+    monkeypatch.setattr("inference._log", lambda msg, *a, **k: saw_mismatch.set() if "Transient checksum mismatch" in msg else None)
+
     # Run watcher in background thread
-    t = threading.Thread(target=checkpoint_watcher_thread, args=(str(tmp_path), router, 0.05, stop_event))
+    t = threading.Thread(target=checkpoint_watcher_thread, args=(str(tmp_path), router, 1.0, stop_event))
     t.start()
 
-    time.sleep(0.1)
+    assert saw_mismatch.wait(30)
     # Check that watcher did NOT apply corrupted file
     assert router.active_version == initial_version
 
     # Now restore the valid bytes (simulating Google Drive sync completing download)
     weights_file.write_bytes(valid_bytes)
-    time.sleep(0.2)
+    deadline = time.time() + 30
+    while router.active_version == initial_version and time.time() < deadline:
+        time.sleep(0.05)
 
     stop_event.set()
     t.join(timeout=2.0)
