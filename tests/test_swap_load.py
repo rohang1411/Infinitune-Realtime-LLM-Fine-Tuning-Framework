@@ -82,12 +82,25 @@ def test_swaps_under_load_with_a_cheap_load_pass_every_rule():
     assert "Serving under adapter swaps" in SW.render_markdown(res)
 
 
-def test_a_slow_engine_during_loads_fails_the_latency_rule():
+def test_the_latency_rule_on_exact_records():
+    """S2 without a clock: the verdict must follow the numbers alone, on both sides of the limit."""
+    def recs(latency):
+        return [RequestRecord(scheduled=t / 10, sent=t / 10, done=t / 10 + latency(t / 10), outcome="ok", served_model="v1") for t in range(10, 60)]
+    ev = [SW.SwapEvent("load", "v2", 2.0, 2.9, True), SW.SwapEvent("load", "v3", 4.0, 4.9, True)]
+    spec = LoadSpec(url="http://x", prompts=["hi"], qps=10, duration_s=6, warmup_s=1.0, max_tokens=4)
+    for factor, met in ((1.05, True), (1.2, False), (20.0, False)):
+        a = SW.analyse(recs(lambda t: 0.1), recs(lambda t: 0.1 * (factor if SW.in_windows(t, SW.swap_windows(ev, 0.0)) else 1.0)), ev, spec, SW.SwapSpec(grace_s=0.0, min_swaps=2), "v1")
+        assert a["p95_ratio_during_vs_steady"] == pytest.approx(factor, abs=0.002)
+        assert a["rules"]["S2"]["met"] is met and a["passed"] is met
+
+
+def test_a_slow_engine_during_loads_shows_up_in_the_requests_sent_during_loads():
+    """The live path. A stalled CI machine can raise the p95 of the steady part above the injected delay (seen on a macOS runner), so this looks at the median and the exact rule is tested above."""
     with BackgroundServer(fake_vllm(load_s=0.25, slow_during_load_s=0.05)) as srv:
         res = _run(srv.url, swap=SW.SwapSpec(swap_every_s=0.6, keep_loaded=2, grace_s=0.1, min_swaps=5))
     a = res["analysis"]
-    assert a["p95_ratio_during_vs_steady"] > SW.P95_RATIO_LIMIT
-    assert not a["rules"]["S2"]["met"] and not a["passed"]
+    assert a["latency_p50_ms"]["during_swaps"] > 2 * a["latency_p50_ms"]["steady"]
+    assert a["rules"]["S2"]["met"] is (a["p95_ratio_during_vs_steady"] <= SW.P95_RATIO_LIMIT)
 
 
 def test_failed_loads_fail_s3():
