@@ -1,6 +1,6 @@
 # 09. Results dashboard redesign: start here
 
-Status: **plan, nothing built yet** (written 2026-12-23 against `main` at `a49a43b`).
+Status: **being built, one pull request per phase, stacked without waiting for merges** (written 2026-12-23 against `main` at `a49a43b`).
 
 This folder is the full plan for rebuilding the `/results` page. It is split so that an agent reads only what its phase needs.
 
@@ -62,7 +62,7 @@ Each phase is one pull request. Running the new experiments in `05_next_tests.md
 | Phase | Status | PR | Notes for the next agent |
 |---|---|---|---|
 | 0 Fix wrong figures | done, waiting for merge | #29 | See "Notes from phase 0" below |
-| 1 Test summaries and verdicts | not started | | |
+| 1 Test summaries and verdicts | done, waiting for merge | #31 | `bundle["tests"]` also has `short`, `caption`, `src` and per bar `text`. Run settings are in `finetune_runs.settings`. Speed judges `infinitune_autocast` |
 | 2 Row-level data | not started | | |
 | 3 Page shell and charts | not started | | |
 | 4 Overview and Quick | not started | | |
