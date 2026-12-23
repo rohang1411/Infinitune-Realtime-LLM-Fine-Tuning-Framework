@@ -1,0 +1,339 @@
+{
+  "status": "ok",
+  "kind": "anchor_check",
+  "name": "anchor_only_visibility",
+  "quick": false,
+  "seed": null,
+  "device": null,
+  "config": {
+    "rule": {
+      "min_anchor_to_fresh_ratio": 3.0,
+      "min_anchor_share": 0.1
+    },
+    "plan": "anchor_only",
+    "source": "saved held-out sets"
+  },
+  "environment": {
+    "python": "3.13.18",
+    "platform": "Linux-6.18.44-fc-v5705-x86_64-with-glibc2.39",
+    "machine": "x86_64",
+    "cpu_count": 4,
+    "colab": false,
+    "colab_gpu_env": null,
+    "ram_gb": 15.7,
+    "packages": {
+      "torch": "2.15.0",
+      "transformers": "5.27.1",
+      "peft": "0.22.0",
+      "datasets": "5.2.0",
+      "accelerate": "1.16.0",
+      "huggingface_hub": "2.7.0",
+      "tokenizers": "0.23.3",
+      "safetensors": "0.8.0",
+      "numpy": "2.5.5",
+      "sacrebleu": "2.6.0",
+      "pydantic": "2.14.4",
+      "typer": "0.29.4",
+      "scipy": "1.18.1",
+      "pandas": "3.1.2"
+    },
+    "gpu": {
+      "cuda_available": false,
+      "torch_cuda": "13.2",
+      "cudnn": 92600
+    },
+    "torch_flags": {
+      "tf32_matmul": false,
+      "deterministic_algorithms": false
+    },
+    "pip_freeze_sha256": "030455f775e1fb03c534fd570d8d56ca13d673f773d7338a1f19cacc06b1543a",
+    "pip_freeze": [
+      "Flask==3.1.3",
+      "Jinja2==3.1.6",
+      "MarkupSafe==3.0.4",
+      "PyYAML==6.0.5",
+      "Pygments==2.21.0",
+      "Werkzeug==3.1.9",
+      "absl-py==2.5.1",
+      "accelerate==1.16.0",
+      "annotated-doc==0.0.7",
+      "annotated-types==0.8.0",
+      "anthropic==2.22.0",
+      "anyio==4.16.0",
+      "attrs==26.1.0",
+      "blinker==1.9.0",
+      "certifi==2026.11.20",
+      "click==8.5.1",
+      "cloudpickle==3.1.3",
+      "colorama==0.4.6",
+      "contourpy==1.4.0",
+      "cuda-bindings==13.5.1",
+      "cuda-pathfinder==1.10.0",
+      "cuda-toolkit==13.2.2",
+      "cycler==0.12.1",
+      "datasets==5.2.0",
+      "defusedxml==0.7.1",
+      "dill==0.4.1",
+      "docstring_parser==0.18.0",
+      "fastapi==0.168.1",
+      "filelock==4.6.1",
+      "fonttools==4.69.1",
+      "fsspec==2026.9.0",
+      "h11==0.16.0",
+      "hf-xet==1.8.2",
+      "httpcore2==2.18.1",
+      "httpcore==1.0.9",
+      "httpx2==2.18.1",
+      "httpx==0.29.0",
+      "huggingface_hub==2.7.0",
+      "idna==3.22",
+      "infinitune==0.2.0",
+      "iniconfig==2.3.1",
+      "itsdangerous==2.2.0",
+      "jiter==0.20.1",
+      "joblib==1.6.0",
+      "jsonschema-specifications==2025.9.1",
+      "jsonschema==4.26.0",
+      "kafka-python==3.0.13",
+      "kernels==0.19.3",
+      "kiwisolver==1.5.1",
+      "lxml==6.2.1",
+      "markdown-it-py==4.4.0",
+      "matplotlib==3.11.2",
+      "mdurl==0.1.2",
+      "mpmath==1.3.0",
+      "multiprocess==0.70.19",
+      "narwhals==2.31.0",
+      "networkx==3.7",
+      "nltk==3.10.4",
+      "numpy==2.5.5",
+      "nvidia-cublas==13.4.1.3",
+      "nvidia-cuda-cccl==13.3.5.0.6",
+      "nvidia-cuda-cupti==13.2.86",
+      "nvidia-cuda-nvrtc==13.2.86",
+      "nvidia-cuda-runtime==13.2.86",
+      "nvidia-cudnn-cu13==9.26.0.51",
+      "nvidia-cufft==12.2.0.57",
+      "nvidia-cufile==1.17.1.22",
+      "nvidia-cusolver==12.2.0.11",
+      "nvidia-cusparse==12.7.10.12",
+      "nvidia-cusparselt-cu13==0.8.1",
+      "nvidia-nccl-cu13==2.30.7",
+      "nvidia-nvjitlink==13.5.79",
+      "nvidia-nvshmem-cu13==3.7.2",
+      "nvidia-nvtx==13.2.86",
+      "opentelemetry-api==1.46.1",
+      "packaging==26.4",
+      "pandas==3.1.2",
+      "peft==0.22.0",
+      "pillow==13.0.0",
+      "pip==26.3.1",
+      "plotly==7.2.0",
+      "pluggy==1.7.0",
+      "portalocker==4.5.0",
+      "psutil==7.2.2",
+      "pyarrow==26.0.1",
+      "pydantic==2.14.4",
+      "pydantic_core==2.50.5",
+      "pyparsing==3.3.4",
+      "pytest-timeout==2.4.0",
+      "pytest==9.2.0",
+      "python-dateutil==4.0.0",
+      "referencing==0.37.0",
+      "regex==2026.12.10",
+      "rich==15.0.0",
+      "rouge_score==0.1.2",
+      "rpds-py==2026.9.1",
+      "sacrebleu==2.6.0",
+      "safetensors==0.8.0",
+      "scikit-learn==1.10.0",
+      "scipy==1.18.1",
+      "sentence-transformers==6.3.0",
+      "setuptools==84.2.1",
+      "shellingham==1.5.4",
+      "six==1.17.0",
+      "sniffio==1.3.1",
+      "starlette==1.10.0",
+      "sympy==1.14.0",
+      "tabulate==0.10.0",
+      "threadpoolctl==3.8.0",
+      "tokenizers==0.23.3",
+      "tomlkit==0.15.3",
+      "torch==2.15.0",
+      "tqdm==4.70.2",
+      "transformers==5.27.1",
+      "triton==3.9.0",
+      "truststore==0.10.5",
+      "typer==0.29.4",
+      "typing-inspection==0.4.5",
+      "typing_extensions==4.16.0",
+      "tzdata==2026.6",
+      "uvicorn==0.58.0",
+      "xxhash==4.1.0"
+    ]
+  },
+  "provenance": {
+    "run_id": null,
+    "code_sha": "d630a7381abbec063578676ead8b260ddc8b0657",
+    "config_hash": "58b8c46f2987583b573648cd3ebd358d2c355cb1e609cd0ce4d79f0c2a1a628d",
+    "dataset_sha": null,
+    "eval_set_sha": null,
+    "model_revision": null,
+    "adapter_sha": null,
+    "hardware": {
+      "os": "Linux",
+      "os_release": "6.18.44-fc-v5705",
+      "machine": "x86_64",
+      "python": "3.13.18",
+      "cpu_count": 4,
+      "ram_gb": 15.7,
+      "torch": "2.15.0+cu132",
+      "cuda": false,
+      "mps": false
+    },
+    "n": null,
+    "seed": null,
+    "metric_version": null
+  },
+  "started_at": "2026-12-23T11:09:01Z",
+  "visibility": {
+    "category": "TRAVEL",
+    "anchor": 0.4125786163522013,
+    "fresh": 0.16881522406384286,
+    "monitor": 0.16364892881824464,
+    "anchor_to_fresh_ratio": 2.4439656946826758
+  },
+  "category_choice": {
+    "rule": "max old_share / recent_share among categories with old_share >= 0.05 and >= 200 old rows",
+    "old_before": "2014-01-01",
+    "table": {
+      "BLACK VOICES": {
+        "old_share": 0.039568345323741004,
+        "recent_share": 0.07939122039865977,
+        "old_rows": 462
+      },
+      "BUSINESS": {
+        "old_share": 0.09874957177115451,
+        "recent_share": 0.09767732409563291,
+        "old_rows": 1153
+      },
+      "COMEDY": {
+        "old_share": 0.065775950668037,
+        "recent_share": 0.08234425577829518,
+        "old_rows": 768
+      },
+      "CRIME": {
+        "old_share": 0.026464542651593013,
+        "recent_share": 0.06374581180078369,
+        "old_rows": 309
+      },
+      "ENTERTAINMENT": {
+        "old_share": 0.10080507022953065,
+        "recent_share": 0.28846044636265544,
+        "old_rows": 1177
+      },
+      "IMPACT": {
+        "old_share": 0.045734840698869475,
+        "recent_share": 0.05829405417684139,
+        "old_rows": 534
+      },
+      "QUEER VOICES": {
+        "old_share": 0.07656731757451182,
+        "recent_share": 0.10659321937645522,
+        "old_rows": 894
+      },
+      "SCIENCE": {
+        "old_share": 0.04436450839328537,
+        "recent_share": 0.03307967516610824,
+        "old_rows": 518
+      },
+      "SPORTS": {
+        "old_share": 0.0341726618705036,
+        "recent_share": 0.09069225963995683,
+        "old_rows": 399
+      },
+      "TECH": {
+        "old_share": 0.045991778006166495,
+        "recent_share": 0.0279402578227043,
+        "old_rows": 537
+      },
+      "TRAVEL": {
+        "old_share": 0.4218054128126071,
+        "recent_share": 0.07178147538190698,
+        "old_rows": 4925
+      }
+    }
+  },
+  "raw_sha256": "2cfc51fa4a82a96ecbe251fa383737aa1dea2e0a517f61dece633fcc25a4a065",
+  "pool_sizes": {
+    "anchor": 795,
+    "fresh": 4887,
+    "monitor": 7235,
+    "train": 46894,
+    "train_after_near_dup": 46890
+  },
+  "verdict": "NOT POSSIBLE ON THIS DATA",
+  "window_shares": [
+    {
+      "step": 1500,
+      "clock": "2015-06-03",
+      "anchor": 0.4125786163522013,
+      "fresh_window": 0.08375,
+      "n_fresh_window": 800,
+      "anchor_to_fresh_window_ratio": 4.926311837041209,
+      "next_six_months": 0.03229665071770335,
+      "n_next_six_months": 836
+    },
+    {
+      "step": 1600,
+      "clock": "2015-07-25",
+      "anchor": 0.4125786163522013,
+      "fresh_window": 0.085,
+      "n_fresh_window": 800,
+      "anchor_to_fresh_window_ratio": 4.853866074731779,
+      "next_six_months": 0.025149700598802394,
+      "n_next_six_months": 835
+    },
+    {
+      "step": 2400,
+      "clock": "2016-10-26",
+      "anchor": 0.4125786163522013,
+      "fresh_window": 0.03125,
+      "n_fresh_window": 800,
+      "anchor_to_fresh_window_ratio": 13.20251572327044,
+      "next_six_months": 0.041666666666666664,
+      "n_next_six_months": 576
+    },
+    {
+      "step": 2500,
+      "clock": "2017-01-09",
+      "anchor": 0.4125786163522013,
+      "fresh_window": 0.0275,
+      "n_fresh_window": 800,
+      "anchor_to_fresh_window_ratio": 15.002858776443682,
+      "next_six_months": 0.03262955854126679,
+      "n_next_six_months": 521
+    }
+  ],
+  "summary_table": {
+    "columns": [
+      "damaged category",
+      "anchor share",
+      "fresh share",
+      "monitor share",
+      "anchor / fresh",
+      "verdict"
+    ],
+    "rows": [
+      [
+        "TRAVEL",
+        "0.413",
+        "0.169",
+        "0.164",
+        "2.4",
+        "NOT POSSIBLE ON THIS DATA"
+      ]
+    ]
+  },
+  "wall_seconds": 1.1
+}

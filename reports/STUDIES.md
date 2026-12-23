@@ -91,3 +91,34 @@ Hardware Tesla T4; code `bee373808b0b59d7e80b07b8bc33923a949a189f`; status ok; w
 | gsm8k-qwen0.5b | Qwen/Qwen2.5-0.5B | 4 x 4 | hf_trainer | 2434 | 8.67 |  |  |
 | gsm8k-qwen0.5b | Qwen/Qwen2.5-0.5B | 4 x 4 | infinitune | 2258 | 9.57 | 0.93 | 1.10 |
 | gsm8k-qwen0.5b | Qwen/Qwen2.5-0.5B | 4 x 4 | infinitune_autocast | 2592 | 8.56 | 1.07 | 0.99 |
+
+## Classical baselines (TF-IDF + logistic regression) against the tuned runs: 2026-12-23 CPU: IMDb bag-of-words baseline on the tuned runs' 1,000 reviews (test 2a) [6047dad83a332f4e](studies/6047dad83a332f4e/baselines_result.json)
+
+Hardware CPU; code `d630a7381abbec063578676ead8b260ddc8b0657`; status ok; wall 347 s.
+
+No automatic verdict; read the table with the report.
+
+| system and test set | n | accuracy | macro-F1 |
+|---|---|---|---|
+| IMDb lr_random_16000_rows_draw42 on eval_1000 | 1000 | 0.913 | 0.913 |
+| IMDb lr_random_16000_rows_draw42 on full_test | 25000 | 0.900 | 0.900 |
+| IMDb lr_random_16000_rows_draw43 on eval_1000 | 1000 | 0.909 | 0.909 |
+| IMDb lr_random_16000_rows_draw43 on full_test | 25000 | 0.901 | 0.901 |
+| IMDb lr_random_16000_rows_draw44 on eval_1000 | 1000 | 0.911 | 0.911 |
+| IMDb lr_random_16000_rows_draw44 on full_test | 25000 | 0.901 | 0.901 |
+| IMDb lr_all_25000_rows on eval_1000 | 1000 | 0.921 | 0.921 |
+| IMDb lr_all_25000_rows on full_test | 25000 | 0.906 | 0.906 |
+
+Full report: `report.md` next to the result file.
+
+## Test 8 check: can HuffPost support anchor-only damage: 2026-12-23 CPU: anchor-only damage check from the saved HuffPost held-out sets (test 8 step 1) [9b5c2684f47a2e8f](studies/9b5c2684f47a2e8f/anchor_check_result.json)
+
+Hardware CPU; code `d630a7381abbec063578676ead8b260ddc8b0657`; status ok; wall 1 s.
+
+Verdict: **NOT POSSIBLE ON THIS DATA**.
+
+| damaged category | anchor share | fresh share | monitor share | anchor / fresh | verdict |
+|---|---|---|---|---|---|
+| TRAVEL | 0.413 | 0.169 | 0.164 | 2.4 | NOT POSSIBLE ON THIS DATA |
+
+Full report: `report.md` next to the result file.

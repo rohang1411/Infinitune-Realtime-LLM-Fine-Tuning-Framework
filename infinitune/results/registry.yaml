@@ -116,6 +116,8 @@ facts:
   ft_imdb_seeds: {label: IMDb seeds, table: finetune_runs, where: {preset: imdb-distilgpt2, kind: default, protocol: v2}, agg: count}
   ft_imdb_sd: {label: IMDb seed-to-seed sd, table: finetune_runs, where: {preset: imdb-distilgpt2, kind: default, protocol: v2}, agg: sd, field: tuned, format: pp2}
   ft_imdb_offformat: {label: IMDb zero-shot base off-format share, table: finetune_runs, where: {preset: imdb-distilgpt2, kind: default, protocol: v2}, agg: max, field: base_off_format, format: pct0}
+  ft_imdb_bow16: {label: "IMDb accuracy, TF-IDF + logistic regression, 16,000 training rows (mean of draws)", table: classical_baselines, where: {test_set: eval_1000, train_rows: 16000}, agg: mean, field: accuracy, format: pct}
+  ft_imdb_bow25: {label: "IMDb accuracy, TF-IDF + logistic regression, all 25,000 training rows", table: classical_baselines, where: {test_set: eval_1000, train_rows: 25000}, agg: first, field: accuracy, format: pct}
   ft_e2e_gain: {label: E2E ROUGE-L gain over the 3-shot base (mean), table: finetune_runs, where: {preset: e2e-gpt2-medium, kind: default, protocol: v2}, agg: mean, field: delta_fewshot, format: snum3}
   ft_e2e_tuned: {label: E2E ROUGE-L fine-tuned (mean), table: finetune_runs, where: {preset: e2e-gpt2-medium, kind: default, protocol: v2}, agg: mean, field: tuned, format: num3}
   ft_e2e_fewshot: {label: E2E ROUGE-L base + 3 examples (mean), table: finetune_runs, where: {preset: e2e-gpt2-medium, kind: default, protocol: v2}, agg: mean, field: base_fewshot, format: num3}
@@ -180,7 +182,7 @@ facts:
   metric_diff: {label: largest per-pair difference vs sacreBLEU, table: metric_crosscheck, agg: max, field: max_abs_diff_pair, format: sci}
 
 kpis:
-  - {fact: ft_imdb_gain, title: "IMDb gain over 4-shot prompting", sub: "accuracy, mean of {ft_imdb_seeds} seeds; fine-tuned {ft_imdb_tuned} vs {ft_imdb_fewshot}", tone: good, chapter: finetune}
+  - {fact: ft_imdb_gain, title: "IMDb gain over 4-shot prompting", sub: "fine-tuned {ft_imdb_tuned} vs {ft_imdb_fewshot}, {ft_imdb_seeds} seeds; but a bag-of-words classifier gets {ft_imdb_bow16}", tone: good, chapter: finetune}
   - {fact: ft_e2e_gain, title: "E2E ROUGE-L gain over 3-shot prompting", sub: "{ft_e2e_tuned} vs {ft_e2e_fewshot}, 3 seeds", tone: good, chapter: finetune}
   - {fact: gate_heavy, title: "heavily damaged updates promoted", sub: "statistical gate on real fine-tunes; clean ones promoted: {gate_clean}", tone: good, chapter: gate}
   - {fact: stream_harm_gated, title: "harmful updates promoted under drift", sub: "two-set gate, 3 seeds; with no gate: {stream_harm_nogate}", tone: good, chapter: stream}
@@ -195,6 +197,11 @@ insights:
     chapter: finetune
     text: "Fine-tuning wins clearly where the task needs a fixed output form: IMDb {ft_imdb_gain} accuracy over 4-shot prompting and E2E {ft_e2e_gain} ROUGE-L over 3-shot, on every seed. Training-seed spread is small (IMDb sd {ft_imdb_sd}), so the gain is not seed luck; the intervals cover test-sample noise."
     needs: [ft_imdb_gain, ft_e2e_gain, ft_imdb_sd]
+  - id: i_ft_bow
+    kind: negative
+    chapter: finetune
+    text: "On IMDb the fine-tuned model is not measurably better than a bag of words: {ft_imdb_tuned} against {ft_imdb_bow16} for TF-IDF + logistic regression with as many training rows and {ft_imdb_bow25} with all 25,000, on the same 1,000 reviews. Every interval of the difference includes zero. The gain over prompting says the prompted base is weak, not that the tuned model is strong."
+    needs: [ft_imdb_tuned, ft_imdb_bow16, ft_imdb_bow25]
   - id: i_ft_gsm8k
     kind: negative
     chapter: finetune
@@ -690,7 +697,9 @@ charts:
 
 not_run:
   - {what: "Serving throughput / latency on a GPU (PEFT, vLLM, llama.cpp, TensorRT-LLM, Triton)", status: NOT RUN, note: "The load generator, SLO search and capacity estimator are tested on CPU against a simulated engine only."}
-  - {what: "Gate-in-stream confirmation run v2 (moving anchor, seeds 45-47, H4-H6)", status: PRE-REGISTERED, note: "docs/ImplementationPlan/PREREG-gate-stream-v2.md; appears above once its results are in reports/studies/."}
+  - {what: "Gate-in-stream confirmation run v2, seeds 46 and 47", status: NOT RUN, note: "Seed 45 ran and is shown above; the budget rule stopped the rest, and they could not have changed the verdict."}
+  - {what: "Continual vs frozen vs yearly on a clean stream, and delivery time over 20+ promotions", status: PRE-REGISTERED, note: "docs/ImplementationPlan/PREREG-clean-stream.md; needs a GPU."}
+  - {what: "Damage only the anchor can see (test 8)", status: NOT RUN, note: "Its feasibility check came back NOT POSSIBLE ON THIS DATA under the rule written in advance."}
   - {what: "QLoRA / 4-bit training at 3B and 7B", status: NOT RUN, note: "Code and presets exist; never run on a GPU."}
   - {what: "Apple silicon (MLX) and GRPO / Unsloth trainers", status: NOT RUN}
   - {what: "Qwen2.5-1.5B GSM8K preset", status: NOT RUN}
@@ -727,6 +736,10 @@ catalog:
     table: finetune_runs
     subtitle: Every Colab run in the ledger. QUICK runs are 30-step smoke tests (same code path), listed for completeness.
     columns: [[dataset, dataset], [model_label, model], [kind, kind], [change, change], [seed, seed], [protocol, protocol], [metric_label, metric], [n, test rows, int], [tuned, fine-tuned, num4], [base_fewshot, "base + k-shot", num4], [base, "base, 0-shot", num4], [delta_fewshot, gain vs k-shot, num4], [delta_fewshot_lo, "gain lo", num4], [delta_fewshot_hi, "gain hi", num4], [wall_min, minutes, num], [tokens_per_s, tokens/s, int], [peak_gpu_gb, peak GB, num], [hardware, GPU], [evidence, evidence], [code, code], [entry_id, entry]]
+  - title: Bag-of-words baselines (IMDb)
+    table: classical_baselines
+    subtitle: TF-IDF + logistic regression. eval_1000 is the same 1,000 reviews the fine-tuned runs were scored on.
+    columns: [[system, system], [test_set, scored on], [train_rows, training rows, int], [n, test rows, int], [accuracy, accuracy, pct1], [lo, lo, pct1], [hi, hi, pct1], [macro_f1, macro-F1, num3]]
   - title: Promotion-gate cycles (IMDb)
     table: gate_cycles
     subtitle: One row per trained candidate judged by the gate.

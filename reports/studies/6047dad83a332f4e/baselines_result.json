@@ -1,0 +1,744 @@
+{
+  "status": "ok",
+  "kind": "baselines",
+  "name": "baselines",
+  "quick": false,
+  "seed": 42,
+  "device": null,
+  "config": {
+    "imdb": true,
+    "huffpost_data": null,
+    "c_grid": [
+      1.0,
+      4.0,
+      16.0
+    ],
+    "features": "tfidf 1-2 grams, min_df 2, sublinear tf"
+  },
+  "environment": {
+    "python": "3.13.18",
+    "platform": "Linux-6.18.44-fc-v5705-x86_64-with-glibc2.39",
+    "machine": "x86_64",
+    "cpu_count": 4,
+    "colab": false,
+    "colab_gpu_env": null,
+    "ram_gb": 15.7,
+    "packages": {
+      "torch": "2.15.0",
+      "transformers": "5.27.1",
+      "peft": "0.22.0",
+      "datasets": "5.2.0",
+      "accelerate": "1.16.0",
+      "huggingface_hub": "2.7.0",
+      "tokenizers": "0.23.3",
+      "safetensors": "0.8.0",
+      "numpy": "2.5.5",
+      "sacrebleu": "2.6.0",
+      "pydantic": "2.14.4",
+      "typer": "0.29.4",
+      "scipy": "1.18.1",
+      "pandas": "3.1.2"
+    },
+    "gpu": {
+      "cuda_available": false,
+      "torch_cuda": "13.2",
+      "cudnn": 92600
+    },
+    "torch_flags": {
+      "tf32_matmul": false,
+      "deterministic_algorithms": false
+    },
+    "pip_freeze_sha256": "030455f775e1fb03c534fd570d8d56ca13d673f773d7338a1f19cacc06b1543a",
+    "pip_freeze": [
+      "Flask==3.1.3",
+      "Jinja2==3.1.6",
+      "MarkupSafe==3.0.4",
+      "PyYAML==6.0.5",
+      "Pygments==2.21.0",
+      "Werkzeug==3.1.9",
+      "absl-py==2.5.1",
+      "accelerate==1.16.0",
+      "annotated-doc==0.0.7",
+      "annotated-types==0.8.0",
+      "anthropic==2.22.0",
+      "anyio==4.16.0",
+      "attrs==26.1.0",
+      "blinker==1.9.0",
+      "certifi==2026.11.20",
+      "click==8.5.1",
+      "cloudpickle==3.1.3",
+      "colorama==0.4.6",
+      "contourpy==1.4.0",
+      "cuda-bindings==13.5.1",
+      "cuda-pathfinder==1.10.0",
+      "cuda-toolkit==13.2.2",
+      "cycler==0.12.1",
+      "datasets==5.2.0",
+      "defusedxml==0.7.1",
+      "dill==0.4.1",
+      "docstring_parser==0.18.0",
+      "fastapi==0.168.1",
+      "filelock==4.6.1",
+      "fonttools==4.69.1",
+      "fsspec==2026.9.0",
+      "h11==0.16.0",
+      "hf-xet==1.8.2",
+      "httpcore2==2.18.1",
+      "httpcore==1.0.9",
+      "httpx2==2.18.1",
+      "httpx==0.29.0",
+      "huggingface_hub==2.7.0",
+      "idna==3.22",
+      "infinitune==0.2.0",
+      "iniconfig==2.3.1",
+      "itsdangerous==2.2.0",
+      "jiter==0.20.1",
+      "joblib==1.6.0",
+      "jsonschema-specifications==2025.9.1",
+      "jsonschema==4.26.0",
+      "kafka-python==3.0.13",
+      "kernels==0.19.3",
+      "kiwisolver==1.5.1",
+      "lxml==6.2.1",
+      "markdown-it-py==4.4.0",
+      "matplotlib==3.11.2",
+      "mdurl==0.1.2",
+      "mpmath==1.3.0",
+      "multiprocess==0.70.19",
+      "narwhals==2.31.0",
+      "networkx==3.7",
+      "nltk==3.10.4",
+      "numpy==2.5.5",
+      "nvidia-cublas==13.4.1.3",
+      "nvidia-cuda-cccl==13.3.5.0.6",
+      "nvidia-cuda-cupti==13.2.86",
+      "nvidia-cuda-nvrtc==13.2.86",
+      "nvidia-cuda-runtime==13.2.86",
+      "nvidia-cudnn-cu13==9.26.0.51",
+      "nvidia-cufft==12.2.0.57",
+      "nvidia-cufile==1.17.1.22",
+      "nvidia-cusolver==12.2.0.11",
+      "nvidia-cusparse==12.7.10.12",
+      "nvidia-cusparselt-cu13==0.8.1",
+      "nvidia-nccl-cu13==2.30.7",
+      "nvidia-nvjitlink==13.5.79",
+      "nvidia-nvshmem-cu13==3.7.2",
+      "nvidia-nvtx==13.2.86",
+      "opentelemetry-api==1.46.1",
+      "packaging==26.4",
+      "pandas==3.1.2",
+      "peft==0.22.0",
+      "pillow==13.0.0",
+      "pip==26.3.1",
+      "plotly==7.2.0",
+      "pluggy==1.7.0",
+      "portalocker==4.5.0",
+      "psutil==7.2.2",
+      "pyarrow==26.0.1",
+      "pydantic==2.14.4",
+      "pydantic_core==2.50.5",
+      "pyparsing==3.3.4",
+      "pytest-timeout==2.4.0",
+      "pytest==9.2.0",
+      "python-dateutil==4.0.0",
+      "referencing==0.37.0",
+      "regex==2026.12.10",
+      "rich==15.0.0",
+      "rouge_score==0.1.2",
+      "rpds-py==2026.9.1",
+      "sacrebleu==2.6.0",
+      "safetensors==0.8.0",
+      "scikit-learn==1.10.0",
+      "scipy==1.18.1",
+      "sentence-transformers==6.3.0",
+      "setuptools==84.2.1",
+      "shellingham==1.5.4",
+      "six==1.17.0",
+      "sniffio==1.3.1",
+      "starlette==1.10.0",
+      "sympy==1.14.0",
+      "tabulate==0.10.0",
+      "threadpoolctl==3.8.0",
+      "tokenizers==0.23.3",
+      "tomlkit==0.15.3",
+      "torch==2.15.0",
+      "tqdm==4.70.2",
+      "transformers==5.27.1",
+      "triton==3.9.0",
+      "truststore==0.10.5",
+      "typer==0.29.4",
+      "typing-inspection==0.4.5",
+      "typing_extensions==4.16.0",
+      "tzdata==2026.6",
+      "uvicorn==0.58.0",
+      "xxhash==4.1.0"
+    ]
+  },
+  "provenance": {
+    "run_id": null,
+    "code_sha": "d630a7381abbec063578676ead8b260ddc8b0657",
+    "config_hash": "732d1f9b537ac658745f5478414c6d69393cfd270da194f8cf7ef9b6a51f89f7",
+    "dataset_sha": null,
+    "eval_set_sha": null,
+    "model_revision": null,
+    "adapter_sha": null,
+    "hardware": {
+      "os": "Linux",
+      "os_release": "6.18.44-fc-v5705",
+      "machine": "x86_64",
+      "python": "3.13.18",
+      "cpu_count": 4,
+      "ram_gb": 15.7,
+      "torch": "2.15.0+cu132",
+      "cuda": false,
+      "mps": false
+    },
+    "n": null,
+    "seed": 42,
+    "metric_version": null
+  },
+  "started_at": "2026-12-23T11:09:02Z",
+  "not_run": {
+    "huffpost": "no prepared HuffPost data folder given (--huffpost-data <workdir>/data)"
+  },
+  "imdb": {
+    "dataset": "stanfordnlp/imdb",
+    "eval_rows_sha": "6f8e10a81d1131b0",
+    "systems": [
+      {
+        "system": "lr_random_16000_rows_draw42",
+        "test": "eval_1000",
+        "chosen_C": 16.0,
+        "cv_accuracy_by_C": {
+          "1.0": 0.8840629170369269,
+          "4.0": 0.8937504366426351,
+          "16.0": 0.8983752452844764
+        },
+        "n_train": 16000,
+        "n": 1000,
+        "accuracy": 0.913,
+        "accuracy_ci95": [
+          0.8939135189433066,
+          0.928925578547625
+        ],
+        "macro_f1": 0.9129992169929529,
+        "mcc": 0.826014868401448
+      },
+      {
+        "system": "lr_random_16000_rows_draw42",
+        "test": "full_test",
+        "chosen_C": 16.0,
+        "cv_accuracy_by_C": {
+          "1.0": 0.8840629170369269,
+          "4.0": 0.8937504366426351,
+          "16.0": 0.8983752452844764
+        },
+        "n_train": 16000,
+        "n": 25000,
+        "accuracy": 0.89968,
+        "accuracy_ci95": [
+          0.8958943218585639,
+          0.9033428686712207
+        ],
+        "macro_f1": 0.8996798356354427,
+        "mcc": 0.7993626193557227
+      },
+      {
+        "system": "lr_random_16000_rows_draw43",
+        "test": "eval_1000",
+        "chosen_C": 16.0,
+        "cv_accuracy_by_C": {
+          "1.0": 0.8837502217341902,
+          "4.0": 0.8954377022954635,
+          "16.0": 0.8966875109109392
+        },
+        "n_train": 16000,
+        "n": 1000,
+        "accuracy": 0.909,
+        "accuracy_ci95": [
+          0.88957441593046,
+          0.9252952956283559
+        ],
+        "macro_f1": 0.908999908999909,
+        "mcc": 0.818001636004908
+      },
+      {
+        "system": "lr_random_16000_rows_draw43",
+        "test": "full_test",
+        "chosen_C": 16.0,
+        "cv_accuracy_by_C": {
+          "1.0": 0.8837502217341902,
+          "4.0": 0.8954377022954635,
+          "16.0": 0.8966875109109392
+        },
+        "n_train": 16000,
+        "n": 25000,
+        "accuracy": 0.90124,
+        "accuracy_ci95": [
+          0.8974799390095485,
+          0.9048767721798301
+        ],
+        "macro_f1": 0.9012399644463872,
+        "mcc": 0.8024805777862241
+      },
+      {
+        "system": "lr_random_16000_rows_draw44",
+        "test": "eval_1000",
+        "chosen_C": 16.0,
+        "cv_accuracy_by_C": {
+          "1.0": 0.8819370928530802,
+          "4.0": 0.8909996671379888,
+          "16.0": 0.8957497531072258
+        },
+        "n_train": 16000,
+        "n": 1000,
+        "accuracy": 0.911,
+        "accuracy_ci95": [
+          0.8917426484378812,
+          0.9271117560869926
+        ],
+        "macro_f1": 0.9109956387863005,
+        "mcc": 0.8220805678436665
+      },
+      {
+        "system": "lr_random_16000_rows_draw44",
+        "test": "full_test",
+        "chosen_C": 16.0,
+        "cv_accuracy_by_C": {
+          "1.0": 0.8819370928530802,
+          "4.0": 0.8909996671379888,
+          "16.0": 0.8957497531072258
+        },
+        "n_train": 16000,
+        "n": 25000,
+        "accuracy": 0.90052,
+        "accuracy_ci95": [
+          0.8967480807989712,
+          0.9041688516244408
+        ],
+        "macro_f1": 0.9005194828604797,
+        "mcc": 0.8010483283825549
+      },
+      {
+        "system": "lr_all_25000_rows",
+        "test": "eval_1000",
+        "chosen_C": 16.0,
+        "cv_accuracy_by_C": {
+          "1.0": 0.8932399868588936,
+          "4.0": 0.9017200284843647,
+          "16.0": 0.9044399260971638
+        },
+        "n_train": 25000,
+        "n": 1000,
+        "accuracy": 0.921,
+        "accuracy_ci95": [
+          0.9026250851159918,
+          0.9361527842391708
+        ],
+        "macro_f1": 0.920999920999921,
+        "mcc": 0.842001684005052
+      },
+      {
+        "system": "lr_all_25000_rows",
+        "test": "full_test",
+        "chosen_C": 16.0,
+        "cv_accuracy_by_C": {
+          "1.0": 0.8932399868588936,
+          "4.0": 0.9017200284843647,
+          "16.0": 0.9044399260971638
+        },
+        "n_train": 25000,
+        "n": 25000,
+        "accuracy": 0.90616,
+        "accuracy_ci95": [
+          0.9024826198904765,
+          0.9097125795330054
+        ],
+        "macro_f1": 0.9061598985025463,
+        "mcc": 0.8123217572163258
+      }
+    ],
+    "tuned_reference": [
+      {
+        "entry_id": "1dae5b4360450c41",
+        "eval_rows_sha": "6f8e10a81d1131b0",
+        "seed": 42,
+        "accuracy": 0.919,
+        "n": 1000,
+        "base_fewshot_accuracy": 0.565
+      },
+      {
+        "entry_id": "e6a11e4b3d6f3e94",
+        "eval_rows_sha": "6f8e10a81d1131b0",
+        "seed": 43,
+        "accuracy": 0.918,
+        "n": 1000,
+        "base_fewshot_accuracy": 0.505
+      },
+      {
+        "entry_id": "54d5b2e3faf61d20",
+        "eval_rows_sha": "6f8e10a81d1131b0",
+        "seed": 44,
+        "accuracy": 0.916,
+        "n": 1000,
+        "base_fewshot_accuracy": 0.524
+      }
+    ],
+    "comparisons": [
+      {
+        "tuned_seed": 42,
+        "tuned_accuracy": 0.919,
+        "baseline": "lr_random_16000_rows_draw42",
+        "baseline_accuracy": 0.913,
+        "tuned_minus_baseline": {
+          "diff": 0.006000000000000005,
+          "ci95": [
+            -0.01845391196274633,
+            0.03049342539439161
+          ],
+          "method": "Newcombe hybrid score, independent samples"
+        },
+        "note": "same 1,000 rows; independent-sample interval, wider than a paired one"
+      },
+      {
+        "tuned_seed": 42,
+        "tuned_accuracy": 0.919,
+        "baseline": "lr_random_16000_rows_draw43",
+        "baseline_accuracy": 0.909,
+        "tuned_minus_baseline": {
+          "diff": 0.010000000000000009,
+          "ci95": [
+            -0.014696283485618897,
+            0.03475858326063776
+          ],
+          "method": "Newcombe hybrid score, independent samples"
+        },
+        "note": "same 1,000 rows; independent-sample interval, wider than a paired one"
+      },
+      {
+        "tuned_seed": 42,
+        "tuned_accuracy": 0.919,
+        "baseline": "lr_random_16000_rows_draw44",
+        "baseline_accuracy": 0.911,
+        "tuned_minus_baseline": {
+          "diff": 0.008000000000000007,
+          "ci95": [
+            -0.016575565965053118,
+            0.032626808922687836
+          ],
+          "method": "Newcombe hybrid score, independent samples"
+        },
+        "note": "same 1,000 rows; independent-sample interval, wider than a paired one"
+      },
+      {
+        "tuned_seed": 42,
+        "tuned_accuracy": 0.919,
+        "baseline": "lr_all_25000_rows",
+        "baseline_accuracy": 0.921,
+        "tuned_minus_baseline": {
+          "diff": -0.0020000000000000018,
+          "ci95": [
+            -0.025957809333068464,
+            0.02194309138335775
+          ],
+          "method": "Newcombe hybrid score, independent samples"
+        },
+        "note": "same 1,000 rows; independent-sample interval, wider than a paired one"
+      },
+      {
+        "tuned_seed": 43,
+        "tuned_accuracy": 0.918,
+        "baseline": "lr_random_16000_rows_draw42",
+        "baseline_accuracy": 0.913,
+        "tuned_minus_baseline": {
+          "diff": 0.0050000000000000044,
+          "ci95": [
+            -0.01952229090757799,
+            0.029554753346325992
+          ],
+          "method": "Newcombe hybrid score, independent samples"
+        },
+        "note": "same 1,000 rows; independent-sample interval, wider than a paired one"
+      },
+      {
+        "tuned_seed": 43,
+        "tuned_accuracy": 0.918,
+        "baseline": "lr_random_16000_rows_draw43",
+        "baseline_accuracy": 0.909,
+        "tuned_minus_baseline": {
+          "diff": 0.009000000000000008,
+          "ci95": [
+            -0.01576399319730537,
+            0.033819256020723346
+          ],
+          "method": "Newcombe hybrid score, independent samples"
+        },
+        "note": "same 1,000 rows; independent-sample interval, wider than a paired one"
+      },
+      {
+        "tuned_seed": 43,
+        "tuned_accuracy": 0.918,
+        "baseline": "lr_random_16000_rows_draw44",
+        "baseline_accuracy": 0.911,
+        "tuned_minus_baseline": {
+          "diff": 0.007000000000000006,
+          "ci95": [
+            -0.017643607357219662,
+            0.03168780553355961
+          ],
+          "method": "Newcombe hybrid score, independent samples"
+        },
+        "note": "same 1,000 rows; independent-sample interval, wider than a paired one"
+      },
+      {
+        "tuned_seed": 43,
+        "tuned_accuracy": 0.918,
+        "baseline": "lr_all_25000_rows",
+        "baseline_accuracy": 0.921,
+        "tuned_minus_baseline": {
+          "diff": -0.0030000000000000027,
+          "ci95": [
+            -0.027027600153028106,
+            0.021005825320952826
+          ],
+          "method": "Newcombe hybrid score, independent samples"
+        },
+        "note": "same 1,000 rows; independent-sample interval, wider than a paired one"
+      },
+      {
+        "tuned_seed": 44,
+        "tuned_accuracy": 0.916,
+        "baseline": "lr_random_16000_rows_draw42",
+        "baseline_accuracy": 0.913,
+        "tuned_minus_baseline": {
+          "diff": 0.0030000000000000027,
+          "ci95": [
+            -0.02165778874978817,
+            0.027676719361086802
+          ],
+          "method": "Newcombe hybrid score, independent samples"
+        },
+        "note": "same 1,000 rows; independent-sample interval, wider than a paired one"
+      },
+      {
+        "tuned_seed": 44,
+        "tuned_accuracy": 0.916,
+        "baseline": "lr_random_16000_rows_draw43",
+        "baseline_accuracy": 0.909,
+        "tuned_minus_baseline": {
+          "diff": 0.007000000000000006,
+          "ci95": [
+            -0.017898175711274198,
+            0.03193992854739445
+          ],
+          "method": "Newcombe hybrid score, independent samples"
+        },
+        "note": "same 1,000 rows; independent-sample interval, wider than a paired one"
+      },
+      {
+        "tuned_seed": 44,
+        "tuned_accuracy": 0.916,
+        "baseline": "lr_random_16000_rows_draw44",
+        "baseline_accuracy": 0.911,
+        "tuned_minus_baseline": {
+          "diff": 0.0050000000000000044,
+          "ci95": [
+            -0.019778441804320725,
+            0.029809117448828876
+          ],
+          "method": "Newcombe hybrid score, independent samples"
+        },
+        "note": "same 1,000 rows; independent-sample interval, wider than a paired one"
+      },
+      {
+        "tuned_seed": 44,
+        "tuned_accuracy": 0.916,
+        "baseline": "lr_all_25000_rows",
+        "baseline_accuracy": 0.921,
+        "tuned_minus_baseline": {
+          "diff": -0.0050000000000000044,
+          "ci95": [
+            -0.029165871881376308,
+            0.01913056600801209
+          ],
+          "method": "Newcombe hybrid score, independent samples"
+        },
+        "note": "same 1,000 rows; independent-sample interval, wider than a paired one"
+      }
+    ],
+    "paired": [
+      {
+        "tuned_seed": 43,
+        "baseline": "lr_random_16000_rows_draw42",
+        "diff": 0.005,
+        "ci95": [
+          -0.01327870034222126,
+          0.02327870034222126
+        ],
+        "only_first_right": 46,
+        "only_second_right": 41,
+        "p_exact": 0.6682849967188074,
+        "n": 1000,
+        "method": "paired: Wald interval, exact McNemar p"
+      },
+      {
+        "tuned_seed": 43,
+        "baseline": "lr_random_16000_rows_draw43",
+        "diff": 0.009,
+        "ci95": [
+          -0.010295345379555324,
+          0.028295345379555324
+        ],
+        "only_first_right": 53,
+        "only_second_right": 44,
+        "p_exact": 0.4167748410890993,
+        "n": 1000,
+        "method": "paired: Wald interval, exact McNemar p"
+      },
+      {
+        "tuned_seed": 43,
+        "baseline": "lr_random_16000_rows_draw44",
+        "diff": 0.007,
+        "ci95": [
+          -0.011691830480526848,
+          0.025691830480526846
+        ],
+        "only_first_right": 49,
+        "only_second_right": 42,
+        "p_exact": 0.5296020954762451,
+        "n": 1000,
+        "method": "paired: Wald interval, exact McNemar p"
+      },
+      {
+        "tuned_seed": 43,
+        "baseline": "lr_all_25000_rows",
+        "diff": -0.003,
+        "ci95": [
+          -0.020419548745373755,
+          0.014419548745373757
+        ],
+        "only_first_right": 38,
+        "only_second_right": 41,
+        "p_exact": 0.8221442424521855,
+        "n": 1000,
+        "method": "paired: Wald interval, exact McNemar p"
+      },
+      {
+        "tuned_seed": 44,
+        "baseline": "lr_random_16000_rows_draw42",
+        "diff": 0.003,
+        "ci95": [
+          -0.015489328470915657,
+          0.021489328470915656
+        ],
+        "only_first_right": 46,
+        "only_second_right": 43,
+        "p_exact": 0.8322577540225787,
+        "n": 1000,
+        "method": "paired: Wald interval, exact McNemar p"
+      },
+      {
+        "tuned_seed": 44,
+        "baseline": "lr_random_16000_rows_draw43",
+        "diff": 0.007,
+        "ci95": [
+          -0.012496568871550724,
+          0.026496568871550722
+        ],
+        "only_first_right": 53,
+        "only_second_right": 46,
+        "p_exact": 0.546713483598813,
+        "n": 1000,
+        "method": "paired: Wald interval, exact McNemar p"
+      },
+      {
+        "tuned_seed": 44,
+        "baseline": "lr_random_16000_rows_draw44",
+        "diff": 0.005,
+        "ci95": [
+          -0.013487666266008575,
+          0.023487666266008577
+        ],
+        "only_first_right": 47,
+        "only_second_right": 42,
+        "p_exact": 0.6718086491746106,
+        "n": 1000,
+        "method": "paired: Wald interval, exact McNemar p"
+      },
+      {
+        "tuned_seed": 44,
+        "baseline": "lr_all_25000_rows",
+        "diff": -0.005,
+        "ci95": [
+          -0.022853432462009528,
+          0.012853432462009526
+        ],
+        "only_first_right": 39,
+        "only_second_right": 44,
+        "p_exact": 0.6608836477612148,
+        "n": 1000,
+        "method": "paired: Wald interval, exact McNemar p"
+      }
+    ],
+    "rows_source": "local copy; evaluation rows from the recorded predictions, fingerprint equal to the ledger's"
+  },
+  "summary_table": {
+    "columns": [
+      "system and test set",
+      "n",
+      "accuracy",
+      "macro-F1"
+    ],
+    "rows": [
+      [
+        "IMDb lr_random_16000_rows_draw42 on eval_1000",
+        1000,
+        "0.913",
+        "0.913"
+      ],
+      [
+        "IMDb lr_random_16000_rows_draw42 on full_test",
+        25000,
+        "0.900",
+        "0.900"
+      ],
+      [
+        "IMDb lr_random_16000_rows_draw43 on eval_1000",
+        1000,
+        "0.909",
+        "0.909"
+      ],
+      [
+        "IMDb lr_random_16000_rows_draw43 on full_test",
+        25000,
+        "0.901",
+        "0.901"
+      ],
+      [
+        "IMDb lr_random_16000_rows_draw44 on eval_1000",
+        1000,
+        "0.911",
+        "0.911"
+      ],
+      [
+        "IMDb lr_random_16000_rows_draw44 on full_test",
+        25000,
+        "0.901",
+        "0.901"
+      ],
+      [
+        "IMDb lr_all_25000_rows on eval_1000",
+        1000,
+        "0.921",
+        "0.921"
+      ],
+      [
+        "IMDb lr_all_25000_rows on full_test",
+        25000,
+        "0.906",
+        "0.906"
+      ]
+    ]
+  },
+  "wall_seconds": 346.6
+}
