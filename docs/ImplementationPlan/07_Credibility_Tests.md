@@ -1,6 +1,6 @@
 # Credibility tests: what was built, the rules written before any run, how to run each one
 
-Status on 2026-12-15 (tests 6 to 10 added 2026-12-17, same status): **all six tests are built and pass their unit tests on tiny models; none of them has been run on a GPU or on the real data. No result below is a finding.** Every
+Status on 2026-12-15 (tests 6 to 10 added 2026-12-17, same status): **all tests are built and pass their unit tests on tiny models. Two CPU parts have run on real data (2026-12-23, results below): the IMDb half of test 2a and step 1 of test 8. Nothing has run on a GPU, so nothing else below is a finding.** Every
 result file records `status: ok | error | not_run`; a test that did not run says NOT RUN, never a number.
 
 Why these tests: `docs/` and the dashboard already show what the system does; a reviewer's first questions are (1) is the headline gain against a weak baseline, (2) is the evaluation
@@ -57,6 +57,19 @@ than 0.20 between consecutive levels; R4 the 50% crossing exists and lies betwee
 2a `infinitune/credibility/baselines.py`: TF-IDF logistic regression (regularisation chosen by cross-validation on training rows only) on the same IMDb rows as the DistilGPT-2 run, and per-year on
 HuffPost trained on 2012 and on 2016 (needs the prepared data: run after `gate-stream` or drop its progress zip in /content). It compares with the ledger's tuned runs by Newcombe interval.
 Nothing is a pass/fail: the point is that "+39 points over prompting" is shown next to a bag-of-words floor.
+
+**Result, IMDb half (MEASURED 2026-12-23, CPU; `reports/studies/`, kind `baselines`).** Same 1,000 reviews as the tuned runs (rows taken from the recorded predictions, fingerprint equal to the ledger's).
+
+| system | accuracy on the 1,000 reviews | accuracy on all 25,000 test reviews |
+|---|---|---|
+| DistilGPT-2 + LoRA, seeds 42 / 43 / 44 | 0.919 / 0.918 / 0.916 | not run |
+| TF-IDF + logistic regression, 16,000 random training rows, three draws | 0.913 / 0.909 / 0.911 | 0.900 / 0.901 / 0.901 |
+| TF-IDF + logistic regression, all 25,000 training rows | 0.921 [0.903, 0.936] | 0.906 [0.902, 0.910] |
+
+Tuned minus baseline is +0.3 to +1.0 points against the 16,000-row fits and -0.2 to -0.5 against the 25,000-row fit. Every interval includes zero. Paired by review for seeds 43 and 44 (seed 42 kept no
+predictions), exact McNemar p is 0.42 to 0.83. So on IMDb the fine-tuned model is **not measurably better than a bag of words**. Limits: the reviews came from fast.ai's copy of the original archive, which does not
+have the Hub's row order, so the 16,000 rows are random draws and not the rows the tuned runs used; `cred-baselines` in Colab repeats it with those exact rows. The HuffPost half is not run: it needs the prepared
+training stream, which the results zips do not contain.
 2b `infinitune/credibility/gsm8k_calibration.py`: 4-shot Qwen2.5-0.5B outputs on all 1,319 test problems scored with the project's extractor, the harness's strict and flexible rules and an oracle,
 plus `lm_eval` itself. Rule: the project scorer within 3 points of the harness's flexible-extract number. The ledger's 0.340 against the Qwen report's 41.6 is the reason.
 
@@ -87,6 +100,12 @@ whose true label is that category. Rule written now: build and run the experimen
 cannot separate the two sets on HuffPost and the test is reported as NOT POSSIBLE ON THIS DATA. The experiment runner (arms A, C, D on the anchor_only streams, new seeds) is not built.
 Step 1: `cred-anchor-check` in Colab, or `python -m infinitune.credibility.anchor_check --out DIR [--raw News_Category_Dataset_v3.json]`; it writes `anchor_check_result.json` with POSSIBLE or NOT POSSIBLE ON THIS DATA.
 
+**Result (MEASURED 2026-12-23, from the held-out sets saved by the earlier runs, file hashes checked; `reports/studies/`, kind `anchor_check`): NOT POSSIBLE ON THIS DATA.** The rule picks TRAVEL: 0.413 of the
+anchor, 0.169 of the fresh pool, ratio 2.4, below the required 3. The GPU experiment is not built.
+The rule has a flaw that I noticed only after seeing this number: it compares the anchor with the whole fresh POOL (2012 to 2017, old era included), while the gate scores only the newest rows of that pool. At the
+four damaged checks TRAVEL is 8.4%, 8.5%, 3.1% and 2.8% of that window, 4.9 to 15 times less than in the anchor. The verdict is not changed after the fact. A corrected test would need a new rule written down
+first, and new seeds; no model has been trained on this design, so that is still possible. It would show protection of old knowledge only: TRAVEL is 2.5% to 4.2% of the headlines in the next six months.
+
 **Test 9, serving while adapters swap** (`infinitune/serve/swap_load.py`, swap phase of `bench loadtest`). After the QPS sweep, the vLLM backend keeps a steady load at half the highest
 QPS that met the SLO while a new runtime LoRA adapter is loaded every 10 s and the oldest unloaded (120 s). Rules: S1 no failed request; S2 p95 latency during swap windows at most 1.10
 times the steady p95; S3 every load and unload succeeded and at least 5 swaps happened; S4 no answer came from an adapter already unloaded. Checked against a fake vLLM app only.
@@ -101,6 +120,7 @@ first 200 of the preset's 300 held-out prompts. Stage `judge` asks the judge twi
 - Test 5 passing supports "adapters reached the server within Y s at p95 over N promotions, on one GPU with a local broker".
 - Test 3 REPRODUCED supports "the training and decoding path reproduces the paper's BLEU within 2 points with these deviations"; CLOSE and NOT REPRODUCED are reported as they are.
 - Test 4 shows where the gate flips on two sentiment datasets with label-flip damage; it says nothing about other damage types.
+- Test 2a supports "the fine-tuned model matches a TF-IDF classifier on IMDb" and removes any claim that it beats one.
 - Test 2 shows the floor and the scorer's agreement; it supports or removes a claim, it is not a result of its own.
 - Test 6 supports "trained and evaluated at 1.5B (LoRA) and 3B (QLoRA) on one GPU" with the measured memory and time; not a scaling law.
 - Test 7 F1-F3 holding supports "the fit checker's calibrated estimate was within 15% (median) on held-out configs on this device"; one device per run.

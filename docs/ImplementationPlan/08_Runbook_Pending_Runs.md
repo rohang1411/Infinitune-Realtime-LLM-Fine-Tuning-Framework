@@ -1,11 +1,11 @@
-# Runbook: every run still pending, in order (2026-12-17, updated after the merges)
+# Runbook: every run still pending, in order (updated 2026-12-23)
 
-Everything below is built and unit-tested. **None of it has run on a GPU or on the real data.** Only you can do these steps: they need your GitHub approval, your Colab session or your own machines.
+Everything below is built and unit-tested. **None of it has run on a GPU or on the real data.** (Two CPU items were done on 2026-12-23 without you and are no longer listed: the IMDb bag-of-words baseline and the test 8 check; results in `07_Credibility_Tests.md`.) Only you can do these steps: they need your GitHub approval, your Colab session or your own machines.
 Send back each zip named in the last column; I ingest it (`infinitune bench ingest <zip>`), then the docs and the dashboard get MEASURED numbers, failed hypotheses included.
 
 ## Step 0: merges (done)
 
-PRs #22, #23 and #24 were merged on 2026-12-17; `main` has everything. Leave `REPO_BRANCH = "main"` in the settings cell. If a newer PR from this thread is open, merge it first (it changes only the Alpaca judge and adds the test 8 check).
+PRs #22, #23 and #24 were merged on 2026-12-17; `main` has everything. Leave `REPO_BRANCH = "main"` in the settings cell. If a newer PR from this thread is open, merge it first (it changes the Alpaca judge, lets row 2 score the HuffPost baseline, and holds the two new results).
 
 ## Colab: one session per row (notebook `notebooks/infinitune_bench_colab.ipynb`)
 
@@ -14,8 +14,8 @@ Keep the tab open. Long gate-stream runs download `progress_*.zip` every 10 minu
 
 | # | `CAMPAIGNS = ...` | GPU | Time (estimate, not measured) | Send back |
 |---|---|---|---|---|
-| 1 | `["cred-baselines", "cred-gsm8k", "cred-fit-accuracy", "cred-anchor-check"]` | T4 or L4 | about 1 h | `infinitune_credibility_results.zip` |
-| 2 | `["gate-stream-clean", "gate-stream-clean-kafka"]` | L4 | 3.5 to 4.5 h (clean part stops itself above 3.5 h) | `gate_stream_clean_results.zip` |
+| 1 | `["cred-gsm8k", "cred-fit-accuracy"]` | T4 or L4 | about 50 min | `infinitune_credibility_results.zip` |
+| 2 | `["gate-stream-clean", "gate-stream-clean-kafka", "cred-baselines"]` | L4 | 3.5 to 4.5 h (clean part stops itself above 3.5 h) | `gate_stream_clean_results.zip` and `infinitune_credibility_results.zip` |
 | 3 | `["cred-e2e-repro"]` | L4 | 2 to 3 h | `infinitune_credibility_results.zip` |
 | 4 | `["cred-gate-curve"]` | T4 or L4 | about 2.7 h | `infinitune_credibility_results.zip` |
 | 5 | `["scale"]` | L4 | about 1.7 h (guess) | `infinitune_bench_results.zip` |
@@ -23,7 +23,7 @@ Keep the tab open. Long gate-stream runs download `progress_*.zip` every 10 minu
 | 7 | `["loadtest"]` (alone, fresh session) | T4 or L4 | 40 to 60 min | `infinitune_bench_results.zip` |
 
 Notes per row:
-- Row 1: `cred-baselines` also scores HuffPost only if `/content/gate_stream_work/data` exists (drop an earlier gate-stream progress zip in `/content` first); without it only IMDb runs, and the result says so.
+- Row 2: `cred-baselines` (CPU, minutes) is there because it needs the HuffPost training stream that this session prepares; the earlier zips do not contain it. It also repeats IMDb with the exact training rows of the tuned runs.
 - Row 2 is the most important run (continual vs frozen vs yearly, and propagation latency over 20+ promotions). Seeds 51 to 53 are pre-registered.
 - Row 6: the judge is the open-weight `microsoft/phi-4`, loaded in 4-bit on the same Colab GPU; no API key and no cost. (Only if you ever have Anthropic Console API credentials, add `ANTHROPIC_API_KEY` to Colab secrets and Claude judges the same answers as a second result. A claude.ai Pro plan does not include API access.)
 - Row 7 ends with the adapter-swap phase (test 9). It needs vLLM to install on the session's GPU.
@@ -38,9 +38,9 @@ Notes per row:
 
 The Mac script runs the fit-checker accuracy test on MPS (test 7), trains `imdb-distilgpt2` on MPS (compare with the T4's 0.919) and the TF-IDF baseline. The Windows script runs the baseline and the fit-checker test on CPU.
 
-## Test 8 check
+## Test 8
 
-Now part of row 1 (`cred-anchor-check`, CPU, minutes). It uses `News_Category_Dataset_v3.json` if you dropped it in `/content`, else the Hugging Face mirror, and writes POSSIBLE or NOT POSSIBLE ON THIS DATA. Only after POSSIBLE do I build the GPU part of test 8.
+Closed for now: the check says NOT POSSIBLE ON THIS DATA by the rule written in advance, so there is no GPU run. The rule turned out to be stricter than the gate really is; `07_Credibility_Tests.md` explains what a corrected test would need.
 
 ## Also open with you
 

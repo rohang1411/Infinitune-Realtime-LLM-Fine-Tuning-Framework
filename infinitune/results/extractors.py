@@ -396,6 +396,27 @@ def ex_throughput(ctx: Ctx, sf: SourceFile) -> bool:
     return True
 
 
+def ex_classical_baselines(ctx: Ctx, sf: SourceFile) -> bool:
+    """TF-IDF + logistic regression on the rows of a benchmark (infinitune/credibility/baselines.py)."""
+    if sf.ext != ".json":
+        return False
+    d = ctx.json(sf)
+    if not isinstance(d, dict) or d.get("kind") != "baselines" or d.get("status") != "ok":
+        return False
+    src = ctx.claim(sf, "classical baselines")
+    imdb, rows = d.get("imdb") or {}, []
+    for s in imdb.get("systems") or []:
+        lo, hi = (s.get("accuracy_ci95") or [None, None])[:2]
+        rows.append({"dataset": ctx.label("dataset", "imdb"), "system": s.get("system"), "test_set": s.get("test"), "train_rows": s.get("n_train"), "n": s.get("n"),
+                     "accuracy": _f(s.get("accuracy")), "lo": _f(lo), "hi": _f(hi), "macro_f1": _f(s.get("macro_f1"))})
+    ctx.add("classical_baselines", rows, src)
+    ctx.add("classical_vs_tuned", [{"dataset": ctx.label("dataset", "imdb"), "tuned_seed": c.get("tuned_seed"), "baseline": c.get("baseline"), "tuned": _f(c.get("tuned_accuracy")),
+                                    "baseline_acc": _f(c.get("baseline_accuracy")), "delta": _f((c.get("tuned_minus_baseline") or {}).get("diff")),
+                                    "delta_lo": _f(((c.get("tuned_minus_baseline") or {}).get("ci95") or [None, None])[0]),
+                                    "delta_hi": _f(((c.get("tuned_minus_baseline") or {}).get("ci95") or [None, None])[1])} for c in imdb.get("comparisons") or []], src)
+    return True
+
+
 # ---------------------------------------------------------------------------------------------------------- gate in the live stream (HuffPost)
 
 def _experiment(ctx: Ctx, sf: SourceFile, d: Optional[Row] = None) -> str:
@@ -732,6 +753,7 @@ EXTRACTORS: List[Tuple[str, Callable[[Ctx, SourceFile], bool]]] = [
     ("ledger", ex_ledger),                     # first: its rows win the de-duplication over loose result.json copies
     ("gate cycles", ex_gate_cycles),
     ("throughput", ex_throughput),
+    ("classical baselines", ex_classical_baselines),
     ("gate-in-stream results", ex_stream_results),
     ("live verification", ex_live_verification),
     ("drift probe", ex_drift_probe),
