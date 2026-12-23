@@ -1,0 +1,224 @@
+# What each test is, and the sentences the dashboard fills with numbers computed from the result files.
+# This file holds no results. A number in braces is computed by tests_view.py; a sentence whose number is missing is left out.
+# The only numbers typed here are settings, and published scores under `references:` (with their source).
+# A results_registry.yaml next to your results may add or override entries under `tests:` by id.
+
+verdicts:
+  clear_gain: Clear gain
+  matched_by_simple: Works, but a simpler method matches it
+  no_clear_change: No clear change
+  proxy_only: Not proven yet
+  clear_loss: Worse than the baseline
+  checks_passed: All checks passed
+  design_not_supported: The planned design did not win
+  about_equal: About the same
+  not_measured: Not measured yet
+
+references:
+  lora_e2e_rouge_l: {value: 0.718, source: "https://arxiv.org/abs/2106.09685", note: "LoRA paper, table 3, GPT-2 medium with LoRA"}
+  qwen_gsm8k: {value: 0.416, source: "https://arxiv.org/abs/2412.15115", note: "Qwen2.5 technical report, Qwen2.5-0.5B base model"}
+
+# Used when a test has no sentence of its own for a verdict.
+generic_summary:
+  clear_gain: "{metric_name} went from {prompted} to {tuned} after fine-tuning. Every run gained more than chance would explain."
+  matched_by_simple: "{metric_name} went from {prompted} to {tuned} after fine-tuning. A simpler method scores {simple}, about the same."
+  no_clear_change: "{metric_name} went from {prompted} to {tuned} after fine-tuning. Not every run changed by more than chance would explain."
+  clear_loss: "{metric_name} went from {prompted} to {tuned} after fine-tuning. Every run did worse than before by more than chance would explain."
+  proxy_only: "{metric_name} went from {prompted} to {tuned}. This is an indirect measure, so it does not show that the answers are better."
+  checks_passed: "Every check passed."
+  design_not_supported: "The planned design did not do better."
+  about_equal: "The two are about the same."
+  not_measured: "Not measured yet. The loaded files hold no result that can answer this."
+
+setting_labels:
+  lora_r: "LoRA rank {value}"
+  learning_rate: "Learning rate {value}"
+  max_steps: "{value} steps"
+  label_masking: "Loss on the whole text: {value}"
+
+tests:
+  - id: imdb
+    kind: eval
+    group: quality
+    match: {task: imdb}
+    short: Sentiment
+    name: Movie review sentiment
+    dataset: IMDb
+    question: Is this review positive or negative?
+    model: DistilGPT-2, 82M parameters
+    metric: {key: accuracy, label: Accuracy, format: percent, higher_is_better: true, scale_max: 1}
+    main_baseline: base_fewshot
+    baseline_label: "Prompted, {shots} examples"
+    simple_baseline: {label: Word-count classifier, table: classical_baselines, where: {dataset: IMDb, test_set: eval_1000, train_rows: 16000}}
+    summary:
+      matched_by_simple: "Fine-tuning took the model from {prompted} to {tuned} correct. A classic word-count classifier scores {simple}, about the same. That shows the training works, not that this task needs a language model."
+      clear_gain: "Fine-tuning took the model from {prompted} to {tuned} correct. Every run beat its prompted starting point by more than chance would explain."
+    points:
+      - {title: The prompted model was much weaker., text: "With {shots} examples in the prompt it scored {prompted_min} to {prompted_max}.", when: [clear_gain, matched_by_simple]}
+      - {title: "A word-count classifier reaches {simple_min} to {simple_max}.", text: "It learned from {simple_rows} reviews. In {simple_ties} runs the difference from the fine-tuned model is too small to call.", when: [matched_by_simple]}
+      - {title: How much runs differ., text: "{n_runs_many} training runs landed within {spread} of each other."}
+    limits:
+      - Does not show that this task needs a language model.
+      - The test reviews are a sample of a public set, so scores are not comparable with scores on the full set.
+
+  - id: e2e
+    kind: eval
+    group: quality
+    match: {task: e2e}
+    short: Descriptions
+    name: Restaurant descriptions
+    dataset: E2E NLG
+    question: Turn a list of facts into a sentence.
+    model: GPT-2 medium, 355M parameters
+    metric: {key: rouge_l, label: "ROUGE-L, overlap with human text", format: dec3, higher_is_better: true, scale_max: 0.8}
+    main_baseline: base_fewshot
+    baseline_label: "Prompted, {shots} examples"
+    reference: lora_e2e_rouge_l
+    summary:
+      clear_gain: "Fine-tuning raised overlap with human-written descriptions from {prompted} to {tuned}. The gain held in {runs_phrase}."
+    points:
+      - {title: Every run gained., text: "Each run beat its own prompted starting point by at least {min_gain}.", when: [clear_gain]}
+      - {title: It is below a published result., text: "The LoRA paper reports {ref_above_tuned} for the same model, trained differently and scored its own way."}
+      - {title: Word overlap does not check facts., text: A description can score well and still leave a fact out or invent one.}
+    limits:
+      - Word overlap does not show that the facts are right.
+      - Published scores use a different scoring program, so they are not a like-for-like comparison.
+
+  - id: gsm8k
+    kind: eval
+    group: quality
+    match: {task: gsm8k}
+    short: Maths
+    name: Grade-school maths
+    dataset: GSM8K
+    question: Solve a word problem and give the number.
+    model: Qwen2.5-0.5B, 494M parameters
+    metric: {key: accuracy, label: Correct final answers, format: percent, higher_is_better: true, scale_max: 0.6}
+    main_baseline: base_fewshot
+    baseline_label: "Prompted, {shots} examples"
+    reference: qwen_gsm8k
+    summary:
+      no_clear_change: "Fine-tuning moved the score from {prompted} to {tuned} correct. With {n_items} test questions, that cannot be told apart from chance in every run."
+    points:
+      - {title: What each run changed., text: "Against the prompted model, runs ranged from {delta_min} to {delta_max}.", when: [no_clear_change]}
+      - {title: The test can only see big changes., text: "With {n_items} questions, a change has to be about {smallest} before it would reliably be noticed.", when: [no_clear_change]}
+      - {title: Our starting score is below the published one., text: "The model's makers report {ref_above_prompted} with their own method. We measure {prompted_min} to {prompted_max} before training."}
+    limits:
+      - A small gain or loss would not be noticed with this many questions.
+      - Only the final number is scored, not the working.
+
+  - id: alpaca
+    kind: eval
+    group: quality
+    match: {task: alpaca}
+    short: Instructions
+    name: Following instructions
+    dataset: Alpaca
+    question: Write a helpful answer to an instruction.
+    model: Qwen2.5-0.5B, 494M parameters
+    metric: {key: heldout_loss, label: "Loss on unseen answers, lower is better", format: dec2, higher_is_better: false, scale_max: 2, proxy: true}
+    main_baseline: base
+    baseline_label: Before training
+    summary:
+      proxy_only: "Loss on unseen answers {direction} from {prompted} to {tuned}, and lower is better. That is a sign of how well the model fits the data, not of how good its answers are."
+    points:
+      - {title: Loss is an indirect signal., text: "It measures how expected the reference answer is, not how good the model's own answer is."}
+      - {title: The answers have not been judged., text: "A better test asks which of two answers is better, in both orders."}
+    limits:
+      - Does not show that the answers are more helpful.
+
+  - id: gate
+    kind: gate
+    group: learning
+    short: Bad updates
+    name: Blocking bad updates
+    dataset: Safety check on IMDb
+    question: Does the safety check stop a damaged model?
+    model: DistilGPT-2, 82M parameters
+    metric: {key: accepted, label: "Updates accepted, of those offered", format: percent, scale_max: 1}
+    margin: 0.03                       # the margin fixed before the confirmation run; earlier studies used none
+    levels:
+      clean: {label: Clean, ids: [clean]}
+      light: {label: A few wrong labels, ids: [flip10]}
+      heavy: {ids: [flip25, flip50]}
+      bad: {label: Badly damaged or undertrained, ids: [flip25, flip50, undertrained]}
+    verdict_labels: {checks_passed: Works, checks_passed_one_run: Works on one test run}
+    summary:
+      checks_passed: "The check accepted {clean_k} of {clean_n} clean updates and blocked {bad_blocked} of {bad_n} that were badly damaged or undertrained. Of the slightly damaged ones it accepted {light_k} of {light_n}."
+      no_clear_change: "The check accepted {clean_k} of {clean_n} clean updates and blocked {bad_blocked} of {bad_n} badly damaged or undertrained ones. That is not enough to call it working."
+    points:
+      - {title: Heavy damage is caught., text: "Badly damaged or barely trained updates were accepted {bad_k} of {bad_n} times.", when: [checks_passed]}
+      - {title: Light damage can get through., text: "Updates with a few wrong labels were accepted {light_slipped} of {light_n} times."}
+      - {title: Some good updates are turned away., text: "Clean updates were refused {clean_refused} of {clean_n} times."}
+    limits:
+      - One small model on one dataset.
+      - Each kind of damage was tried only a few times.
+
+  - id: stream
+    kind: stream
+    group: learning
+    short: News stream
+    name: Learning from a changing news stream
+    dataset: HuffPost headlines, 2014 to 2017
+    question: Can a model keep learning while some of the data is bad?
+    model: DistilGPT-2, 82M parameters
+    metric: {key: served_acc, label: Average accuracy of the model in use, format: percent, scale_max: 1}
+    where: {run: main_run}
+    policies: {A: No check, C: Strict check, D: Simple check}
+    strict: C
+    simple: D
+    none: A
+    verdict_labels: {no_clear_change: Some predictions held, clear_gain: All predictions held}
+    summary:
+      design_not_supported: "All {total} predictions written down in advance failed. The model in use averaged {strict} with the strict check, {simple} with the simple check and {none} with no check."
+      no_clear_change: "{held} of {total} predictions written down in advance held. The model in use averaged {strict} with the strict check, {simple} with the simple check and {none} with no check."
+      clear_gain: "All {total} predictions written down in advance held. The model in use averaged {strict} with the strict check and {none} with no check."
+    points:
+      - {title: The strict check was very cautious., text: "It accepted {strict_harm_k} of {strict_harm_n} harmful updates, and refused {strict_good_k} of {strict_good_n} good ones."}
+      - {title: The simple check did best., text: "Testing each update on recent data only averaged {simple_best}. It was not part of the plan written in advance, so it is a lead to test."}
+    limits:
+      - One news dataset and one small model.
+      - The damage was put in on purpose, in fixed periods.
+
+  - id: delivery
+    kind: delivery
+    group: system
+    short: Live delivery
+    name: Delivering updates live
+    dataset: Kafka
+    question: Do users ever get a missing or unapproved model?
+    model: DistilGPT-2, 82M parameters
+    metric: {key: checks, label: Delivery checks, format: percent, scale_max: 1}
+    verdict_labels: {clear_loss: Some checks failed}
+    summary:
+      checks_passed: "Of {answers} requests, {answered} were answered, and {checks_passed} of {checks_total} delivery checks passed."
+      clear_loss: "Of {answers} requests, {answered} were answered, but only {checks_passed} of {checks_total} delivery checks passed."
+    points:
+      - {title: Swap speed is not measured., text: There was only one model swap., when_set: one_swap}
+      - {title: Both ways of running agreed., text: "{decisions_identical} of {decisions_compared} decisions matched a run without Kafka."}
+    limits:
+      - This was not a load test.
+
+  - id: speed
+    kind: speed
+    group: system
+    short: Speed
+    name: Training speed
+    dataset: Against the Hugging Face Trainer
+    question: Is our training loop as fast as the standard one?
+    model: GPT-2 medium and Qwen2.5-0.5B
+    metric: {key: tokens_per_s, label: "Training speed, pieces of text per second", format: int}
+    system: infinitune_autocast        # the loop as it now runs by default
+    reference_system: hf_trainer
+    system_labels: {system: InfiniTune, reference: Standard trainer}
+    band: [0.9, 1.1]
+    verdict_labels: {clear_gain: Faster, clear_loss: Slower}
+    summary:
+      about_equal: "Our training loop ran at {ratio_min} to {ratio_max} of the standard trainer's speed, over {n_settings} models with {rounds} timed rounds each. That is close enough to call equal."
+      clear_gain: "Our training loop ran at {ratio_min} to {ratio_max} of the standard trainer's speed, over {n_settings} models with {rounds} timed rounds each."
+      clear_loss: "Our training loop ran at {ratio_min} to {ratio_max} of the standard trainer's speed, over {n_settings} models with {rounds} timed rounds each."
+    points:
+      - {title: Memory is similar., text: "Peak memory was {mem_min} to {mem_max} of the standard trainer's.", when: [about_equal]}
+    limits:
+      - Short timed runs on one kind of graphics card.
+      - It compares these two setups only, not other hardware.
