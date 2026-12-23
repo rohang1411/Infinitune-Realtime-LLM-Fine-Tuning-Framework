@@ -18,7 +18,7 @@ import math
 import re
 import statistics
 from pathlib import PurePosixPath
-from typing import Any, Callable, Dict, List, Optional, Set, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from .readers import SourceFile, parse_json, parse_jsonl
 
@@ -28,9 +28,10 @@ Row = Dict[str, Any]
 class Ctx:
     """Shared state of one load: parsed-file cache, an index of every file, the output tables and the claimed files."""
 
-    def __init__(self, files: List[SourceFile], labels: Dict[str, Dict[str, str]], warnings: List[str], row_files: Optional[Set[str]] = None):
+    def __init__(self, files: List[SourceFile], labels: Dict[str, Dict[str, str]], warnings: List[str], row_files: Optional[Dict[str, SourceFile]] = None):
         self.files = files
-        self.row_files = row_files or set()           # per-row prediction files that exist but are not read
+        self.row_files = row_files or {}              # per-row prediction files that exist but are not loaded
+        self.rows_of: Dict[str, SourceFile] = {}      # run id -> its row file
         self.by_rel = {f.rel: f for f in files}
         self.by_path = {f.path: f for f in files}
         self.labels = labels
@@ -69,9 +70,9 @@ class Ctx:
         prefix, target = self._join(sf, rel)
         return self.by_path.get(prefix + target) or (self.by_rel.get(target) if not prefix else None)
 
-    def has_row_file(self, sf: SourceFile, rel: str) -> bool:
+    def row_file(self, sf: SourceFile, rel: str) -> Optional[SourceFile]:
         prefix, target = self._join(sf, rel)
-        return prefix + target in self.row_files
+        return self.row_files.get(prefix + target)
 
     def src(self, sf: SourceFile, extractor: str) -> int:
         if sf.path not in self._src_index:
@@ -295,10 +296,13 @@ def ex_ledger(ctx: Ctx, sf: SourceFile) -> bool:
         r = _bench_row(ctx, d, entry_id=d.get("entry_id"), src_label=d.get("label"))
         if r is None:
             continue
-        r["has_rows"] = ctx.has_row_file(sf, f"artifacts/{d['entry_id']}/telemetry/predictions.jsonl")
+        rows_file = ctx.row_file(sf, f"artifacts/{d['entry_id']}/telemetry/predictions.jsonl")
+        r["has_rows"] = rows_file is not None
         if ctx.add("finetune_runs", [r], src, key=lambda x: "id:" + x["entry_id"]):
             ctx.dedupe["finetune_runs"].add(_bench_key(r))        # a loose copy of the same result.json elsewhere is not counted twice
             ctx.add("finetune_metrics", _bench_metrics(ctx, d, r["entry_id"]), src)
+            if rows_file is not None:
+                ctx.rows_of[r["entry_id"]] = rows_file
             art = d.get("artifact") or ""
             tel = ctx.near(sf, f"artifacts/{d['entry_id']}/telemetry/train_metrics.jsonl")
             if tel is None and art:
@@ -319,9 +323,12 @@ def ex_bench_result(ctx: Ctx, sf: SourceFile) -> bool:
     src = ctx.claim(sf, "bench result")
     r = _bench_row(ctx, d, entry_id=None, src_label=d.get("label"))
     if r is not None:
-        r["has_rows"] = ctx.has_row_file(sf, "telemetry/predictions.jsonl")
+        rows_file = ctx.row_file(sf, "telemetry/predictions.jsonl")
+        r["has_rows"] = rows_file is not None
     if r is not None and ctx.add("finetune_runs", [r], src, key=_bench_key):
         ctx.add("finetune_metrics", _bench_metrics(ctx, d, _bench_key(r)), src)
+        if rows_file is not None:
+            ctx.rows_of[r["variant"]] = rows_file
         _train_curve(ctx, ctx.near(sf, "telemetry/train_metrics.jsonl"), r)
     return True
 

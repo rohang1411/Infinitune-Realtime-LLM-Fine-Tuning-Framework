@@ -104,7 +104,7 @@ def _is_row_file(name: str) -> bool:
 
 
 def _zip_members(label: str, data_or_path: Any, depth: int, exclude: List[str], warnings: List[str], mtime: float,
-                 row_files: Optional[Set[str]] = None) -> Iterator[SourceFile]:
+                 row_files: Optional[Dict[str, SourceFile]] = None) -> Iterator[SourceFile]:
     try:
         zf = zipfile.ZipFile(data_or_path if not isinstance(data_or_path, bytes) else io.BytesIO(data_or_path))
     except (zipfile.BadZipFile, OSError) as exc:
@@ -118,7 +118,9 @@ def _zip_members(label: str, data_or_path: Any, depth: int, exclude: List[str], 
             continue
         if _excluded(member, exclude):
             if row_files is not None and _is_row_file(member):
-                row_files.add(f"{label}!{member}")
+                path = f"{label}!{member}"
+                row_files[path] = SourceFile(path=path, name=PurePosixPath(member).name, size=info.file_size, mtime=mtime,
+                                             _read=lambda zf=zf, name=info.filename: zf.read(name), origin="zip")
             continue
         ext = PurePosixPath(member).suffix.lower()
         if ext not in TABLE_EXTS and ext not in ARCHIVE_EXTS and ext not in (".md", ".yaml", ".yml"):
@@ -140,11 +142,11 @@ def _zip_members(label: str, data_or_path: Any, depth: int, exclude: List[str], 
 
 
 def discover(paths: Iterable[Any], exclude: Optional[List[str]] = None, warnings: Optional[List[str]] = None,
-             skipped: Optional[List[Dict[str, Any]]] = None, row_files: Optional[Set[str]] = None) -> List[SourceFile]:
+             skipped: Optional[List[Dict[str, Any]]] = None, row_files: Optional[Dict[str, SourceFile]] = None) -> List[SourceFile]:
     """Every readable file under ``paths`` (folders are walked, zips opened). Paths may be str/Path or ``(label, bytes)`` uploads.
 
-    ``skipped`` receives one entry per folder of ``SKIP_DIRS`` that was not read; ``row_files`` receives the paths of the per-row
-    prediction files, which are excluded from reading but whose presence matters."""
+    ``skipped`` receives one entry per folder of ``SKIP_DIRS`` that was not read; ``row_files`` receives the per-row
+    prediction files by path: they are not loaded here, but rows.py reads them when asked."""
     paths = list(paths)
     explicit = [Path(p).resolve() for p in paths if not isinstance(p, tuple)]
     heavy: Dict[Path, Dict[str, Any]] = {}
@@ -183,7 +185,7 @@ def discover(paths: Iterable[Any], exclude: Optional[List[str]] = None, warnings
                 continue
             if root.is_dir() and _excluded(rel, exclude):
                 if row_files is not None and _is_row_file(rel):
-                    row_files.add(rel)
+                    row_files[rel] = SourceFile(path=rel, name=p.name, size=p.stat().st_size, mtime=p.stat().st_mtime, _read=lambda p=p: p.read_bytes())
                 continue
             ext = p.suffix.lower()
             try:

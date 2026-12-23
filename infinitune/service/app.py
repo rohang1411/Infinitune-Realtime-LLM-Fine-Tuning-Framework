@@ -415,6 +415,7 @@ def create_app(root: str | Path, *, token: Optional[str] = None, allowed_hosts: 
 
     # ------------------------------------------------------------------ api: results dashboard
     from infinitune.results import build_bundle, default_roots
+    from infinitune.results.rows import RowStore, Unknown
     from infinitune.results.readers import fingerprint as results_fingerprint
     res_uploads = root / "results_uploads"
     res_state: Dict[str, Any] = {"roots": [Path(p) for p in (results_dirs if results_dirs is not None else default_roots())], "bundle": None, "fp": None,
@@ -427,13 +428,35 @@ def create_app(root: str | Path, *, token: Optional[str] = None, allowed_hosts: 
         with res_state["lock"]:
             fp = results_fingerprint(_res_roots())
             if res_state["bundle"] is None or fp != res_state["fp"]:
-                res_state["bundle"], res_state["fp"] = build_bundle(_res_roots()), fp
+                files: Dict[str, Any] = {}
+                res_state["bundle"], res_state["fp"] = build_bundle(_res_roots(), row_files=files), fp
+                res_state["rows"] = RowStore(res_state["bundle"]["tests"], files)
             return res_state["bundle"]
+
+    def _res_rows() -> Any:
+        _res_bundle()
+        return res_state["rows"]
 
     @app.get("/api/results")
     def results_get():
         """Every table, fact and source the dashboard draws, rebuilt only when a result file changed (size or modification time)."""
         return _res_bundle()
+
+    @app.get("/api/results/rows")
+    def results_rows(test: str = Query(...)):
+        """Every test item's score in every run of one test that saved its answers."""
+        try:
+            return _res_rows().scores(test)
+        except Unknown as exc:
+            return _err(404, "not_found", str(exc.args[0]))
+
+    @app.get("/api/results/examples")
+    def results_examples(test: str = Query(...), run: str = Query(...), vs: str = Query("prompted"), group: str = Query("fixed"), page: int = Query(0, ge=0, le=10_000)):
+        """Saved answers of one group of test items (at most 20 a page), in a fixed shuffle."""
+        try:
+            return _res_rows().examples(test, run, vs, group, page)
+        except Unknown as exc:
+            return _err(404, "not_found", str(exc.args[0]))
 
     @app.get("/api/results/fingerprint")
     def results_fp():
