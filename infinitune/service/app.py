@@ -469,6 +469,14 @@ def create_app(root: str | Path, *, token: Optional[str] = None, allowed_hosts: 
         except Unknown as exc:
             return _err(404, "not_found", str(exc.args[0]))
 
+    @app.get("/api/results/row")
+    def results_row(test: str = Query(...), row: int = Query(..., ge=0)):
+        """One test item with every run's answer to it."""
+        try:
+            return _res_rows().row(test, row)
+        except Unknown as exc:
+            return _err(404, "not_found", str(exc.args[0]))
+
     @app.get("/api/results/fingerprint")
     def results_fp():
         return {"fingerprint": results_fingerprint(_res_roots()), "roots": [str(p) for p in _res_roots()]}

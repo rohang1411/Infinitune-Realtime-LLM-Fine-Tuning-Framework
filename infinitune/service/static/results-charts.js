@@ -241,8 +241,9 @@
     rows.forEach(function (r, i) {
       box.appendChild(h("span", { class: "head" }, r));
       counts[i].forEach(function (n, j) {
-        var right = correct ? correct(i, j) : i === j;
-        var cell = h("div", { class: right ? "c-tuned" : "c-simple" }, h("b", { class: "num" }, n.toLocaleString("en-US")), right ? "right" : "wrong");
+        var said = correct ? correct(i, j) : i === j;                 /* true / false, or [words, good] */
+        var good = Array.isArray(said) ? said[1] : said, words = Array.isArray(said) ? said[0] : (said ? "right" : "wrong");
+        var cell = h("div", { class: good ? "c-tuned" : "c-simple" }, h("b", { class: "num" }, n.toLocaleString("en-US")), words);
         cell.style.backgroundColor = "color-mix(in srgb, var(--c) " + Math.round(n / total * 70 + 4) + "%, var(--page))";
         box.appendChild(cell);
       });

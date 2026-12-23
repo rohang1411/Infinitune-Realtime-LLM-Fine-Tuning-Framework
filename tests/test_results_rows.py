@@ -119,9 +119,24 @@ def test_the_endpoints(tmp_path, loaded):
     assert client.get("/api/results/rows", params={"test": "gsm8k"}, headers=head).json()["n"] == 300
     run = run_of(bundle, "gsm8k", 43)
     assert client.get("/api/results/examples", params={"test": "gsm8k", "run": run}, headers=head).json()["total"] == 37
+    assert client.get("/api/results/row", params={"test": "gsm8k", "row": 7}, headers=head).json()["index"] == 7
+    assert client.get("/api/results/row", params={"test": "gsm8k", "row": 300}, headers=head).status_code == 404
     for params in ({"test": "gsm8k", "run": "../../etc/passwd"}, {"test": "../x", "run": run}, {"test": "gsm8k", "run": run, "group": "x"}):
         res = client.get("/api/results/examples", params=params, headers=head)
         assert res.status_code == 404 and res.json()["error"]["code"] == "not_found"
+
+
+def test_one_item_with_every_runs_answer(loaded):
+    bundle, store = loaded
+    got = store.row("imdb", 595)
+    runs = list(store.scores("imdb")["runs"])
+    assert got["index"] == 595 and got["input"] and got["expected"] in ("positive", "negative")
+    assert [a["run"] for a in got["answers"] if a["kind"] == "tuned"] == runs and len(got["answers"]) == 2 * len(runs)
+    assert got["answers"][0]["label"] == "Prompted, run 43" and got["answers"][1]["label"] == "Default, run 43"
+    assert all(a["file"].endswith("predictions.jsonl") and not Path(a["file"]).is_absolute() for a in got["answers"])
+    for test, row in (("imdb", 1000), ("imdb", -1), ("alpaca", 0), ("nope", 0)):
+        with pytest.raises(Unknown):
+            store.row(test, row)
 
 
 def test_the_arithmetic_reader_never_executes_anything():
