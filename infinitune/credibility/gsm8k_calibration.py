@@ -16,6 +16,7 @@ of extraction, output length or prompt format is the cause, and no GSM8K number 
 from __future__ import annotations
 
 import argparse
+import functools
 import json
 import re
 import subprocess
@@ -102,9 +103,12 @@ def parse_harness_results(path: Path) -> Dict[str, Any]:
             "lm_eval_version": d.get("lm_eval_version"), "model_args": cfg.get("model_args"), "file": str(path)}
 
 
-def run_harness(model: str, k: int, out_dir: Path, *, limit: Optional[int] = None, batch_size: str = "16", dtype: str = "float16", runner: Callable[..., Any] = subprocess.run) -> Dict[str, Any]:
+def run_harness(model: str, k: int, out_dir: Path, *, limit: Optional[int] = None, batch_size: str = "16", dtype: str = "float16", runner: Callable[..., Any] = subprocess.run,
+                python: Optional[str] = None) -> Dict[str, Any]:
+    """``python``: the interpreter that has lm_eval installed (a separate virtual environment, so installing the harness cannot change the pinned training stack); default is this one."""
     out_dir = Path(out_dir)
-    cmd = [sys.executable, "-m", "lm_eval", "--model", "hf", "--model_args", f"pretrained={model},dtype={dtype}", "--tasks", "gsm8k", "--num_fewshot", str(k), "--batch_size", batch_size,
+    out_dir.mkdir(parents=True, exist_ok=True)
+    cmd = [python or sys.executable, "-m", "lm_eval", "--model", "hf", "--model_args", f"pretrained={model},dtype={dtype}", "--tasks", "gsm8k", "--num_fewshot", str(k), "--batch_size", batch_size,
            "--output_path", str(out_dir), "--seed", "1234"] + (["--limit", str(limit)] if limit else [])
     t0 = time.time()
     p = runner(cmd, capture_output=True, text=True)
@@ -176,8 +180,11 @@ def render(res: Dict[str, Any]) -> str:
 
 
 def run(out_dir: Path, *, model: str = "Qwen/Qwen2.5-0.5B", k: int = 4, limit: Optional[int] = None, skip_harness: bool = False, max_new_tokens: int = 256, batch_size: int = 16,
-        device: Optional[str] = None, loaders: Optional[Dict[str, Callable]] = None, generate: Optional[Callable[..., Dict[str, Any]]] = None, harness: Optional[Callable[..., Dict[str, Any]]] = None) -> Dict[str, Any]:
+        device: Optional[str] = None, loaders: Optional[Dict[str, Callable]] = None, generate: Optional[Callable[..., Dict[str, Any]]] = None, harness: Optional[Callable[..., Dict[str, Any]]] = None,
+        harness_python: Optional[str] = None) -> Dict[str, Any]:
     t0 = time.time()
+    if harness is None and harness_python:
+        harness = functools.partial(run_harness, python=harness_python)
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     res = new_result(KIND, "gsm8k_calibration", config={"model": model, "k": k, "limit": limit, "max_new_tokens": max_new_tokens, "pass_rule_points": PASS_POINTS, "published": PUBLISHED}, seed=42, device=device)
@@ -227,8 +234,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     ap.add_argument("--max-new-tokens", type=int, default=256)
     ap.add_argument("--batch-size", type=int, default=16)
     ap.add_argument("--device")
+    ap.add_argument("--harness-python", help="interpreter that has lm_eval installed (default: this one)")
     a = ap.parse_args(argv)
-    res = run(Path(a.out), model=a.model, k=a.k, limit=a.limit, skip_harness=a.skip_harness, max_new_tokens=a.max_new_tokens, batch_size=a.batch_size, device=a.device)
+    res = run(Path(a.out), model=a.model, k=a.k, limit=a.limit, skip_harness=a.skip_harness, max_new_tokens=a.max_new_tokens, batch_size=a.batch_size, device=a.device, harness_python=a.harness_python)
     print(render(res))
     return 0 if res["status"] == "ok" else 1
 
