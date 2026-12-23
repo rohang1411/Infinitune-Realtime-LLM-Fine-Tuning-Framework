@@ -17,10 +17,12 @@ from infinitune.bench.env import gpu_name
 KINDS = {"gate_cycles": "gate_result.json", "throughput": "throughput_result.json", "serving": "serving_result.json", "loadtest": "loadtest_result.json",
          # credibility tests (infinitune/credibility): each result carries a ``summary_table`` {columns, rows} that the generic section below prints
          "baselines": "baselines_result.json", "gsm8k_calibration": "gsm8k_calibration_result.json", "gate_curve": "gate_curve_result.json", "propagation": "propagation_result.json",
-         "clean_stream": "clean_stream_result.json", "e2e_repro": "e2e_repro_result.json"}
+         "clean_stream": "clean_stream_result.json", "e2e_repro": "e2e_repro_result.json", "fit_accuracy": "fit_accuracy_result.json", "alpaca_judge": "alpaca_judge_result.json"}
 CREDIBILITY_TITLES = {"baselines": "Classical baselines (TF-IDF + logistic regression) against the tuned runs", "gsm8k_calibration": "GSM8K scorer calibration against lm-eval-harness",
                       "gate_curve": "Gate operating curve on unseen rows", "propagation": "Adapter propagation latency over many promotions",
-                      "clean_stream": "Continual learning on a clean stream: frozen, yearly, continual, gated", "e2e_repro": "E2E reproduction of the LoRA paper"}
+                      "clean_stream": "Continual learning on a clean stream: frozen, yearly, continual, gated", "e2e_repro": "E2E reproduction of the LoRA paper",
+                      "fit_accuracy": "Fit checker memory estimate against measured peaks (held-out configs)",
+                      "alpaca_judge": "Alpaca tuned vs base, pairwise judge with position swap"}
 _NAMES = set(KINDS.values())
 _EXTRAS = ("report.md", "cycles.jsonl")
 
@@ -55,7 +57,10 @@ def _compact(res: Dict[str, Any]) -> Dict[str, Any]:
     if res["kind"] == "loadtest":
         from infinitune.bench.load_study import summary_rows
         return {"config": res.get("config"), "adapters": {"base_model": (res.get("adapters") or {}).get("base_model")}, "rows": summary_rows(res),
-                "capacity": [{"engine": e["engine"], **{k: (e.get("capacity") or {}).get(k) for k in ("status", "reason", "check")}} for e in res.get("engines", []) if e.get("capacity")]}
+                "capacity": [{"engine": e["engine"], **{k: (e.get("capacity") or {}).get(k) for k in ("status", "reason", "check")}} for e in res.get("engines", []) if e.get("capacity")],
+                "swap": [{"engine": e["engine"], "status": (e.get("swap") or {}).get("status"), "reason": (e.get("swap") or {}).get("reason"),
+                          "analysis": {k: ((e.get("swap") or {}).get("analysis") or {}).get(k) for k in ("latency_p95_ms", "failed_requests", "load_ms", "rules", "passed")}}
+                         for e in res.get("engines", []) if e.get("swap")]}
     if res["kind"] == "serving":
         return {"config": res.get("config"), "adapters": {"base_model": (res.get("adapters") or {}).get("base_model")},
                 "engines": [{k: e.get(k) for k in ("engine", "status", "reason", "device", "precision", "version", "first_adapter_load_seconds", "swap", "agreement_with_peft", "note")} |
@@ -168,6 +173,15 @@ def _loadtest_section(e: Dict[str, Any]) -> List[str]:
         if c.get("status") == "ok":
             L.append(f"\nEstimator ({c['engine']}): calibrated prediction {_f(ck.get('predicted_qps_at_slo'))} req/s vs measured {_f(ck.get('measured_max_qps_at_slo'))} "
                      f"(error {_f((ck.get('relative_error') or 0) * 100, 0)}%, {'out of sample' if ck.get('independent') else 'not independent'}).")
+    for sw in e.get("swap") or []:
+        a = sw.get("analysis") or {}
+        if sw.get("status") != "ok" or not a.get("rules"):
+            L.append(f"\nAdapter swaps under load ({sw['engine']}): {sw.get('status')}: {sw.get('reason')}")
+            continue
+        p95, lm = a.get("latency_p95_ms") or {}, a.get("load_ms") or {}
+        L.append(f"\nAdapter swaps under load ({sw['engine']}): **{'PASS' if a.get('passed') else 'FAIL'}**; p95 steady {_f(p95.get('steady'), 0)} ms vs during swaps "
+                 f"{_f(p95.get('during_swaps'), 0)} ms; failed requests {a.get('failed_requests')}; {lm.get('n')} loads, p50 {_f(lm.get('p50'), 0)} ms; rules "
+                 + ", ".join(f"{k} {'met' if v.get('met') else 'NOT met'}" for k, v in a["rules"].items()) + ".")
     return L
 
 

@@ -1,0 +1,102 @@
+{
+  "hardware": {
+    "cuda": true,
+    "gpu": "NVIDIA L4",
+    "gpu_memory_gb": 22.0,
+    "compute_capability": "8.9"
+  },
+  "variants": {
+    "as_run": {
+      "s_per_step": 1.0601792335510254,
+      "peak_gb": 1.72,
+      "n_steps_timed": 32,
+      "same_math": true,
+      "overrides": {},
+      "adapter_rel_distance": 0.0
+    },
+    "cleanup_every_50": {
+      "s_per_step": 0.7641952037811279,
+      "peak_gb": 1.72,
+      "n_steps_timed": 32,
+      "same_math": true,
+      "overrides": {
+        "cleanup_every_steps": 50
+      },
+      "adapter_rel_distance": 0.0
+    },
+    "cleanup_every_50_no_checkpointing": {
+      "s_per_step": 0.4447047710418701,
+      "peak_gb": 2.29,
+      "n_steps_timed": 32,
+      "same_math": true,
+      "overrides": {
+        "cleanup_every_steps": 50,
+        "gradient_checkpointing": false
+      },
+      "adapter_rel_distance": 0.0
+    },
+    "micro_batch_16_not_adopted": {
+      "s_per_step": 0.23759841918945312,
+      "peak_gb": 3.55,
+      "n_steps_timed": 32,
+      "same_math": false,
+      "overrides": {
+        "cleanup_every_steps": 50,
+        "gradient_checkpointing": false,
+        "batch_size": 16,
+        "accum": 1
+      }
+    }
+  },
+  "gate_batch": {
+    "32": {
+      "wall_s": 2.231,
+      "agreement": 1.0,
+      "max_abs_logp_diff": 0.0,
+      "peak_gb": 4.27
+    },
+    "64": {
+      "wall_s": 2.038,
+      "agreement": 1.0,
+      "max_abs_logp_diff": 0.031122207641601562,
+      "peak_gb": 7.56
+    },
+    "128": {
+      "wall_s": 2.092,
+      "agreement": 1.0,
+      "max_abs_logp_diff": 0.03150367736816406,
+      "peak_gb": 10.75
+    }
+  },
+  "chosen": {
+    "cleanup_every_steps": 50,
+    "gradient_checkpointing": false
+  },
+  "chosen_variant": "cleanup_every_50_no_checkpointing",
+  "notes": [
+    "cleanup_every_50: 0.764 s/step (28% faster than the previous best), adapter distance 0.0000, adopted so far",
+    "cleanup_every_50_no_checkpointing: 0.445 s/step (42% faster than the previous best), adapter distance 0.0000, adopted so far",
+    "gate batch 64: 2.0 s, less than 10% faster; not adopted",
+    "gate batch 128: 2.1 s, less than 10% faster; not adopted"
+  ],
+  "data_ms_per_record": 0.17,
+  "predicted_train_speedup": 2.3840068795915994,
+  "micro_batch_16": {
+    "s_per_step": 0.23759841918945312,
+    "peak_gb": 3.55,
+    "n_steps_timed": 32,
+    "same_math": false,
+    "overrides": {
+      "cleanup_every_steps": 50,
+      "gradient_checkpointing": false,
+      "batch_size": 16,
+      "accum": 1
+    }
+  },
+  "rules": {
+    "min_speedup": 0.05,
+    "adapter_rel_tol": 0.05,
+    "gate_agreement": 0.99,
+    "memory_headroom": 0.85
+  }
+}

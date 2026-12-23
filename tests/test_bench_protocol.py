@@ -71,5 +71,8 @@ def test_campaigns_list_known_presets_and_overrides_that_are_valid():
         for it in items:
             assert it.preset in PRESETS
             apply_overrides(get_preset(it.preset), it.overrides)                              # a typo in a campaign would fail here, not an hour into a session
-    keys = {(i.preset, i.seed, tuple(sorted(i.overrides.items()))) for n in CAMPAIGNS for i in get_campaign(n)}
-    assert len(keys) == sum(len(get_campaign(n)) for n in CAMPAIGNS)                           # no run is listed twice
+    # no run is listed twice, except the 3B QLoRA run that "scale" (test 6) shares with "qlora" on purpose: a finished run is skipped, so naming both runs it once
+    shared = {("gsm8k-qwen3b-qlora", 42, ())}
+    keys = [(i.preset, i.seed, tuple(sorted(i.overrides.items()))) for n in CAMPAIGNS for i in get_campaign(n)]
+    assert all(keys.count(k) == 1 for k in keys if k not in shared)
+    assert all(keys.count(k) == 2 for k in shared)

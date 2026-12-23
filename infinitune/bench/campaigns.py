@@ -13,7 +13,7 @@ from typing import Any, Dict, List
 
 DEFAULT_PRESETS = ("imdb-distilgpt2", "e2e-gpt2-medium", "alpaca-qwen0.5b", "gsm8k-qwen0.5b")        # cheapest first
 EST_MIN = {"imdb-distilgpt2": 9, "e2e-gpt2-medium": 10, "alpaca-qwen0.5b": 7, "gsm8k-qwen0.5b": 24,
-           "gsm8k-qwen3b-qlora": 55, "gsm8k-qwen7b-qlora": 120}       # the last two are GUESSES: those presets have not been run
+           "gsm8k-qwen1.5b": 45, "gsm8k-qwen3b-qlora": 55, "gsm8k-qwen7b-qlora": 120}       # the last three are GUESSES: those presets have not been run
 
 
 @dataclass(frozen=True)
@@ -56,7 +56,13 @@ def _qlora() -> List[Item]:
     return [Item("gsm8k-qwen3b-qlora"), Item("gsm8k-qwen7b-qlora")]
 
 
-CAMPAIGNS = {"core": _core, "seeds": _seeds, "ablations": _ablations, "qlora": _qlora}
+def _scale() -> List[Item]:
+    """Test 6 (larger models): Qwen2.5-1.5B with LoRA, then Qwen2.5-3B with 4-bit QLoRA, on GSM8K with the fair 4-shot baseline. Each result records the
+    fit checker's predicted peak next to the measured one. Run on an L4 (24 GB) after ``cred-gsm8k`` has checked the GSM8K scorer. UNTESTED on a GPU."""
+    return [Item("gsm8k-qwen1.5b"), Item("gsm8k-qwen3b-qlora")]
+
+
+CAMPAIGNS = {"core": _core, "seeds": _seeds, "ablations": _ablations, "qlora": _qlora, "scale": _scale}
 
 
 def get_campaign(name: str) -> List[Item]:

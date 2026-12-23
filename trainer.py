@@ -708,6 +708,54 @@ def build_lr_scheduler(optimizer, config):
 # --------------------------------------------------
 # Manual training loop function
 # --------------------------------------------------
+def consumer_offsets(consumer) -> dict:
+    """Next offset to read for every assigned partition, keyed "topic:partition" (what a run state stores so a restart reads each record once)."""
+    return {f"{tp.topic}:{tp.partition}": int(consumer.position(tp)) for tp in consumer.assignment()}
+
+
+def seek_to_saved_offsets(consumer, saved: dict, *, wait_s: float = 60.0, log=None) -> dict:
+    """Resume a Kafka consumer at the offsets a run state recorded.
+
+    Waits for the group assignment (a ``poll`` is needed for that; anything it returns is discarded, because the seek below
+    rewinds), then seeks every saved partition. A partition that the run state does not know (it did not exist, or was not
+    assigned, when the state was saved) starts from its beginning. Refuses to resume when a saved partition is not assigned to
+    this consumer (another member of the group owns it) or when the broker has already deleted records the run never read
+    (retention): either would silently skip data. Returns {"topic:partition": offset} as sought.
+    """
+    log = log or _log
+    deadline = time.time() + wait_s
+    assigned = set(consumer.assignment())
+    while not assigned and time.time() < deadline:
+        consumer.poll(timeout_ms=200, max_records=1)
+        assigned = set(consumer.assignment())
+    if not assigned:
+        raise RuntimeError(f"resume: no Kafka partition was assigned within {wait_s:.0f}s, so the saved offsets cannot be applied")
+    by_key = {f"{tp.topic}:{tp.partition}": tp for tp in assigned}
+    missing = sorted(set(saved) - set(by_key))
+    if missing:
+        raise RuntimeError(f"resume: saved partitions {missing} are not assigned to this consumer (assigned: {sorted(by_key)}); "
+                           "run one trainer per consumer group when resuming")
+    try:
+        first = consumer.beginning_offsets(list(assigned))
+    except Exception:                                        # noqa: BLE001 - a consumer without the call (tests): the retention check is skipped
+        first = {}
+    out = {}
+    for key, tp in sorted(by_key.items()):
+        if key in saved:
+            off = int(saved[key])
+            if tp in first and off < int(first[tp]):
+                raise RuntimeError(f"resume: {key} must restart at offset {off} but the broker now starts at {first[tp]} "
+                                   "(records were deleted by retention); resuming would skip them")
+            consumer.seek(tp, off)
+        else:
+            consumer.seek_to_beginning(tp)
+            off = int(consumer.position(tp))
+            log(f"resume: {key} is not in the run state; reading it from the beginning")
+        out[key] = off
+    log(f"resume: consumer positioned at {out}")
+    return out
+
+
 def train_model(config, config_path: str = "(unknown)", cli_device: Optional[str] = None, consumer=None, lora_producer=None):
     """Train from a stream. ``consumer`` / ``lora_producer`` may be supplied (tests, offline replay); otherwise they are built from
     the config exactly as before. With ``training.stream_source: replay`` the stream comes from ``training.replay_path`` instead of Kafka."""
@@ -831,6 +879,21 @@ def train_model(config, config_path: str = "(unknown)", cli_device: Optional[str
                 _log(f"Resuming from {gate_run_state_path} at optimization step {resume_state['counters']['optimization_step']}")
             else:
                 _log("gate.resume is set but no run_state.pt exists: starting from the beginning.")
+    # Runs without the gate can be made crash-safe too: training.run_state.enabled writes the same resume file (adapter, optimizer,
+    # scheduler, RNG, counters and the consumer's offsets) every run_state.every_steps optimizer steps; training.resume reads it.
+    run_state_cfg = training_cfg.get("run_state") or {}
+    plain_run_state_path = None
+    run_state_every = 0
+    if not gate_cfg_raw.get("enabled") and run_state_cfg.get("enabled"):
+        from infinitune.streaming import hook as _gate_hook
+        plain_run_state_path = run_state_cfg.get("path") or os.path.join(output_dir, "run_state", _gate_hook.RUN_STATE)
+        run_state_every = max(1, int(run_state_cfg.get("every_steps", 50)))
+        if training_cfg.get("resume"):
+            resume_state = _gate_hook.load_run_state(plain_run_state_path)
+            if resume_state is not None:
+                _log(f"Resuming from {plain_run_state_path} at optimization step {resume_state['counters']['optimization_step']}")
+            else:
+                _log("training.resume is set but no run state exists yet: starting from the beginning.")
 
     # The record source: Kafka (default), a replay file, or an injected consumer.
     stream_source = training_cfg.get('stream_source', 'kafka')
@@ -876,6 +939,10 @@ def train_model(config, config_path: str = "(unknown)", cli_device: Optional[str
         # Force partition assignment and log it (otherwise first poll() does it silently)
         _log("Waiting for Kafka partition assignment...")
         consumer.poll(timeout_ms=0)  # triggers group join / rebalance
+    if resume_state is not None and stream_source == 'kafka' and resume_state['counters'].get('consumer_offsets') is not None:
+        seek_to_saved_offsets(consumer, resume_state['counters']['consumer_offsets'], wait_s=float(kafka_cfg.get('resume_assignment_wait_s', 60)))
+    elif resume_state is not None and stream_source == 'kafka':
+        raise RuntimeError("resume: the run state has no Kafka offsets (it was written by a replay run or an older version); refusing to guess where to restart")
     assigned = consumer.assignment()
     _log(f"Partition assignment: {assigned if assigned else '(none yet — will assign on next poll)'}")
 
@@ -1038,6 +1105,26 @@ def train_model(config, config_path: str = "(unknown)", cli_device: Optional[str
                  "GPU kernels are not bit-deterministic, so the continuation can differ from an uninterrupted run in the last digits.")
         else:
             gate_ctl.start(_gate_hook.S.snapshot_adapter(model), step=0)
+    elif resume_state is not None:
+        _c = _gate_hook.restore_into(resume_state, model=model, optimizer=optimizer, scheduler=scheduler, scaler=precision_mgr.scaler, gate=None)
+        optimization_step, total_messages_seen = int(_c["optimization_step"]), int(_c["total_messages_seen"])
+        grad_accum_counter = int(_c["grad_accum_counter"])
+        _parts = list(consumer.assignment())
+        try:
+            _ends = consumer.end_offsets(_parts)
+            if _parts and all(consumer.position(tp) >= _ends.get(tp, 0) for tp in _parts):
+                eof_received = True      # the saved boundary was at the very end of a replay file: nothing is left
+        except Exception:                # noqa: BLE001 - only an early-exit shortcut; the loop's own EOF handling still applies
+            pass
+        _log(f"Resumed: optimization_step={optimization_step}, records seen={total_messages_seen}, offsets={consumer_offsets(consumer)}")
+
+    def _save_plain_run_state(step):
+        _gate_hook.save_run_state(
+            plain_run_state_path, model_state=_gate_hook.S.snapshot_adapter(model), optimizer=optimizer, scheduler=scheduler,
+            scaler=precision_mgr.scaler, gate=None,
+            counters={"optimization_step": step, "total_messages_seen": total_messages_seen, "grad_accum_counter": grad_accum_counter,
+                      "consumer_offset": int(consumer.position(next(iter(consumer.assignment())))) if consumer.assignment() else 0,
+                      "consumer_offsets": consumer_offsets(consumer)})
 
     def _run_gate(step, final=False):
         """Gate check at an optimizer-step boundary: score the candidate on a separate model, publish only an approved version."""
@@ -1058,7 +1145,7 @@ def train_model(config, config_path: str = "(unknown)", cli_device: Optional[str
             _gate_hook.save_run_state(
                 gate_run_state_path, model_state=state, optimizer=optimizer, scheduler=scheduler, scaler=precision_mgr.scaler, gate=gate_ctl,
                 counters={"optimization_step": step, "total_messages_seen": total_messages_seen, "grad_accum_counter": grad_accum_counter,
-                          "consumer_offset": int(consumer.position(_tp))})
+                          "consumer_offset": int(consumer.position(_tp)), "consumer_offsets": consumer_offsets(consumer)})
         return outcome
 
     def _log_eval(step):
@@ -1334,6 +1421,9 @@ def train_model(config, config_path: str = "(unknown)", cli_device: Optional[str
                 if gate_ctl is not None and gate_ctl.due(optimization_step):
                     _run_gate(optimization_step)
                     step_start = time.time()
+                # Crash-safe resume point for runs without the gate (every record before the saved offsets is inside a finished step).
+                if plain_run_state_path and optimization_step % run_state_every == 0:
+                    _save_plain_run_state(optimization_step)
 
                 # Periodic quantitative evaluation
                 if evaluator.enabled and optimization_step % evaluator.eval_interval == 0:

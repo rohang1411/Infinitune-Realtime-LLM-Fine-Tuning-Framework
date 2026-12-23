@@ -72,13 +72,31 @@ Raw files: `reports/studies/gate-stream-huffpost-v1/kafka_run/seed_42/` (`LIVE_R
 
 Gate scoring at batch 32, 64, 128 took 2.1, 1.9 and 2.0 s for the probe rows with 100% identical predictions: no gain, so it stayed at 32. In the Kafka run the trainer logged about 0.46 s per step (against about 1.1 s) and the whole run took 45.5 minutes; the gate (1275 s, with two extra arms) is now the largest single cost.
 
-## Next: the confirmation run with a moving anchor (NOT RUN)
+## Confirmation run with a moving anchor (MEASURED for one seed; seeds 46 and 47 NOT RUN)
 
-Written down before any run in `docs/ImplementationPlan/PREREG-gate-stream-v2.md`. One change from the first experiment: arm F is the two-set gate with the same margins as C, but its second set is a moving
-window of the recent past (the 365 days before the fresh window) instead of the fixed 2012 to 2013 anchor. New seeds 45, 46, 47, same data, in-process (not Kafka). Arms A, C (reference), D (reference), F (under test)
-and G (fixed anchor, margin 0.20, exploratory). Hypotheses H4 (F still blocks damage), H5 (F no longer refuses most good updates) and H6 (F serves at least 2 points better than C in 2 of 3 seeds) are defined there;
-all three must hold for the run to count as a success. Estimated about 2.5 GPU-hours on an L4 with a stop at 3 h; started from the notebook with `CAMPAIGNS = ["gate-stream-v2"]`. **No number from it exists yet.**
-It tests an interpretation (the old anchor blocks adapting) that so far rests on one seed of one run.
+Written down before the run in `docs/ImplementationPlan/PREREG-gate-stream-v2.md`. One change from the first experiment: arm F is the two-set gate with the same margins as C (0.01 / 0.01), but its second set is a moving window of the
+recent past (the 365 days before the fresh window) instead of the fixed 2012 to 2013 anchor. New seeds 45, 46, 47, same data, in-process (not Kafka). Arms A, C (reference), D (reference), F (under test) and G (fixed anchor, margin 0.20, exploratory).
+Success needed H4, H5 and H6 all to hold. Raw files and analysis: `reports/studies/gate-stream-huffpost-v1/confirm_v2/` (L4, 2026-12-13).
+
+**What ran.** Seed 45 finished (0.96 h: 24 min of training, 34 min of gate checks). The runner's budget rule then predicted 3.13 h for three seeds against the 3.0 h ceiling and stopped, as designed. Seeds 46 and 47 did not run.
+The analysis of seed 45 was made afterwards in the cloud container; the injection windows were rebuilt from the prep manifest because the streams are not in the results zip (see that folder's README).
+
+| arm (seed 45) | served accuracy % | promoted / refused | harmful promoted | improving refused | served version trained in a damage span (checks) |
+|---|---|---|---|---|---|
+| A no gate | 65.3 | 23 / 0 | 4 of 4 | 0 of 10 | 17 of 17 |
+| C fixed anchor (first experiment's rule) | 64.9 | 1 / 22 | 0 of 6 | 14 of 15 | 0 of 17 |
+| D fresh only (reference) | 72.6 | 5 / 18 | 0 of 6 | 6 of 11 | 17 of 17 |
+| **F moving anchor (under test)** | **67.7** | 2 / 21 | 0 of 6 | **12 of 14** | 10 of 17 |
+| G fixed anchor, margin 0.20 (exploratory) | 72.6 | 5 / 18 | 0 of 6 | 6 of 11 | 17 of 17 |
+
+- **H4 (F still blocks damage): DOES NOT HOLD as written.** F promoted none of the 6 harmful candidates, but its served version counts as trained in a damage span in 10 checks (limit 2). That is the version from step 1900, produced within R = 6 checks after the first damage window; by the oracle it was a good update (+8 points on the monitor rows). The criterion is conservative by construction, and it is reported as written.
+- **H5 (F no longer starves): DOES NOT HOLD.** F refused 12 of 14 improving candidates (86%; limit 50%), against 14 of 15 for C. Seeds 46 and 47 cannot repair an every-seed clause.
+- **H6 (F serves better): DOES NOT HOLD.** F beat C by +2.8 points (95% interval +2.1 to +3.6, test-sample noise only), which meets the 2-point bar in this seed, but outside the damage spans F trailed A by 10.8 points (limit 2), and "2 of 3 seeds" cannot be met with one seed.
+- **So the confirmation run did not succeed.** The moving anchor is a little better than the fixed one (67.7 against 64.9) and far short of the fresh-only gate (72.6).
+- **Why F still refused (one seed, from the decision records; interpretation):** 8 of the 12 refused good candidates failed the moving-anchor check alone (4 failed both checks). Those candidates were about equal to the incumbent on the year-old window (differences of about -0.6 to +0.8 points), so they were not worse, but with about 800 rows the non-inferiority test at margin 0.01 cannot show it (for example +0.8 points, 95% interval -2.2 to +3.9, p = 0.12). A one-point margin needs a candidate that is clearly better on the old window to pass.
+- **G reproduced D exactly** (same 5 promotions, 72.6%): with margin 0.20 the fixed-anchor check never binds, so the gate is the fresh check alone. G's margin was chosen after the first experiment, so this is not evidence that a wide margin is right.
+- **Exploratory, post hoc, pair level (`exploratory_lagged_margin_sweep.md`, 68 candidate-incumbent pairs, not a counterfactual run):** with the moving set and a margin of 0.05 to 0.08, 25 to 32 of 41 improving pairs would be promoted and 0 of 18 harmful ones; with the fixed anchor the same margins promote 13 of 41. This is a lead for another pre-registered run, not a result.
+- On this data the fresh-only gate again served best and let no harmful update through (0 of 6), because the injected damage is visible on current data. Neither second set added protection that the fresh check lacked; both cost accuracy.
 
 ## How to run the real experiment
 

@@ -164,10 +164,10 @@ facts:
   kafka_digests: {label: candidate adapters bit-identical to the in-process run, table: live_runs, where: {evidence: single seed}, agg: frac, num: digests_identical, den: digests_compared, format: kofn}
   kafka_wall: {label: Kafka run wall time, table: live_runs, where: {evidence: single seed}, agg: max, field: wall_min, format: min}
   # engineering
-  speed_asrun: {label: seconds per step as run, table: speed_variants, where: {variant: as_run}, agg: first, field: s_per_step, format: s3}
-  speed_adopted: {label: seconds per step with the adopted settings, table: speed_variants, where: {adopted: true}, agg: first, field: s_per_step, format: s3}
-  speed_gain: {label: training speed-up, same adapter, table: speed_variants, where: {adopted: true}, agg: first, field: speedup, format: x1}
-  speed_distance: {label: adapter distance from the as-run adapter, table: speed_variants, where: {adopted: true}, agg: first, field: adapter_distance, format: num4}
+  speed_asrun: {label: seconds per step as run, table: speed_variants, where: {probe: speed_probe, variant: as_run}, agg: first, field: s_per_step, format: s3}
+  speed_adopted: {label: seconds per step with the adopted settings, table: speed_variants, where: {probe: speed_probe, adopted: true}, agg: first, field: s_per_step, format: s3}
+  speed_gain: {label: training speed-up, same adapter, table: speed_variants, where: {probe: speed_probe, adopted: true}, agg: first, field: speedup, format: x1}
+  speed_distance: {label: adapter distance from the as-run adapter, table: speed_variants, where: {probe: speed_probe, adopted: true}, agg: first, field: adapter_distance, format: num4}
   tp_speed: {label: tokens/s vs HF Trainer (autocast on), table: throughput, where: {system: infinitune_autocast}, agg: range, field: speed_ratio, format: x2}
   tp_mem: {label: peak memory vs HF Trainer (autocast on), table: throughput, where: {system: infinitune_autocast}, agg: range, field: memory_ratio, format: x2}
   mem_gpu: {label: static estimate / measured peak GPU memory, table: memory_fit, where: {source: static estimate vs Colab run}, agg: range, field: ratio, format: x1}
@@ -590,6 +590,7 @@ charts:
     title: Seconds per training step (L4, same data and seed)
     subtitle: Only settings that train the same adapter are adopted; a setting that changes the maths is measured and shown, never adopted.
     table: speed_variants
+    where: {probe: speed_probe}          # the first probe; a second probe (confirm_v2) is listed in the table of all probes
     y: variant_label
     x: s_per_step
     x_format: s3
@@ -744,7 +745,7 @@ catalog:
     columns: [[trained_on, trained on], [year, year], [accuracy, accuracy, pct1], [n, rows, int], [label_shift_tv, label-mix distance, num2], [vocab_novelty, new vocabulary, pct1]]
   - title: Training speed (L4 probe)
     table: speed_variants
-    columns: [[variant_label, setting], [s_per_step, s/step, s3], [speedup, speed-up, x2], [peak_gb, peak GB, num], [same_math, same maths], [adopted, adopted], [adapter_distance, adapter distance, num4], [status, status]]
+    columns: [[probe, probe], [variant_label, setting], [s_per_step, s/step, s3], [speedup, speed-up, x2], [peak_gb, peak GB, num], [same_math, same maths], [adopted, adopted], [adapter_distance, adapter distance, num4], [status, status]]
   - title: Throughput vs HF Trainer (T4)
     table: throughput
     columns: [[study_label, study], [model_label, model], [system_label, system], [tokens_per_s, tokens/s, int], [speed_ratio, vs HF, x2], [peak_gpu_gb, peak GB, num], [memory_ratio, memory vs HF, x2], [batch, batch], [steps, steps, int]]
