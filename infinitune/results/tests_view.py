@@ -105,7 +105,7 @@ def _result(verdict: str = "not_measured", why: str = "", one_run: bool = False,
 # ---------------------------------------------------------------------------------------------------------- model quality tests
 
 def _setting_label(key: str, value: Any, labels: Dict[str, str]) -> str:
-    template = labels.get(key)
+    template = labels.get(f"{key}={value}") or labels.get(key)  # a label for one value wins over the label for the setting
     return template.replace("{value}", str(value)) if template else f"{key}={value}"
 
 
@@ -117,15 +117,18 @@ def _latest(rows: List[Row]) -> List[Row]:
     return list(best.values())
 
 
-def _eval_runs(tables: Tables, task: str) -> List[Row]:
-    """The full-size runs of the newest protocol, all scored on the same test items as the newest default run."""
+def _eval_runs(tables: Tables, task: str) -> Any:
+    """The full-size runs of the newest protocol as ``(comparable, others)``: those scored like the newest default run (same test items,
+    same scorer), and those that were not. A configuration made only of the second kind is shown, but never compared."""
     rows = [r for r in tables.get("finetune_runs", []) if r.get("task") == task and not r.get("quick") and r.get("protocol") == "v2" and _num(r.get("tuned")) is not None]
     defaults = [r for r in rows if r.get("config_key") == "default"]
     if not defaults:
-        return []
+        return [], []
     newest = max(defaults, key=lambda r: str(r.get("ingested_at") or ""))
     key = (newest.get("eval_sha"), newest.get("scorer_version"))
-    return _latest([r for r in rows if (r.get("eval_sha"), r.get("scorer_version")) == key])
+    same = [r for r in rows if (r.get("eval_sha"), r.get("scorer_version")) == key]
+    known = {r.get("config_key") for r in same}
+    return _latest(same), _latest([r for r in rows if r.get("config_key") not in known])
 
 
 def _triple(r: Row, name: str) -> Optional[List[Optional[float]]]:
@@ -135,7 +138,7 @@ def _triple(r: Row, name: str) -> Optional[List[Optional[float]]]:
 def build_eval(defn: Row, tables: Tables, references: Row, setting_labels: Dict[str, str]) -> Row:
     metric = defn.get("metric") or {}
     kind = metric.get("format", "dec3")
-    runs = _eval_runs(tables, (defn.get("match") or {}).get("task", defn["id"]))
+    runs, others = _eval_runs(tables, (defn.get("match") or {}).get("task", defn["id"]))
     default = sorted((r for r in runs if r.get("config_key") == "default"), key=lambda r: r.get("seed") or 0)
     if not default:
         return _result(why="no full-size run of the current protocol")
@@ -207,24 +210,28 @@ def build_eval(defn: Row, tables: Tables, references: Row, setting_labels: Dict[
             _bar("simple", simple_def.get("label", "Simpler method"), simple, kind, simple_rows) if simple_def else None,
             _bar("tuned", "Fine-tuned", tuned, kind, default, len(default))]
 
+    everything = runs + others
     configs: List[Row] = []
     def order(key: str) -> Any:
-        diff = next(r.get("config_diff") or {} for r in runs if r.get("config_key") == key)
+        diff = next(r.get("config_diff") or {} for r in everything if r.get("config_key") == key)
         first = next(iter(sorted(diff, key=lambda k: (_SETTING_ORDER.index(k) if k in _SETTING_ORDER else 99, k))), "")
         return (key != "default", _SETTING_ORDER.index(first) if first in _SETTING_ORDER else 99, first, _num(diff.get(first)) or 0.0, key)
 
-    for key in sorted({r.get("config_key") for r in runs}, key=order):
-        of_key = sorted((r for r in runs if r.get("config_key") == key), key=lambda r: r.get("seed") or 0)
+    for key in sorted({r.get("config_key") for r in everything}, key=order):
+        of_key = sorted((r for r in everything if r.get("config_key") == key), key=lambda r: r.get("seed") or 0)
         diff = of_key[0].get("config_diff") or {}
         label = ", ".join(_setting_label(k, v, setting_labels) for k, v in diff.items()) or "Default"
-        configs.append({"key": key, "label": label, "diff": diff, "runs": [r.get("entry_id") or r.get("variant") for r in of_key]})
+        differs = None
+        if of_key[0] in others:
+            differs = "test items" if of_key[0].get("eval_sha") != default[0].get("eval_sha") else "scorer versions"
+        configs.append({"key": key, "label": label, "diff": diff, "differs": differs, "runs": [r.get("entry_id") or r.get("variant") for r in of_key]})
     run_map = {(r.get("entry_id") or r.get("variant")): {
         "seed": r.get("seed"), "tuned": _triple(r, "tuned"), "prompted": _triple(r, "base_fewshot"), "zero_shot": _triple(r, "base"), "simple": None,
         "minutes": r.get("wall_min"), "peak_gpu_gb": r.get("peak_gpu_gb"), "hardware": r.get("hardware"), "code": r.get("code"), "has_rows": bool(r.get("has_rows")),
-        "config": r.get("settings") or {}, "src": r.get("_src")} for r in runs}
+        "config": r.get("settings") or {}, "src": r.get("_src")} for r in everything}
 
     dates = [str(r.get("ingested_at"))[:10] for r in runs if r.get("ingested_at")]
-    return _result(verdict, why, one_run=len(default) == 1, values=values, bars=[b for b in bars if b], rows=runs + simple_rows,
+    return _result(verdict, why, one_run=len(default) == 1, values=values, bars=[b for b in bars if b], rows=everything + simple_rows,
                    n_items=default[0].get("n"), eval_sha=default[0].get("eval_sha"), scorer_version=default[0].get("scorer_version"),
                    configs=configs, runs=run_map, newest_result=max(dates) if dates else None,
                    caption=f"{metric.get('label')}, " + (f"average of {len(default)} runs" if many else "one run"))

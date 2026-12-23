@@ -116,7 +116,7 @@ th button.sort { font-size: 14px; color: var(--ink3); }
 
 /* config table: a row per configuration; a block each on a phone */
 .configs { width: 100%; }
-.config { display: grid; grid-template-columns: minmax(150px, 1.2fr) 90px minmax(130px, 1fr) 90px 50px 70px 70px; gap: 4px 16px; padding: 12px 0; border-bottom: 1px solid var(--line); font-size: 14px; align-items: start; }
+.config { display: grid; grid-template-columns: minmax(150px, 1.3fr) 70px minmax(140px, 1fr) 110px 100px 40px 60px 60px; gap: 4px 16px; padding: 12px 0; border-bottom: 1px solid var(--line); font-size: 14px; align-items: start; }
 .config.head { color: var(--ink3); }
 .config .name { display: flex; gap: 8px; align-items: baseline; }
 .config .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--c); flex: none; }
@@ -203,6 +203,7 @@ pre.cmd { background: var(--soft); border-radius: 8px; padding: 8px 12px; white-
   .config .spark { grid-column: 1 / -1; }
   .config .n { text-align: left; }
   .config [data-label]::before { content: attr(data-label) ": "; color: var(--ink3); }
+  .config [data-label]:empty { display: none; }
   .check { grid-template-columns: minmax(0, 1fr); }
 }
 @media (pointer: coarse) { .chip, .pick a, .button, .table-toggle { min-height: 40px; display: inline-flex; align-items: center; } }
