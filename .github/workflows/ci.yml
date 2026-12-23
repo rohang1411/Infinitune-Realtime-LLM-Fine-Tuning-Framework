@@ -1,7 +1,13 @@
 name: ci
 on:
   push:
+    branches: [main]          # a pull request branch is tested once, by the pull_request run
   pull_request:
+
+# A new push to a pull request cancels the run it replaces. Runs on main are never cancelled: each commit has its own group.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
 
 jobs:
   lint:
@@ -18,8 +24,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [ubuntu-latest, windows-latest]
         python: ["3.11", "3.12", "3.13"]
+        # GitHub runs only a few macOS jobs at once, so they queue: a pull request gets one Python version, main gets all three.
+        include: ${{ fromJSON(github.event_name == 'pull_request' && '[{"os":"macos-latest","python":"3.12"}]' || '[{"os":"macos-latest","python":"3.11"},{"os":"macos-latest","python":"3.12"},{"os":"macos-latest","python":"3.13"}]') }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
