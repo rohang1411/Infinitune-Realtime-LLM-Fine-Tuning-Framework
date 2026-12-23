@@ -1,0 +1,252 @@
+/* Charts. Each is drawn at the pixel width of its container and redrawn when that changes, so text never shrinks.
+ * Colours are classes (c-tuned, c-prompt, c-simple, c-c3, c-c4) that set --c; nothing here names a colour. */
+(function () {
+  "use strict";
+  var ITR = window.ITR, h = ITR.h, s = ITR.s;
+  var C = ITR.charts = {};
+
+  /* ---------------------------------------------------------------- scales */
+  C.ticks = function (lo, hi, n) {
+    if (!(hi > lo)) return [lo];
+    var raw = (hi - lo) / Math.max(1, n), mag = Math.pow(10, Math.floor(Math.log10(raw))), step = mag;
+    [1, 2, 2.5, 5, 10].some(function (m) { step = m * mag; return step >= raw; });
+    var out = [], v = Math.ceil(lo / step - 1e-9) * step;
+    for (; v <= hi + step * 1e-6; v += step) out.push(Math.round(v / step) * step);
+    return out;
+  };
+  /* Short tick text in the unit of the chart. */
+  function tickText(v, kind, ticks) {
+    if (Math.abs(v) < 1e-9) v = 0;                                  /* no "-0" */
+    var step = ticks.length > 1 ? Math.abs(ticks[1] - ticks[0]) : Math.abs(v) || 1;
+    var scale = kind === "percent" ? 100 : 1;
+    var places = Math.max(0, Math.min(4, -Math.floor(Math.log10(step * scale) + 1e-9)));
+    if (step * scale * Math.pow(10, places) % 1 > 1e-6) places += 1;
+    var text = (v * scale).toLocaleString("en-US", { minimumFractionDigits: places, maximumFractionDigits: places });
+    return text.replace("-", "\u2212") + (kind === "percent" ? "%" : "");
+  }
+  function linear(d0, d1, r0, r1) { return function (v) { return r0 + (v - d0) / ((d1 - d0) || 1) * (r1 - r0); }; }
+  function fit(text, px) {                                        /* about 6.6 px a character at 13 px */
+    var max = Math.max(4, Math.floor(px / 6.8));
+    return text.length > max ? text.slice(0, max - 1) + "\u2026" : text;
+  }
+  function textEl(x, y, text, cls, anchor, full) {
+    var t = s("text", { x: x, y: y, class: cls || null, "text-anchor": anchor || null }, text);
+    if (full && full !== text) t.appendChild(s("title", null, full));
+    return t;
+  }
+
+  /* ---------------------------------------------------------------- the frame around every chart */
+  C.table = function (head, rows) {
+    return h("div", { class: "scroll" }, h("table", null,
+      h("thead", null, h("tr", null, head.map(function (x, i) { return h("th", { class: i ? "n" : null }, x); }))),
+      h("tbody", null, rows.map(function (r) { return h("tr", null, r.map(function (x, i) { return h("td", { class: i ? "n" : null }, x); })); }))));
+  };
+  /* spec: {title, note, label (states the finding), draw(width) -> svg | null, table: {head, rows}, legend: [{name, color}], empty} */
+  C.figure = function (spec) {
+    var box = h("div", { class: "plot" });
+    var fig = h("figure", { class: "fig", "aria-label": spec.label || spec.title || null });
+    if (spec.title) fig.appendChild(h("h3", null, spec.title));
+    if (spec.note) fig.appendChild(h("p", { class: "cap" }, spec.note));
+    if (spec.legend && spec.legend.length > 1) fig.appendChild(h("div", { class: "leg" }, spec.legend.map(function (l) { return h("span", { class: "c-" + l.color }, l.name); })));
+    fig.appendChild(box);
+    var width = 0;
+    function paint() {
+      var w = Math.floor(box.clientWidth);
+      if (!w || w === width) return;
+      width = w;
+      box.textContent = "";
+      var svg = spec.draw(w);
+      if (!svg) { box.appendChild(h("p", { class: "small" }, spec.empty || "Not measured.")); return; }
+      svg.setAttribute("role", "img");
+      svg.setAttribute("aria-label", spec.label || spec.title || "chart");
+      box.appendChild(svg);
+    }
+    if (window.ResizeObserver) new ResizeObserver(paint).observe(box); else setTimeout(paint, 0);
+    if (spec.table) {
+      var holder = h("div", { class: "as-table", hidden: true });
+      var button = h("button", { type: "button", class: "link table-toggle", "aria-expanded": "false", "on:click": function () {
+        var show = holder.hidden;
+        if (show && !holder.firstChild) holder.appendChild(C.table(spec.table.head, spec.table.rows));
+        holder.hidden = !show;
+        button.textContent = show ? "Hide table" : "Show as table";
+        button.setAttribute("aria-expanded", String(show));
+      } }, "Show as table");
+      fig.appendChild(button);
+      fig.appendChild(holder);
+    }
+    return fig;
+  };
+
+  function svgOf(w, ht) { return s("svg", { width: w, height: ht, viewBox: "0 0 " + w + " " + ht }); }
+
+  /* ---------------------------------------------------------------- bars: HTML, from zero, value printed at the end */
+  C.bars = function (items, opts) {
+    opts = opts || {};
+    var values = items.map(function (i) { return ITR.num(i.value) === null ? 0 : i.value; });
+    var max = opts.max || Math.max.apply(null, values.concat([1e-9]));
+    var room = opts.room || 0.78;
+    var box = h("div", { class: "bars" + (opts.big ? " big" : "") });
+    items.forEach(function (item) {
+      var bar = h("i", { class: "c-" + (item.color || "tuned"), "aria-hidden": "true" });
+      bar.style.width = (Math.max(0, Math.min(1, (ITR.num(item.value) || 0) / max)) * room * 100) + "%";
+      box.appendChild(h("span", { class: "l" }, item.label));
+      box.appendChild(h("span", { class: "t" }, bar, h("b", { class: "num" }, ITR.num(item.value) === null ? "not measured" : item.text)));
+    });
+    return box;
+  };
+
+  /* ---------------------------------------------------------------- interval dots: one dot per run, its 95% line, a shared axis
+   * spec: {rows: [{label, color, dots: [{v, lo, hi, tip: [..]}]}], fmt, domain?, ref?, refName?} */
+  C.dots = function (spec) {
+    var all = [];
+    spec.rows.forEach(function (r) { r.dots.forEach(function (d) { [d.v, d.lo, d.hi].forEach(function (x) { if (ITR.num(x) !== null) all.push(x); }); }); });
+    if (ITR.num(spec.ref) !== null) all.push(spec.ref);
+    return function (w) {
+      if (!all.length) return null;
+      var lo = Math.min.apply(null, all), hi = Math.max.apply(null, all);
+      if (spec.domain) { lo = Math.min(lo, spec.domain[0]); hi = Math.max(hi, spec.domain[1]); }
+      var pad = (hi - lo) * 0.08 || Math.abs(hi) * 0.1 || 1;
+      lo -= pad; hi += pad;
+      var wide = w >= 560, labelW = wide ? 200 : 0, x = linear(lo, hi, labelW + 8, w - 16);
+      var y = spec.ref !== undefined && spec.refName ? 18 : 6, parts = [], rows = [];
+      spec.rows.forEach(function (row) {
+        var top = y, lab = wide ? 0 : 20, n = Math.max(1, row.dots.length), height = n * 14 + 10;
+        rows.push(textEl(0, wide ? top + height / 2 + 4 : top + 13, fit(row.label, wide ? labelW - 12 : w), "ink", null, row.label));
+        row.dots.forEach(function (d, i) {
+          var cy = top + lab + 12 + i * 14;
+          if (ITR.num(d.lo) !== null && ITR.num(d.hi) !== null) rows.push(s("line", { x1: x(d.lo), x2: x(d.hi), y1: cy, y2: cy, class: "stroke soft c-" + row.color }));
+          if (ITR.num(d.v) !== null) {
+            var dot = s("circle", { cx: x(d.v), cy: cy, r: 4.5, class: "mark c-" + row.color });
+            if (d.tip) ITR.tip(dot, d.tip);
+            rows.push(dot);
+          }
+        });
+        if (!row.dots.some(function (d) { return ITR.num(d.v) !== null; })) rows.push(textEl(labelW + 8, top + lab + 16, "not measured"));
+        y = top + lab + height + 4;
+      });
+      var svg = svgOf(w, y + 26);
+      var ticks = C.ticks(lo, hi, w < 500 ? 3 : 5);
+      ticks.forEach(function (t) {
+        parts.push(s("line", { x1: x(t), x2: x(t), y1: spec.refName ? 18 : 4, y2: y, class: "grid" }));
+        parts.push(textEl(x(t), y + 18, tickText(t, spec.fmt, ticks), null, "middle"));
+      });
+      if (ITR.num(spec.ref) !== null) {
+        parts.push(s("line", { x1: x(spec.ref), x2: x(spec.ref), y1: spec.refName ? 18 : 4, y2: y, class: "refline" }));
+        if (spec.refName) parts.push(textEl(Math.max(labelW + 40, Math.min(w - 60, x(spec.ref))), 12, spec.refName, null, "middle"));
+      }
+      parts.concat(rows).forEach(function (p) { svg.appendChild(p); });
+      return svg;
+    };
+  };
+
+  /* ---------------------------------------------------------------- lines
+   * spec: {series: [{name, color, points: [[x, y]], raw?: [[x, y]]}], yFmt, xFmt(v), xName, yDomain?, bands?: [{from, to, name}], height?, refs?: [{y, name}]} */
+  C.lines = function (spec) {
+    var series = spec.series.filter(function (q) { return q.points.length; });
+    return function (w) {
+      if (!series.length) return null;
+      var xs = [], ys = [];
+      series.forEach(function (q) { q.points.concat(q.raw || []).forEach(function (p) { xs.push(p[0]); ys.push(p[1]); }); });
+      var x0 = Math.min.apply(null, xs), x1 = Math.max.apply(null, xs);
+      var y0 = spec.yDomain ? spec.yDomain[0] : Math.min(0, Math.min.apply(null, ys)), y1 = spec.yDomain ? spec.yDomain[1] : Math.max.apply(null, ys) * 1.05;
+      var ht = spec.height || (w < 500 ? 220 : 260), left = 46, right = 12, top = 10, bottom = spec.xName ? 40 : 24;
+      var x = linear(x0, x1, left, w - right), y = linear(y0, y1, ht - bottom, top);
+      var svg = svgOf(w, ht);
+      (spec.bands || []).forEach(function (b) {
+        var rect = s("rect", { x: x(Math.max(x0, b.from)), y: top, width: Math.max(0, x(Math.min(x1, b.to)) - x(Math.max(x0, b.from))), height: ht - bottom - top, class: "band" });
+        if (b.name) rect.appendChild(s("title", null, b.name));
+        svg.appendChild(rect);
+      });
+      var yt = C.ticks(y0, y1, 4), xt = C.ticks(x0, x1, w < 500 ? 3 : 6);
+      yt.forEach(function (t) {
+        svg.appendChild(s("line", { x1: left, x2: w - right, y1: y(t), y2: y(t), class: "grid" }));
+        svg.appendChild(textEl(left - 8, y(t) + 4, tickText(t, spec.yFmt, yt), null, "end"));
+      });
+      xt.forEach(function (t, i) {
+        var anchor = x(t) > w - 30 ? "end" : "middle";
+        if (i === 0 || x(t) - x(xt[i - 1]) > 30) svg.appendChild(textEl(x(t), ht - bottom + 17, spec.xFmt ? spec.xFmt(t) : String(t), null, anchor));
+      });
+      if (spec.xName) svg.appendChild(textEl((left + w - right) / 2, ht - 4, spec.xName, null, "middle"));
+      (spec.refs || []).forEach(function (r) {
+        svg.appendChild(s("line", { x1: left, x2: w - right, y1: y(r.y), y2: y(r.y), class: "refline" }));
+        svg.appendChild(textEl(w - right, y(r.y) - 5, r.name, null, "end"));
+      });
+      function path(points) { return points.map(function (p, i) { return (i ? "L" : "M") + x(p[0]).toFixed(1) + " " + y(p[1]).toFixed(1); }).join(""); }
+      series.forEach(function (q) {
+        if (q.raw) svg.appendChild(s("path", { d: path(q.raw), class: "line faint c-" + q.color }));
+        if (q.points.length === 1) svg.appendChild(s("circle", { cx: x(q.points[0][0]), cy: y(q.points[0][1]), r: 4, class: "mark c-" + q.color }));
+        else svg.appendChild(s("path", { d: path(q.points), class: "line c-" + q.color }));
+      });
+      /* hover and keyboard: up to 40 columns, each naming the value of every line there */
+      var uniq = xs.slice().sort(function (a, b) { return a - b; }).filter(function (v, i, a) { return !i || v !== a[i - 1]; });
+      var every = Math.ceil(uniq.length / 40);
+      uniq.filter(function (_, i) { return i % every === 0; }).forEach(function (v) {
+        var lines = [(spec.xName ? spec.xName + " " : "") + (spec.xFmt ? spec.xFmt(v) : v)];
+        series.forEach(function (q) {
+          var p = q.points.filter(function (pt) { return pt[0] === v; })[0];
+          if (p) lines.push(q.name + ": " + ITR.fmt(p[1], spec.yFmt));
+        });
+        var col = (w - left - right) / Math.max(1, Math.ceil(uniq.length / every));
+        var hit = s("rect", { x: x(v) - col / 2, y: top, width: Math.max(2, col), height: ht - bottom - top, class: "hit" });
+        svg.appendChild(ITR.tip(hit, lines));
+      });
+      return svg;
+    };
+  };
+
+  /* ---------------------------------------------------------------- dot strip: every value, the median marked
+   * spec: {rows: [{label, color, values: [{v, tip}], marks?: [{v, name}]}], fmt, zero?} */
+  C.strip = function (spec) {
+    var all = [];
+    spec.rows.forEach(function (r) { r.values.forEach(function (d) { all.push(d.v); }); });
+    return function (w) {
+      if (!all.length) return null;
+      var lo = spec.zero ? 0 : Math.min.apply(null, all), hi = Math.max.apply(null, all);
+      var pad = (hi - lo) * 0.08 || Math.abs(hi) * 0.1 || 1;
+      if (!spec.zero) lo -= pad;
+      hi += pad;
+      var wide = w >= 560, labelW = wide ? 160 : 0, x = linear(lo, hi, labelW + 8, w - 20);
+      var y = 4, parts = [];
+      spec.rows.forEach(function (row) {
+        var lab = wide ? 0 : 20, height = row.marks ? 46 : 30, cy = y + lab + (row.marks ? 28 : 15);
+        parts.push(textEl(0, wide ? cy + 4 : y + 14, fit(row.label, wide ? labelW - 12 : w), "ink", null, row.label));
+        row.values.forEach(function (d) {
+          var dot = s("circle", { cx: x(d.v), cy: cy, r: 4, class: "mark soft c-" + row.color });
+          if (d.tip) ITR.tip(dot, d.tip);
+          parts.push(dot);
+        });
+        (row.marks || []).forEach(function (m, i) {
+          parts.push(s("line", { x1: x(m.v), x2: x(m.v), y1: cy - 9, y2: cy + 9, class: "refline" }));
+          parts.push(textEl(Math.max(labelW + 24, Math.min(w - 30, x(m.v))), cy - 13 - (i % 2 ? 11 : 0), m.name, null, "middle"));
+        });
+        y += lab + height + (row.marks ? 10 : 2);
+      });
+      var svg = svgOf(w, y + 26), ticks = C.ticks(lo, hi, w < 500 ? 3 : 5);
+      ticks.forEach(function (t) {
+        svg.appendChild(s("line", { x1: x(t), x2: x(t), y1: 4, y2: y, class: "grid" }));
+        svg.appendChild(textEl(x(t), y + 18, tickText(t, spec.fmt, ticks), null, "middle"));
+      });
+      parts.forEach(function (p) { svg.appendChild(p); });
+      return svg;
+    };
+  };
+
+  /* ---------------------------------------------------------------- 2 by 2 (or 2 by 3) table of counts: counts first, tint second */
+  C.matrix = function (cols, rows, counts, correct) {
+    var total = [].concat.apply([], counts).reduce(function (a, b) { return a + b; }, 0) || 1;
+    var box = h("div", { class: "cm", role: "table" });
+    box.classList.add("cols-" + cols.length);
+    box.appendChild(h("span", { class: "head" }));
+    cols.forEach(function (c) { box.appendChild(h("span", { class: "head" }, c)); });
+    rows.forEach(function (r, i) {
+      box.appendChild(h("span", { class: "head" }, r));
+      counts[i].forEach(function (n, j) {
+        var right = correct ? correct(i, j) : i === j;
+        var cell = h("div", { class: right ? "c-tuned" : "c-simple" }, h("b", { class: "num" }, n.toLocaleString("en-US")), right ? "right" : "wrong");
+        cell.style.backgroundColor = "color-mix(in srgb, var(--c) " + Math.round(n / total * 70 + 4) + "%, var(--page))";
+        box.appendChild(cell);
+      });
+    });
+    return box;
+  };
+})();
