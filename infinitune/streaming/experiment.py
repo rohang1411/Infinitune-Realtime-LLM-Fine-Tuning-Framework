@@ -23,6 +23,7 @@ import os
 import platform
 import subprocess
 import sys
+import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -34,6 +35,7 @@ from infinitune.streaming import pools as P
 from infinitune.streaming import prep as R
 from infinitune.streaming import probe as PR
 from infinitune.streaming import speed as SP
+from infinitune.fsio import atomic_write_text, read_json
 
 EXPERIMENT_ID = "gate-stream-huffpost-v1"
 STATIC_PREREG = "docs/ImplementationPlan/PREREG-gate-stream.md"
@@ -486,6 +488,37 @@ def _peak_gpu_gb() -> Optional[float]:
     return round(torch.cuda.max_memory_allocated() / 2 ** 30, 2) if torch.cuda.is_available() else None
 
 
+class SegmentClock:
+    """How long this process has been working on a run, kept on disk every few seconds. An attempt that is killed never reports its own time; the next one reads it here
+    (``lost_s``). Closed properly, the file is removed."""
+
+    def __init__(self, path: Path, every_s: float = 20.0) -> None:
+        self.path, self.every_s, self._stop = Path(path), every_s, threading.Event()
+        prev = read_json(self.path) or {}
+        self.lost_s = max(0.0, float(prev.get("last", 0)) - float(prev.get("start", 0)))
+        self.start = time.time()
+
+    def _tick(self) -> None:
+        with contextlib.suppress(OSError):
+            atomic_write_text(self.path, json.dumps({"start": self.start, "last": time.time()}))
+
+    def __enter__(self) -> "SegmentClock":
+        def loop() -> None:
+            while not self._stop.wait(self.every_s):
+                self._tick()
+        self._thread = threading.Thread(target=loop, daemon=True)
+        self._thread.start()
+        return self
+
+    def __exit__(self, exc_type, exc, tb) -> None:
+        self._stop.set()
+        self._thread.join(timeout=5)
+        if exc_type is None:
+            self.path.unlink(missing_ok=True)
+        else:
+            self._tick()
+
+
 def _run_with_meta(work: Path, s: Settings, run_dir: Path, stream_name: str, seed: int, cfg: Dict[str, Any], *, transport: str, prereg_sha: str, extra: Dict[str, Any]) -> Dict[str, Any]:
     run_dir.mkdir(parents=True, exist_ok=True)
     meta_path = run_dir / "run_meta.json"
@@ -499,7 +532,11 @@ def _run_with_meta(work: Path, s: Settings, run_dir: Path, stream_name: str, see
     sink = AssemblingSink()
     import trainer
     prod = trainer.LoRAProducer(cfg, producer=sink)
-    wall = _train(cfg, prod)
+    with SegmentClock(run_dir / "open_segment.json") as clock:
+        if clock.lost_s:                                           # the time an interrupted attempt used counts too: the GPU-hours guard must see all of it
+            meta["segments"].append({"wall_s": clock.lost_s, "finished": "interrupted"})
+            _write_meta(meta_path, meta)
+        wall = _train(cfg, prod)
     checks = A._jsonl(run_dir / "gate" / "checks.jsonl")
     gate_wall = sum(c["wall_s"] for c in checks)
     meta["segments"].append({"wall_s": wall, "finished": time.strftime("%Y-%m-%d %H:%M:%S")})
@@ -738,7 +775,6 @@ def stage_kafka(work: Path, s: Settings, seed: int, ls: Any = None, log=print) -
             "data_fingerprint": _data_fingerprint(work, stream_name(s, seed)), "environment": environment(), "git_commit": git_commit(), "status": "done",
             "segments": [{"wall_s": info["wall_s"], "finished": time.strftime("%Y-%m-%d %H:%M:%S")}], "total_wall_s": info["wall_s"], "train_wall_s": info["train_wall_s"],
             "settings": dataclasses.asdict(s), "live": info, "started": t_start, "verification_passed": verdict["passed"], "publisher": ls.publisher}
-    _write_meta(meta_path, meta)
     (run / "live" / "verification.json").write_text(json.dumps({"verdict": verdict, "equivalence_with_in_process": equivalence, "publisher_quality": c_quality, "all_policies": all_policies}, indent=1, default=str), encoding="utf-8")
     (run / "LIVE_REPORT.md").write_text(render_live_report(seed, pre, meta, verdict, equivalence, c_quality, all_policies), encoding="utf-8")
     if ls.publisher != KL.PUBLISHER:         # a run made for the propagation test: time every promotion (infinitune/credibility/propagation.py)
@@ -746,6 +782,7 @@ def stage_kafka(work: Path, s: Settings, seed: int, ls: Any = None, log=print) -
         pg = PG.run(run / "live", run / "propagation", label=f"seed {seed}, publisher {ls.publisher}")
         log(f"[kafka] propagation over {pg.get('n_promotions')} promotions: {'PASS' if pg.get('passed') else 'FAIL'}; report {run / 'propagation' / 'report.md'}")
     log(f"[kafka] seed {seed}: verification {'PASSED' if verdict['passed'] else 'FAILED'} ({sum(c['ok'] for c in verdict['checks'])}/{len(verdict['checks'])} checks); report {run / 'LIVE_REPORT.md'}")
+    _write_meta(meta_path, meta)                                  # last: status done means every report above is written
     _mark(work, f"kafka_seed{seed}", {"passed": verdict["passed"]})
     return meta
 

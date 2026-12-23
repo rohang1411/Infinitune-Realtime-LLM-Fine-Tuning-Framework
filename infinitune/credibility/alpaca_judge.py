@@ -33,6 +33,7 @@ Refusals and unparseable answers are counted, never treated as a verdict.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import math
 import os
@@ -43,6 +44,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence
 
 from infinitune.credibility import common as K
+from infinitune.fsio import atomic_write_text
 
 KIND = "alpaca_judge"
 FILENAME = "alpaca_judge_result.json"
@@ -98,7 +100,7 @@ def anthropic_judge(model: str = JUDGE_MODEL, effort: str = "medium") -> Callabl
 
 
 def hf_judge(model: str = HF_JUDGE_MODEL, *, device: Optional[str] = None, four_bit: Optional[bool] = None, batch_size: int = 8, max_new_tokens: int = 96,
-             model_override=None, tokenizer_override=None) -> Callable[[str, str, str], Dict[str, Any]]:
+             model_override=None, tokenizer_override=None, cache_path: Optional[Path] = None) -> Callable[[str, str, str], Dict[str, Any]]:
     """A judge function backed by an open-weight chat model run locally with transformers (greedy decoding). On CUDA the model is loaded in 4-bit NormalFloat unless
     ``four_bit`` is False. The returned function also has ``.batch(list of (instruction, first, second))`` so the judge stage can run many prompts per forward pass."""
     import torch
@@ -131,7 +133,8 @@ def hf_judge(model: str = HF_JUDGE_MODEL, *, device: Optional[str] = None, four_
         ctx = getattr(getattr(net, "config", None), "max_position_embeddings", None) or getattr(getattr(net, "config", None), "n_positions", None) or 4096
         new = min(max_new_tokens, max(8, ctx // 4))
         with torch.no_grad():
-            outs = generate_texts(net, tok, prompts, max_prompt_tokens=max(16, min(4096, ctx) - new - 8), max_new_tokens=new, batch_size=batch_size, device=dev)
+            outs = generate_texts(net, tok, prompts, max_prompt_tokens=max(16, min(4096, ctx) - new - 8), max_new_tokens=new, batch_size=batch_size, device=dev,
+                                  cache_path=cache_path, cache_key=f"judge:{model}:{dev}:{four_bit}")
         return [{"verdict": parse_verdict(o), "refusal": False, "text": o[-400:], "model": model} for o in outs]
 
     def call(instruction: str, first: str, second: str) -> Dict[str, Any]:
@@ -241,15 +244,15 @@ def generate(root: Path, out_dir: Path, *, n: int = 200, seed: int = 42, quick: 
         max_new = min(max_new, ctx // 2)
         max_prompt = max(16, ctx - max_new - 8)
     t0 = time.time()
+    wid = hashlib.sha256((Path(root) / "runs" / "runs" / bench["run_id"] / "checkpoints" / "final" / "adapter_model.safetensors").read_bytes()).hexdigest()
+    cache = out_dir / "gen_cache.jsonl"                             # finished batches, so a killed stage continues where it was
     with torch.no_grad():
-        tuned = generate_texts(net, tok, prompts, max_prompt_tokens=max_prompt, max_new_tokens=max_new, batch_size=gb, device=dev)
+        tuned = generate_texts(net, tok, prompts, max_prompt_tokens=max_prompt, max_new_tokens=max_new, batch_size=gb, device=dev, cache_path=cache, cache_key=f"{mdl['name']}:{dev}:{prec}:{wid}")
         with net.disable_adapter():
-            base_out = generate_texts(net, tok, prompts, max_prompt_tokens=max_prompt, max_new_tokens=max_new, batch_size=gb, device=dev)
+            base_out = generate_texts(net, tok, prompts, max_prompt_tokens=max_prompt, max_new_tokens=max_new, batch_size=gb, device=dev, cache_path=cache, cache_key=f"{mdl['name']}:{dev}:{prec}:base")
     path = out_dir / GENERATIONS
-    with open(path, "w", encoding="utf-8", newline="\n") as fh:
-        for i, (r, a, b) in enumerate(zip(rows, tuned, base_out)):
-            fh.write(json.dumps({"row": i, "prompt": r["prompt"], "reference": r.get("completion", "").strip(), "tuned": T.clean_output("alpaca", a).strip(),
-                                 "base": T.clean_output("alpaca", b).strip()}, ensure_ascii=False) + "\n")
+    atomic_write_text(path, "".join(json.dumps({"row": i, "prompt": r["prompt"], "reference": r.get("completion", "").strip(), "tuned": T.clean_output("alpaca", a).strip(),
+                                                "base": T.clean_output("alpaca", b).strip()}, ensure_ascii=False) + "\n" for i, (r, a, b) in enumerate(zip(rows, tuned, base_out))))
     meta = {"preset": PRESET, "seed": seed, "quick": quick, "n": len(rows), "decoding": "greedy", "max_new_tokens": max_new, "run_id": bench["run_id"],
             "eval_rows_sha": ((bench.get("steps") or {}).get("data") or {}).get("eval_rows_sha"), "generation_seconds": round(time.time() - t0, 1), "device": dev,
             "base_answer": "the same base model with the adapter switched off, no examples (the Alpaca preset has no few-shot baseline)"}
@@ -280,7 +283,7 @@ def judge(generations: Path, out_dir: Path, *, judge_fn: Optional[Callable[[str,
                                                                "rules": {"J1": "Wilson 95% of tuned share of decisive pairs above / below 0.5", "J2_min_position_consistency": MIN_CONSISTENCY},
                                                                "generation": meta, "quick": bool(meta.get("quick"))}, seed=meta.get("seed"), n=len(rows))
     try:
-        fn = judge_fn or (anthropic_judge(model) if backend == "anthropic" else hf_judge(model, device=device))
+        fn = judge_fn or (anthropic_judge(model) if backend == "anthropic" else hf_judge(model, device=device, cache_path=Path(out_dir) / "judge_cache.jsonl"))
     except (RuntimeError, OSError, ImportError, ValueError) as exc:
         res["reason"] = str(exc)
         res["verdict"] = "NOT RUN"

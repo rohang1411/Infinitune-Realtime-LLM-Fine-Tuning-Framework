@@ -109,7 +109,7 @@ def run_harness(model: str, k: int, out_dir: Path, *, limit: Optional[int] = Non
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     cmd = [python or sys.executable, "-m", "lm_eval", "--model", "hf", "--model_args", f"pretrained={model},dtype={dtype}", "--tasks", "gsm8k", "--num_fewshot", str(k), "--batch_size", batch_size,
-           "--output_path", str(out_dir), "--seed", "1234"] + (["--limit", str(limit)] if limit else [])
+           "--output_path", str(out_dir), "--seed", "1234", "--use_cache", str(out_dir / "answers_cache")] + (["--limit", str(limit)] if limit else [])
     t0 = time.time()
     p = runner(cmd, capture_output=True, text=True)
     (out_dir / "lm_eval.log").write_text((p.stdout or "") + "\n" + (p.stderr or ""), encoding="utf-8")
@@ -124,7 +124,7 @@ def run_harness(model: str, k: int, out_dir: Path, *, limit: Optional[int] = Non
 
 
 def generate_project_outputs(model_id: str, rows: Sequence[Dict[str, Any]], train_rows: Sequence[Dict[str, Any]], k: int, *, max_new_tokens: int = 256, batch_size: int = 16,
-                             device: Optional[str] = None) -> Dict[str, Any]:
+                             device: Optional[str] = None, cache_path: Optional[Path] = None) -> Dict[str, Any]:
     """The project's own path: the gsm8k preset's prompt ('Question: ...\\nAnswer:'), k worked examples from the TRAINING rows, greedy decoding, the prompt tail kept."""
     import torch
     from transformers import AutoModelForCausalLM, AutoTokenizer
@@ -139,7 +139,8 @@ def generate_project_outputs(model_id: str, rows: Sequence[Dict[str, Any]], trai
     pre_ids = tok.encode(prefix, add_special_tokens=False) if prefix else []
     budget = max(16, p.max_seq_length - max_new_tokens)
     prompts = [prefix + tok.decode(tok.encode(r["prompt"], add_special_tokens=False)[-budget:]) for r in rows]
-    outs = generate_texts(net, tok, prompts, max_prompt_tokens=len(pre_ids) + budget + 8, max_new_tokens=max_new_tokens, batch_size=batch_size, device=dev)
+    outs = generate_texts(net, tok, prompts, max_prompt_tokens=len(pre_ids) + budget + 8, max_new_tokens=max_new_tokens, batch_size=batch_size, device=dev,
+                          cache_path=cache_path, cache_key=f"{model_id}:{dev}")
     return {"outputs": outs, "few_shot": finfo, "prefix_tokens": len(pre_ids), "device": dev, "tok_len": lambda s: len(tok.encode(s, add_special_tokens=False))}
 
 
@@ -194,7 +195,8 @@ def run(out_dir: Path, *, model: str = "Qwen/Qwen2.5-0.5B", k: int = 4, limit: O
         if limit:
             rows = rows[:limit]
         res["n_problems"] = len(rows)
-        gen = (generate or generate_project_outputs)(model, rows, train, k, max_new_tokens=max_new_tokens, batch_size=batch_size, device=device)
+        cached = {} if generate else {"cache_path": out_dir / "gen_cache.jsonl"}
+        gen = (generate or generate_project_outputs)(model, rows, train, k, max_new_tokens=max_new_tokens, batch_size=batch_size, device=device, **cached)
         golds = [r["gold"] for r in rows]
         subset = None
         if not limit or limit >= 300:

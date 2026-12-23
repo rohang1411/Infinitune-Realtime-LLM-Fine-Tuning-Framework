@@ -99,7 +99,7 @@ def build_config(p: Preset, *, device: Optional[str] = None, precision: Optional
         "training": {"batch_size": p.batch_size, "gradient_accumulation_steps": p.grad_accum, "learning_rate": p.learning_rate, "max_steps": p.max_steps,
                      "logging_steps": max(1, p.max_steps // 40), "gradient_checkpointing": p.gradient_checkpointing,
                      "lr_scheduler": {"warmup_steps": max(1, p.max_steps // 20)},
-                     "save_checkpoints": {"save_every_steps": save_every or max(25, p.max_steps // 6), "save_final": True}},
+                     "save_checkpoints": {"save_every_steps": save_every or min(1000, max(25, p.max_steps // 6)), "save_final": True}},
         "evaluation": {"eval_interval": max(50, p.max_steps // 4)},
         "splits": {"dev_frac": 0.02, "test_frac": 0.0, "min_eval": 8, "max_eval": 500, **({"seed": seed} if seed is not None else {})},
         "fit": {"mode": "advise"},

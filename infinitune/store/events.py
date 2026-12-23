@@ -18,12 +18,18 @@ from typing import Any, Dict, Iterator, List, Optional
 SECRET_KEYS = ("token", "secret", "password", "passwd", "api_key", "apikey", "authorization", "hmac_key", "webhook", "credential")
 
 
+def _token_count(key: Any, value: Any) -> bool:
+    """``tokens_per_second: 812.4`` is a measurement, not a secret: masking it made a finished training run unreadable when its evaluation was resumed."""
+    k = str(key).lower()
+    return isinstance(value, (int, float)) and "tokens" in k and not any(s in k.replace("token", "") for s in SECRET_KEYS)
+
+
 def scrub(obj: Any, _depth: int = 0) -> Any:
     """Replace values of secret-looking keys so tokens never reach manifests, configs, events or logs."""
     if _depth > 20:
         return "<too deep>"
     if isinstance(obj, dict):
-        return {k: ("***" if any(s in str(k).lower() for s in SECRET_KEYS) and v not in (None, "", False) else scrub(v, _depth + 1))
+        return {k: ("***" if any(s in str(k).lower() for s in SECRET_KEYS) and v not in (None, "", False) and not _token_count(k, v) else scrub(v, _depth + 1))
                 for k, v in obj.items()}
     if isinstance(obj, (list, tuple)):
         return [scrub(v, _depth + 1) for v in obj]

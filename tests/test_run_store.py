@@ -186,3 +186,9 @@ def test_stop_flag(store):
     assert not store.stop_requested(rid)
     store.request_stop(rid)
     assert store.stop_requested(rid)
+
+
+def test_a_token_count_is_a_measurement_and_a_token_is_a_secret(tmp_path):
+    from infinitune.store import scrub
+    d = {"tokens_per_second": 812.4, "max_new_tokens": 256, "hf_token": "hf_abc", "token": 12345, "tokens": "a b", "api_key": 7}
+    assert scrub(d) == {"tokens_per_second": 812.4, "max_new_tokens": 256, "hf_token": "***", "token": "***", "tokens": "***", "api_key": "***"}

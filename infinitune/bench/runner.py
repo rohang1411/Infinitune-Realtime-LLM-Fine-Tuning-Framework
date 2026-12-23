@@ -14,6 +14,7 @@ from typing import Any, Callable, Dict, List, Optional
 from infinitune.bench import tasks as T
 from infinitune.bench.generate import generate_texts
 from infinitune.bench.presets import Preset, apply_overrides, build_config, get_preset, quick_variant
+from infinitune.fsio import atomic_write_text, read_json
 from infinitune.provenance import Provenance, STATUS_ERROR, STATUS_OK
 
 RESULT_VERSION = 2          # 2: adds config, environment, data fingerprints and the few-shot base baseline; a version-1 result is not reused
@@ -65,7 +66,7 @@ def _context_limit(net) -> Optional[int]:
     return None
 
 
-def _evaluate(net, tok, p: Preset, cfg, rows, device, label: str, gen_batch: int, prefix: str = "") -> Dict[str, Any]:
+def _evaluate(net, tok, p: Preset, cfg, rows, device, label: str, gen_batch: int, prefix: str = "", cache_dir: Optional[Path] = None, weights_id: str = "") -> Dict[str, Any]:
     """Score ``net`` (adapter on or off, decided by the caller) on the held-out rows. ``prefix`` is the few-shot text put in front of every prompt (base baseline only)."""
     t0 = time.perf_counter()
     gen_info: Dict[str, Any] = {}
@@ -89,7 +90,9 @@ def _evaluate(net, tok, p: Preset, cfg, rows, device, label: str, gen_batch: int
                     "few_shot_prefix_tokens": len(pre_ids) if prefix else 0}
         _say(f"generating {len(prompts)} outputs with the {label} model")
         raw_outputs = generate_texts(net, tok, prompts, max_prompt_tokens=max_prompt, max_new_tokens=p.max_new_tokens, batch_size=gen_batch, device=device,
-                                    num_beams=p.num_beams, length_penalty=p.length_penalty, no_repeat_ngram_size=p.no_repeat_ngram_size)
+                                    num_beams=p.num_beams, length_penalty=p.length_penalty, no_repeat_ngram_size=p.no_repeat_ngram_size,
+                                    cache_path=(cache_dir / (label.replace(" ", "_") + ".jsonl")) if cache_dir else None,
+                                    cache_key=json.dumps([p.model, cfg["model"].get("revision"), cfg["model"].get("precision"), str(device), label, weights_id]))
         outputs = [T.clean_output(p.task, o) for o in raw_outputs]
         primary, per_row, metrics = T.SCORERS[p.task](rows, outputs)
     return {"primary_metric": primary, "metrics": metrics, "per_row": per_row, "outputs": outputs, "raw_outputs": raw_outputs, "seconds": time.perf_counter() - t0, "generation": gen_info}
@@ -128,7 +131,7 @@ def run_preset(preset_id: str, *, root: Path, quick: bool = False, device: Optio
     out_dir.mkdir(parents=True, exist_ok=True)
     res_path, state_path = out_dir / "result.json", out_dir / "state.json"
     if res_path.is_file() and not force:
-        prev = json.loads(res_path.read_text(encoding="utf-8"))
+        prev = read_json(res_path) or {}                            # a file cut off by a kill counts as no result
         if prev.get("status") == STATUS_OK and prev.get("result_version") == RESULT_VERSION:
             _say(f"{variant}: finished result already at {res_path} (use --force to redo)")
             return prev
@@ -153,7 +156,7 @@ def run_preset(preset_id: str, *, root: Path, quick: bool = False, device: Optio
         result["traceback"] = "".join(traceback.format_exception(type(exc), exc, exc.__traceback__))[-6000:]      # full trace kept in result.json
         print(result["traceback"], file=sys.stderr, flush=True)                                                      # and printed, so the Colab cell/log shows the exact line
         result["wall_seconds"] = time.time() - t_all
-        res_path.write_text(json.dumps(result, indent=2, default=str), encoding="utf-8")
+        atomic_write_text(res_path, json.dumps(result, indent=2, default=str))
         _say(f"FAILED at {step}: {exc}")
         return result
 
@@ -179,7 +182,8 @@ def run_preset(preset_id: str, *, root: Path, quick: bool = False, device: Optio
 
     store = RunStore(Path(root) / "runs")
     try:
-        state = json.loads(state_path.read_text(encoding="utf-8")) if state_path.is_file() and not force else {}
+        state = {} if force else (read_json(state_path) or {})
+        store.reindex()                                             # run folders restored from a progress zip come without the index database
         rid, resume = state.get("run_id"), False
         if rid:
             try:
@@ -187,9 +191,11 @@ def run_preset(preset_id: str, *, root: Path, quick: bool = False, device: Optio
                 if st == "completed" and (store.path(rid) / "checkpoints" / "final").is_dir():
                     resume = None                                   # training finished earlier; go straight to evaluation
                 elif any((store.path(rid) / "checkpoints").glob("step_*/trainer_state.pt")):
-                    if st == "running":
-                        store.transition(rid, "failed", "the process ended while running")
-                    if st in ("failed", "stopped", "paused", "running"):
+                    if st in ("running", "finishing"):
+                        store.transition(rid, "failed", f"the process ended while {st}")
+                    elif st == "paused":
+                        store.transition(rid, "stopped", "bench resume")
+                    if st != "queued":
                         store.transition(rid, "queued", "bench resume")
                     resume = True
                 else:
@@ -200,7 +206,7 @@ def run_preset(preset_id: str, *, root: Path, quick: bool = False, device: Optio
             rid = store.create_run(cfg, name=p.id)
             for stt in ("validating", "fit_check", "queued"):
                 store.transition(rid, stt)
-            state_path.write_text(json.dumps({"run_id": rid}), encoding="utf-8")
+            atomic_write_text(state_path, json.dumps({"run_id": rid}))
         if resume is None:
             summary = json.loads((store.path(rid) / "summary.json").read_text(encoding="utf-8"))
             _say(f"{p.id}: reusing the finished training run {rid}")
@@ -245,12 +251,14 @@ def run_preset(preset_id: str, *, root: Path, quick: bool = False, device: Optio
             base = base.to(dev)
         net = PeftModel.from_pretrained(base, str(store.path(rid) / "checkpoints" / "final"), is_trainable=False)
         gb = gen_batch or (16 if dev == "cuda" else 8)
-        ev_tuned = _evaluate(net, tok, p, cfg, eval_rows, dev, "tuned", gb)
+        cache = out_dir / "gen_cache"                               # finished batches of answers, so a killed evaluation continues where it was
+        wid = f"{rid}:" + hashlib.sha256((store.path(rid) / "checkpoints" / "final" / "adapter_model.safetensors").read_bytes()).hexdigest()
+        ev_tuned = _evaluate(net, tok, p, cfg, eval_rows, dev, "tuned", gb, cache_dir=cache, weights_id=wid)
         ev_fs = None
         with net.disable_adapter():
-            ev_base = _evaluate(net, tok, p, cfg, eval_rows, dev, "base", gb)
+            ev_base = _evaluate(net, tok, p, cfg, eval_rows, dev, "base", gb, cache_dir=cache)
             if prefix and p.task != "alpaca":                       # the fair baseline: the same untuned model, shown k worked examples
-                ev_fs = _evaluate(net, tok, p, cfg, eval_rows, dev, f"base with {fs_meta['k']} examples", gb, prefix=prefix)
+                ev_fs = _evaluate(net, tok, p, cfg, eval_rows, dev, f"base with {fs_meta['k']} examples", gb, prefix=prefix, cache_dir=cache)
         higher = ev_tuned["primary_metric"] != "heldout_loss"
         result["config"]["generation"] = {"tuned": ev_tuned["generation"], "base": ev_base["generation"], "base_fewshot": (ev_fs or {}).get("generation")}
         result["evaluation"] = {
@@ -285,8 +293,9 @@ def run_preset(preset_id: str, *, root: Path, quick: bool = False, device: Optio
     except OSError as exc:
         _say(f"could not write environment.json: {exc}")
     result["environment"] = {k: v for k, v in result["environment"].items() if k != "pip_freeze"}                                       # result.json keeps its hash
-    res_path.write_text(json.dumps(result, indent=2, default=str), encoding="utf-8")
-    (out_dir / "report.md").write_text(render_report(result), encoding="utf-8")
+    atomic_write_text(out_dir / "report.md", render_report(result))
+    atomic_write_text(res_path, json.dumps(result, indent=2, default=str))                     # last: a result file means everything else is there
+    shutil.rmtree(out_dir / "gen_cache", ignore_errors=True)
     _say(f"{variant}: done in {result['wall_seconds'] / 60:.1f} min -> {res_path}")
     return result
 

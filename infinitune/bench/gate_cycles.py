@@ -21,6 +21,7 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+import os
 import random
 import shutil
 import sys
@@ -33,6 +34,7 @@ from infinitune.bench import tasks as T
 from infinitune.bench.env import gpu_name
 from infinitune.bench.presets import build_config, get_preset
 from infinitune.eval.stats import wilson_interval
+from infinitune.fsio import append_jsonl, atomic_write_text, load_jsonl
 from infinitune.provenance import Provenance
 
 GATE_RESULT_VERSION = 2                # 2: per-example scores are kept, the gate margin is a setting, and the result carries an offline margin sweep
@@ -150,6 +152,18 @@ def render_report(res: Dict[str, Any]) -> str:
     return "\n".join(L)
 
 
+def _first_model(reg_path: Path):
+    """The registry with the promoted first model, or None unless its adapter files are really there and pass their digest check."""
+    from infinitune.eval.gate import ModelRegistry
+    from infinitune.export.adapter import verify_adapter
+    try:
+        reg = ModelRegistry.load(reg_path)
+        path = reg.versions[reg.promoted]["adapter_path"]
+        return reg if Path(path).is_dir() and not verify_adapter(Path(path)) else None
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
 def run_gate_cycles(root: Path, *, device: Optional[str] = None, precision: Optional[str] = None, seed: int = T.SEED, reps: int = 3, levels: Sequence[Level] = LEVELS,
                     steps: int = CYCLE_STEPS, n_eval: int = N_EVAL, margin: float = 0.0, quick: bool = False, budget_minutes: Optional[float] = None, loaders: Optional[Dict[str, Callable]] = None,
                     tokenizer=None, model=None, name: Optional[str] = None, preset_id: str = PRESET, eval_seed: int = T.SEED, exclude_eval_rows: Optional[Sequence[Dict[str, Any]]] = None,
@@ -206,14 +220,13 @@ def run_gate_cycles(root: Path, *, device: Optional[str] = None, precision: Opti
                                       "resolved": base_cfg, "config_hash": config_hash, "eval_rows_sha": eval_sha, "pool_reused": pool_reused, "pool_rows": len(pool)},
                            "cycles": []}
 
-    done = {c["cycle"]: c for c in (json.loads(l) for l in cycles_path.read_text(encoding="utf-8").splitlines() if l.strip()) if c.get("scores")} if cycles_path.is_file() else {}
+    done = {c["cycle"]: c for c in load_jsonl(cycles_path) if c.get("scores")}                  # a line cut off by a kill is dropped; its cycle runs again
     store = RunStore(store_dir)
     reg_path = store_dir / "registry_v1.json"
 
     def record(c: Dict[str, Any]) -> None:
         done[c["cycle"]] = c
-        with open(cycles_path, "a", encoding="utf-8") as fh:
-            fh.write(json.dumps(c, sort_keys=True, default=str) + "\n")
+        append_jsonl(cycles_path, c)
 
     def cycle_row(cid: str, level: str, rep: Optional[int], r, rows: Sequence[Dict[str, Any]], seconds: float, **extra) -> Dict[str, Any]:
         d = r.decision
@@ -230,14 +243,19 @@ def run_gate_cycles(root: Path, *, device: Optional[str] = None, precision: Opti
         res["margin_sweep"] = regate_sweep(list(done.values()), levels, asdict(gate))
         res["status"] = status
         res["wall_seconds"] = round(time.time() - t0, 1)
-        res_path.write_text(json.dumps(res, indent=2, default=str), encoding="utf-8")
-        (out_dir / "report.md").write_text(render_report(res), encoding="utf-8")
+        atomic_write_text(out_dir / "report.md", render_report(res))
+        atomic_write_text(res_path, json.dumps(res, indent=2, default=str))
         return res
 
     try:
         # 1. the first model has to beat the untuned base model
-        if "v1" in done and reg_path.is_file() and done["v1"].get("status") == "ok":
-            registry = ModelRegistry.load(reg_path)
+        registry = _first_model(reg_path) if done.get("v1", {}).get("status") == "ok" else None
+        if registry is None and any(k != "v1" for k in done):
+            # every later cycle was compared with that exact first model; a retrained one is a different incumbent, so old and new cycles must not be mixed
+            _say(f"the first model of the {len(done)} recorded cycles is gone; keeping them in cycles.superseded.jsonl and starting this study again")
+            os.replace(cycles_path, out_dir / "cycles.superseded.jsonl")
+            done.clear()
+        if registry is not None:
             _say("v1 already trained; reading it back")
         else:
             _say(f"v1: training on {rows_per_cycle} clean rows ({steps} steps on {dev})")

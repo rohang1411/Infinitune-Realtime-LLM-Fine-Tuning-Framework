@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence
 
 from infinitune.bench import tasks as T
+from infinitune.fsio import atomic_write_text, read_json
 from infinitune.bench.env import gpu_name
 from infinitune.provenance import Provenance
 
@@ -110,6 +111,20 @@ def _run_simulated(ctx: Dict[str, Any]) -> Dict[str, Any]:
             "note": "SIMULATED engine: no model ran. These numbers test the load generator and the estimator against a known cost model; they are not a measurement."}
 
 
+def _cached(ctx: Dict[str, Any], part: str, fn: Callable[[], Dict[str, Any]], keep: Callable[[Dict[str, Any]], bool] = lambda r: True) -> Dict[str, Any]:
+    """One measured part of the study, kept in ``parts/<part>.json``, so a killed study continues with the parts that are missing. A kept part is used only if it was measured with
+    the same settings on the same GPU model; it carries the time it was measured."""
+    path = Path(ctx["out_dir"]) / "parts" / f"{part}.json"
+    prev = read_json(path)
+    if prev and prev.get("part_key") == ctx.get("part_key") and ctx.get("part_key"):
+        _say(f"{part}: measured at {prev['measured_at']}, kept")
+        return prev["result"]
+    r = fn()
+    if keep(r) and ctx.get("part_key"):
+        atomic_write_text(path, json.dumps({"part_key": ctx["part_key"], "measured_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "result": r}, default=str))
+    return r
+
+
 def _run_peft(ctx: Dict[str, Any]) -> Dict[str, Any]:
     from infinitune.bench.serving_study import ServerProcess, _free_port
     port = _free_port()
@@ -138,7 +153,7 @@ def _run_vllm(ctx: Dict[str, Any]) -> Dict[str, Any]:
                        startup_timeout=ctx.get("startup_timeout", 900.0)):
         vurl = f"http://127.0.0.1:{vport}"
         with ServerProcess(_serve_cmd(ctx, aport, backend="vllm", server_url=vurl), alog, health_url=f"http://127.0.0.1:{aport}/healthz", startup_timeout=300.0):
-            out["paths"]["via_infinitune"] = _sweep(f"http://127.0.0.1:{aport}", ctx, "v1", "vLLM via infinitune serve")
+            out["paths"]["via_infinitune"] = _cached(ctx, "vllm_via_infinitune", lambda: _sweep(f"http://127.0.0.1:{aport}", ctx, "v1", "vLLM via infinitune serve"))
         if ctx.get("vllm_direct", True):
             b = VllmBackend(vurl, base_model=ctx["base_model"])          # loads the verified adapter into vLLM under the name v1 (already there: harmless re-load)
             try:
@@ -148,9 +163,9 @@ def _run_vllm(ctx: Dict[str, Any]) -> Dict[str, Any]:
                     out["direct_adapter_note"] = f"{type(exc).__name__}: {exc}"[:300]
             finally:
                 b.close()
-            out["paths"]["direct"] = _sweep(vurl, ctx, "v1", "vLLM direct (no infinitune layer)")
+            out["paths"]["direct"] = _cached(ctx, "vllm_direct", lambda: _sweep(vurl, ctx, "v1", "vLLM direct (no infinitune layer)"))
         if ctx.get("swap_every_s"):
-            out["swap"] = _swap_phase(vurl, ctx, out["paths"].get("direct") or out["paths"]["via_infinitune"])
+            out["swap"] = _cached(ctx, "vllm_swap", lambda: _swap_phase(vurl, ctx, out["paths"].get("direct") or out["paths"]["via_infinitune"]), keep=lambda r: r.get("status") == "ok")
     out["capacity"] = _capacity(ctx, out["paths"].get("direct") or out["paths"]["via_infinitune"])
     return out
 
@@ -282,15 +297,23 @@ def run_load_study(root: Path, *, engines: Sequence[str] = ENGINES, levels: Sequ
         sp = sim_params or SimParams()
         ctx["sim_prompt_tokens"] = max(1, round(sum(len(p.split()) for p in ctx["prompts"]) / len(ctx["prompts"]) * sp.tokens_per_word))
     table = {**_RUNNERS, **(runners or {})}
+    ctx["part_key"] = hashlib.sha256(json.dumps([cfg, seed, gpu_name(env), ctx.get("base_model"), _bundle_sha(ctx.get("bundles"))], sort_keys=True, default=str).encode()).hexdigest()
     for eng in engines:
         _say(f"engine {eng}")
-        res["engines"].append(_record(eng, lambda e=eng: table[e](ctx)))
+        res["engines"].append(_cached(ctx, f"engine_{eng}", lambda e=eng: _record(e, lambda: table[e](ctx)), keep=lambda r: r.get("status") == "ok"))
         e = res["engines"][-1]
         _say(f"{eng}: {e['status']} {e.get('reason') or ''}"[:300])
         _write(out_dir, res, t0)                                     # after every engine, so a disconnect keeps what finished
     res["status"] = "ok" if any(e["status"] == "ok" for e in res["engines"]) else "error"
     _write(out_dir, res, t0)
     return res
+
+
+def _bundle_sha(bundles: Optional[Dict[str, str]]) -> Optional[str]:
+    try:
+        return hashlib.sha256((Path((bundles or {})["v1"]) / "adapter_model.safetensors").read_bytes()).hexdigest()
+    except (KeyError, OSError):
+        return None
 
 
 def _mean_prompt_tokens(base: str, prompts: Sequence[str], tokenizer=None) -> int:
@@ -307,8 +330,8 @@ def _mean_prompt_tokens(base: str, prompts: Sequence[str], tokenizer=None) -> in
 
 def _write(out_dir: Path, res: Dict[str, Any], t0: float) -> None:
     res["wall_seconds"] = round(time.time() - t0, 1)
-    (out_dir / "loadtest_result.json").write_text(json.dumps(res, indent=2, default=str), encoding="utf-8")
-    (out_dir / "report.md").write_text(render_report(res), encoding="utf-8")
+    atomic_write_text(out_dir / "report.md", render_report(res))
+    atomic_write_text(out_dir / "loadtest_result.json", json.dumps(res, indent=2, default=str))
 
 
 def summary_rows(res: Dict[str, Any]) -> List[Dict[str, Any]]:
