@@ -36,10 +36,13 @@
   }
 
   /* ---------------------------------------------------------------- the frame around every chart */
-  C.table = function (head, rows) {
-    return h("div", { class: "scroll" }, h("table", null,
-      h("thead", null, h("tr", null, head.map(function (x, i) { return h("th", { class: i ? "n" : null }, x); }))),
-      h("tbody", null, rows.map(function (r) { return h("tr", null, r.map(function (x, i) { return h("td", { class: i ? "n" : null }, x); })); }))));
+  /* The first column and those listed in `words` hold text; the rest are figures, set right.
+   * `stack`: for wide tables, one block per row on a phone instead of columns that run off the screen. */
+  C.table = function (head, rows, words, stack) {
+    function cls(i) { return i && (words || []).indexOf(i) < 0 ? "n" : null; }
+    return h("div", { class: "scroll" }, h("table", { class: stack ? "stack" : null },
+      h("thead", null, h("tr", null, head.map(function (x, i) { return h("th", { class: cls(i) }, x); }))),
+      h("tbody", null, rows.map(function (r) { return h("tr", null, r.map(function (x, i) { return h("td", { class: cls(i), "data-label": stack && i ? head[i] : null }, x); })); }))));
   };
   /* spec: {title, note, label (states the finding), draw(width) -> svg | null, table: {head, rows}, legend: [{name, color}], empty} */
   C.figure = function (spec) {
@@ -163,7 +166,7 @@
         svg.appendChild(textEl(left - 8, y(t) + 4, tickText(t, spec.yFmt, yt), null, "end"));
       });
       xt.forEach(function (t, i) {
-        var anchor = x(t) > w - 30 ? "end" : "middle";
+        var anchor = x(t) > w - 30 ? "end" : x(t) < left + 20 ? "start" : "middle";
         if (i === 0 || x(t) - x(xt[i - 1]) > 30) svg.appendChild(textEl(x(t), ht - bottom + 17, spec.xFmt ? spec.xFmt(t) : String(t), null, anchor));
       });
       if (spec.xName) svg.appendChild(textEl((left + w - right) / 2, ht - 4, spec.xName, null, "middle"));
@@ -217,7 +220,9 @@
         });
         (row.marks || []).forEach(function (m, i) {
           parts.push(s("line", { x1: x(m.v), x2: x(m.v), y1: cy - 9, y2: cy + 9, class: "refline" }));
-          parts.push(textEl(Math.max(labelW + 24, Math.min(w - 30, x(m.v))), cy - 13 - (i % 2 ? 11 : 0), m.name, null, "middle"));
+          var two = row.marks.length === 2;                     /* two marks: one label on each side of the pair, so they never meet */
+          var at = two ? (i ? Math.max(labelW + 27, x(m.v) + 3) : Math.max(labelW + 22, x(m.v) - 3)) : Math.max(labelW + 24, Math.min(w - 30, x(m.v)));
+          parts.push(textEl(at, cy - 13, m.name, null, two ? (i ? "start" : "end") : "middle"));
         });
         y += lab + height + (row.marks ? 10 : 2);
       });
@@ -227,6 +232,25 @@
         svg.appendChild(textEl(x(t), y + 18, tickText(t, spec.fmt, ticks), null, "middle"));
       });
       parts.forEach(function (p) { svg.appendChild(p); });
+      return svg;
+    };
+  };
+
+  /* ---------------------------------------------------------------- timeline: what was in use, from when to when
+   * spec: {segments: [{from, to, label, color, tip}], max, unit} */
+  C.timeline = function (spec) {
+    return function (w) {
+      if (!spec.segments.length || !spec.max) return null;
+      var x = linear(0, spec.max, 8, w - 20), svg = svgOf(w, 80);
+      C.ticks(0, spec.max, w < 500 ? 3 : 6).forEach(function (t) {
+        svg.appendChild(s("line", { x1: x(t), x2: x(t), y1: 24, y2: 56, class: "grid" }));
+        svg.appendChild(textEl(x(t), 72, t + " " + spec.unit, null, t === 0 ? "start" : "middle"));
+      });
+      spec.segments.forEach(function (g) {
+        var rect = s("rect", { x: x(g.from), y: 28, width: Math.max(2, x(g.to) - x(g.from)), height: 22, rx: 3, class: "mark c-" + g.color });
+        svg.appendChild(g.tip ? ITR.tip(rect, g.tip) : rect);
+        if (x(g.to) - x(g.from) > g.label.length * 7 + 8) svg.appendChild(textEl(x(g.from), 18, g.label, "ink"));
+      });
       return svg;
     };
   };

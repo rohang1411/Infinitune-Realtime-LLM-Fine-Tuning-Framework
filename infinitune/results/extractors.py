@@ -748,7 +748,28 @@ def ex_client_log(ctx: Ctx, sf: SourceFile) -> bool:
                          "version": v, "segment": len(segs) + 1, "start_min": round(t / 60, 3), "end_min": round(t / 60, 3), "answers": 1,
                          "failed": 0 if ok else 1, "mismatched": 0 if r.get("version_header") == r.get("version_body") else 1})
     ctx.add("live_versions", segs, src)
+    ctx.add("live_latency", [_latency_row(rows, {k: segs[0][k] for k in ("experiment", "run", "seed", "evidence")})], src)
     return True
+
+
+def _percentile(ordered: List[float], q: float) -> float:
+    """Linear interpolation between the two nearest ranks (the usual default)."""
+    at = (len(ordered) - 1) * q
+    low = int(at)
+    high = min(low + 1, len(ordered) - 1)
+    return ordered[low] + (ordered[high] - ordered[low]) * (at - low)
+
+
+def _latency_row(rows: List[Row], base: Row, around: int = 20) -> Row:
+    """Response times of one client log: every answered request, its percentiles, and the requests around each version change."""
+    ok = [(r, _f(r.get("latency_ms"))) for r in rows if r.get("status") == 200]
+    ok = [(r, v) for r, v in ok if v is not None]
+    ordered = sorted(v for _, v in ok)
+    version = [r.get("version_header") or r.get("version_body") for r, _ in ok]
+    changes = [{"version": version[i], "before": [round(v, 1) for _, v in ok[max(0, i - around):i]], "after": [round(v, 1) for _, v in ok[i:i + around]]}
+               for i in range(1, len(ok)) if version[i] != version[i - 1]]
+    at = {name: round(_percentile(ordered, q), 1) if ordered else None for name, q in (("p50", .5), ("p95", .95), ("p99", .99))}
+    return {**base, "n": len(ordered), **at, "values": [round(v, 1) for _, v in ok], "changes": changes}
 
 
 # ---------------------------------------------------------------------------------------------------------- measured checks (memory, evaluation integrity)

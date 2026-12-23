@@ -186,6 +186,47 @@ tests:
     points:
       - {title: The strict check was very cautious., text: "It accepted {strict_harm_k} of {strict_harm_n} harmful updates, and refused {strict_good_k} of {strict_good_n} good ones."}
       - {title: The simple check did best., text: "Testing each update on recent data only averaged {simple_best}. It was not part of the plan written in advance, so it is a lead to test."}
+    text:
+      policy_names:
+        A: "No check: every update is used"
+        B: Old data only
+        C: "Strict check: tested on recent and old data"
+        D: "Simple check: tested on recent data"
+        E1: "Strict check, more loss allowed on old data (0.05)"
+        E2: "Strict check, more loss allowed on old data (0.10)"
+        F: Strict check with old data that moves forward
+        G: "Strict check, more loss allowed on old data (0.20)"
+      run_names: {main_run: First experiment, confirm_v2: Confirmation run}
+      window_names: {rotate60: 60% wrong labels, single_shuffled: "one topic, random labels"}
+      # Plain readings of the registered hypotheses. The registered wording is shown beside each, from the result file.
+      predictions:
+        H1: With no check, damaged models get used, and while the data is damaged the strict check is at least 3 points more accurate, in every run.
+        H2: Checking on old data only turns away more good updates than the strict check, and the strict check is at least 1 point more accurate in at least 2 of 3 runs.
+        H3: The strict check lets through no more harmful updates than the old-data check, and outside the damaged periods it is at most 1 point behind no check, in every run.
+        H4: With old data that moves forward, at most 1 harmful update gets through, and the model in use has learned from damaged data in at most 2 checks per run.
+        H5: With old data that moves forward, at most half of the good updates are turned away in every run, and fewer than with the strict check.
+        H6: With old data that moves forward, accuracy beats the strict check by at least 2 points in at least 2 of 3 runs, and outside the damaged periods is at most 2 points behind no check.
+      measures:
+        A_damage_exposure_checks: Checks where no check used a damaged model
+        A_exposure_checks: Checks where no check used a damaged model
+        A_in_spans: No check, accuracy while the data was damaged
+        C_in_spans: Strict check, accuracy while the data was damaged
+        gap_points: Strict minus no check, points
+        B_false_refusals: Good updates refused, old data only
+        C_false_refusals: Good updates refused, strict check
+        C_minus_B_points: Strict minus old data only, points
+        B_false_promotions: Harmful updates accepted, old data only
+        C_false_promotions: Harmful updates accepted, strict check
+        C_minus_A_outside_points: Strict minus no check outside damage, points
+        F_damage_exposure_checks: Checks where the moving old data check used a damaged model
+        F_false_promotions: Harmful updates accepted, moving old data
+        F_harmful_candidates: Harmful updates offered
+        F_false_refusals: Good updates refused, moving old data
+        C_rate: Share of good updates refused, strict check
+        F_rate: Share of good updates refused, moving old data
+        n_improving: Good updates offered
+        F_minus_A_outside_points: Moving old data minus no check outside damage, points
+        F_minus_C_points: Moving old data minus strict, points
     limits:
       - One news dataset and one small model.
       - The damage was put in on purpose, in fixed periods.
@@ -206,6 +247,18 @@ tests:
     points:
       - {title: Swap speed is not measured., text: There was only one model swap., when_set: one_swap}
       - {title: Both ways of running agreed., text: "{decisions_identical} of {decisions_compared} decisions matched a run without Kafka."}
+    text:
+      checks:
+        V0: Users got an answer every time.
+        V1: Every model a user got was the starting model or an approved one.
+        V2: No refused model was sent out or served.
+        V3: The models sent out are exactly the approved ones, in order.
+        V3b: Every model sent out carried the approval of the check.
+        V4: The server ended on the last approved model, byte for byte.
+        V5: Each answer named one model, and versions never went backwards.
+        V6: The server rejected no message and logged no error.
+        V7: The reader of the data stream kept its place, and every training record arrived.
+        V7b: The data stream held every row and the two control messages.
     limits:
       - This was not a load test.
 

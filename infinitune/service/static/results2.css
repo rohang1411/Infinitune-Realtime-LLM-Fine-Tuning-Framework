@@ -138,6 +138,13 @@ th button.sort { font-size: 14px; color: var(--ink3); }
 .field select { max-width: 100%; }
 .pair { display: flex; flex-wrap: wrap; gap: 32px; }
 .pair > div { flex: 1 1 300px; min-width: 0; max-width: 440px; }
+.panels > * { margin-top: 24px; }
+.claim { padding: 16px 0; border-bottom: 1px solid var(--line); }
+.claim p { margin: 0 0 6px; }
+.claim .plain { font-weight: 600; max-width: 70ch; }
+.claim .outcome { font-weight: 600; }
+.claim .outcome.no { color: var(--bad); }
+.claim .outcome.yes { color: var(--good); }
 
 /* 2x2 */
 .cm { display: grid; grid-template-columns: 110px 1fr 1fr; gap: 4px; font-size: 14px; max-width: 440px; }
@@ -212,6 +219,15 @@ pre.cmd { background: var(--soft); border-radius: 8px; padding: 8px 12px; white-
   .config [data-label]::before { content: attr(data-label) ": "; color: var(--ink3); }
   .config [data-label]:empty { display: none; }
   .check { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 600px) {
+  table.stack thead { display: none; }
+  table.stack, table.stack tbody, table.stack tr { display: block; }
+  table.stack tr { padding: 10px 0; border-bottom: 1px solid var(--line); }
+  table.stack td { display: flex; justify-content: space-between; gap: 16px; padding: 2px 0; border: 0; text-align: right; }
+  table.stack td::before { content: attr(data-label); color: var(--ink3); text-align: left; flex: none; max-width: 55%; }
+  table.stack td:first-child { display: block; text-align: left; font-weight: 600; }
+  table.stack td:first-child::before { content: none; }
 }
 @media (pointer: coarse) { .chip, .pick a, .button, .table-toggle { min-height: 40px; display: inline-flex; align-items: center; } }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
