@@ -60,7 +60,7 @@ def test_markup_in_an_answer_is_shown_as_text(tmp_path):
     files: dict = {}
     bundle = build_bundle([str(tmp_path / "data")], row_files=files)
     bundle["rows"] = RowStore(bundle["tests"], files).offline()
-    write_static(bundle, tmp_path / "page.html", "results2.html")
+    write_static(bundle, tmp_path / "page.html")
     (tmp_path / "run.js").write_text(SCRIPT, encoding="utf-8")
     out = json.loads(subprocess.run(["node", str(tmp_path / "run.js"), str(tmp_path / "page.html")], check=True, capture_output=True, text=True, timeout=120).stdout)
 

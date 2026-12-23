@@ -1,4 +1,4 @@
-"""The redesigned page (/results-next): policy and token, no inline code or innerHTML, the router, and the one-file export."""
+"""The results page (/results): policy and token, no inline code or innerHTML, the router, and the one-file export."""
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ from infinitune.results.static_export import render_static
 
 REPO = Path(__file__).resolve().parents[1]
 STATIC = REPO / "infinitune" / "service" / "static"
-PAGE = "results2.html"
+PAGE = "results.html"
 
 
 def scripts():
@@ -34,17 +34,19 @@ def test_page_is_served_with_the_token_and_the_policy(tmp_path):
     testclient = pytest.importorskip("fastapi.testclient")
     from infinitune.service.app import create_app
     client = testclient.TestClient(create_app(tmp_path, token="t", allowed_hosts=["testserver"], results_dirs=[str(REPO / "reports")]))
-    assert client.get("/results-next?token=wrong").status_code == 401
-    res = client.get("/results-next?token=t", follow_redirects=False)
-    assert res.status_code == 303 and res.headers["location"] == "/results-next"
-    page = client.get("/results-next")
+    assert client.get("/results?token=wrong").status_code == 401
+    res = client.get("/results?token=t", follow_redirects=False)
+    assert res.status_code == 303 and res.headers["location"] == "/results"
+    old = client.get("/results-next?token=t", follow_redirects=False)        # the address it had while it was built
+    assert old.status_code == 303 and old.headers["location"] == "/results?token=t"
+    page = client.get("/results")
     assert page.status_code == 200 and page.headers["Content-Security-Policy"].startswith("default-src 'self'")
-    for name in scripts() + ["results2.css", "inter-latin.woff2", "inter-LICENSE.txt"]:
+    for name in scripts() + ["results.css", "inter-latin.woff2", "inter-LICENSE.txt"]:
         assert client.get("/static/" + name).status_code == 200, name
 
 
 def test_one_file_export_carries_everything(tmp_path):
-    html = render_static(build_bundle([str(REPO / "reports" / "ledger")]), PAGE)
+    html = render_static(build_bundle([str(REPO / "reports" / "ledger")]))
     assert 'src="/static/' not in html and 'href="/static/' not in html
     assert "data:font/woff2;base64," in html and 'url("inter-latin.woff2")' not in html
 
@@ -71,6 +73,7 @@ for (const hash of ['#/overview', '#/tests/imdb', '#/tests/all?mode=advanced', '
 assert.deepStrictEqual(I.parse('#/tests/imdb?c=a%2Cb,c').c, ['a,b', 'c']);
 assert.strictEqual(I.parse('#/nonsense?mode=x&zzz=1').place, 'overview');
 assert.strictEqual(I.parse('#/nonsense?mode=x').mode, 'quick');
+for (const old of ['#story', '#runs', '#explore', '#sources']) assert.strictEqual(I.parse(old).place, 'overview', old);   // bookmarks of the old page
 assert.strictEqual(I.parse('#/overview', 'advanced').mode, 'advanced');
 assert.strictEqual(I.parse('#/overview?mode=quick', 'advanced').mode, 'quick');
 assert.strictEqual(I.parse('#/tests').id, 'imdb');

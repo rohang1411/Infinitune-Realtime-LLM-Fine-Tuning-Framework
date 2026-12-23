@@ -22,6 +22,7 @@
     return { picked: picked, base: base };
   }
   function select(test, state, picked, base) {
+    C.remember(document.getElementById("view"));
     if (state.id !== "all") return ITR.go({ c: picked.length === 1 && picked[0] === "default" ? [] : picked, base: base });
     ITR.ui.sel[test.id] = picked; ITR.ui.sel[test.id + "/base"] = base;
     ITR.render();
@@ -96,7 +97,7 @@
       title: test.metric.label + ", one dot per run",
       note: "Each line is the 95% range for that run\u2019s score." + (test.metric.higher_is_better === false ? " Lower is better." : ""),
       draw: C.dots({ fmt: fmt, ref: average(test, sel.base), refName: "baseline average", rows: sel.picked.map(function (key) {
-        return { label: config(test, key).label, color: map[key], dots: runsOf(test, key).map(function (r) {
+        return { label: config(test, key).label, key: test.id + "|" + key, color: map[key], dots: runsOf(test, key).map(function (r) {
           var t = r.tuned || [null, null, null];
           return { v: t[0], lo: t[1], hi: t[2], tip: [config(test, key).label + ", run " + r.seed, ITR.fmt(t[0], fmt) + " (" + ITR.fmt(t[1], fmt) + " to " + ITR.fmt(t[2], fmt) + ")"] };
         }) };
@@ -112,7 +113,7 @@
     var names = values.reduce(function (all, v) { Object.keys(v).forEach(function (k) { if (all.indexOf(k) < 0) all.push(k); }); return all; }, []);
     var differ = names.filter(function (k) { return values.some(function (v) { return String(v[k]) !== String(values[0][k]); }); });
     var all = ITR.ui.allSettings[test.id], shown = all ? names : differ;
-    var toggle = h("button", { type: "button", class: "link", "on:click": function () { ITR.ui.allSettings[test.id] = !all; redraw(); } }, all ? "Show only settings that differ" : "Show all settings");
+    var toggle = h("button", { type: "button", class: "link", "data-focus": "all-settings", "on:click": function () { ITR.ui.allSettings[test.id] = !all; redraw(); } }, all ? "Show only settings that differ" : "Show all settings");
     return h("div", { class: "fig" }, h("h3", null, all || sel.picked.length < 2 ? "Settings" : "Settings that differ"),
       sel.picked.length < 2 && !all ? h("p", { class: "small" }, "Pick a second configuration to see what differs.")
         : shown.length ? C.table(["Setting"].concat(sel.picked.map(function (k) { return config(test, k).label; })), shown.map(function (k) { return [k.replace(/_/g, " ")].concat(values.map(function (v) { return v[k] === undefined ? "not set" : String(v[k]); })); }))
@@ -161,7 +162,8 @@
   function draw(test, state) {
     var box = h("div");
     if (!test.configs.length) { box.appendChild(h("p", null, "No full-size run of this test is loaded.")); return box; }
-    function redraw(scores) {
+    function redraw(scores) { ITR.keepFocus(box, function () { paint(scores); }); }
+    function paint(scores) {
       var sel = selection(test, state), map = colors(test, sel.picked), full = sel.picked.length >= MAX;
       box.textContent = "";
       var others = test.configs.length - 1;
@@ -179,14 +181,14 @@
       box.appendChild(table(test, state, sel, map, scores));
       if (others > 1) {
         var open = ITR.ui.compareAll[test.id];
-        box.appendChild(h("button", { type: "button", class: "button", "aria-expanded": String(!!open), "on:click": function () { ITR.ui.compareAll[test.id] = !open; redraw(scores); } }, open ? "Hide the comparison of all" : "Compare all"));
+        box.appendChild(h("button", { type: "button", class: "button", "data-focus": "compare-all", "aria-expanded": String(!!open), "on:click": function () { ITR.ui.compareAll[test.id] = !open; redraw(scores); } }, open ? "Hide the comparison of all" : "Compare all"));
         if (open) box.appendChild(compareAll(test, sel, scores));
       }
       box.appendChild(settings(test, sel, function () { redraw(scores); }));
       var loss = curves(test, sel, map);
       if (loss) box.appendChild(loss);
       if (state.id !== "all" && navigator.clipboard) {
-        box.appendChild(h("p", null, h("button", { type: "button", class: "link", "on:click": function () { navigator.clipboard.writeText(location.href).then(function () { ITR.toast("Link copied"); }); } }, "Copy a link to this comparison")));
+        box.appendChild(h("p", null, h("button", { type: "button", class: "link", "on:click": function () { navigator.clipboard.writeText(location.href).then(function () { ITR.toast("Link copied"); }, function () { ITR.toast("The browser did not allow copying. Copy the address from its bar."); }); } }, "Copy a link to this comparison")));
       }
     }
     redraw(null);

@@ -9,7 +9,7 @@
   var GROUPS = [["quality", "Does training make the model better?"], ["learning", "Can it keep learning safely?"], ["system", "Does the system hold up?"]];
   var ROLE_COLOR = { tuned: "tuned", prompt: "prompt", simple: "simple" };
 
-  ITR.ui = { open: {} };                       /* which closed sections the reader opened; kept across redraws */
+  ITR.ui = { open: {}, tables: {} };           /* which closed sections and tables the reader opened; kept across redraws */
   var sections = [];
   ITR.addSection = function (spec) { sections.push(spec); sections.sort(function (a, b) { return a.order - b.order; }); };
   function sectionsFor(test) { return sections.filter(function (s) { return s.applies(test); }); }
@@ -109,6 +109,8 @@
       el.appendChild(h("button", { type: "button", class: "link", "on:click": function () {
         el.textContent = "";
         [].concat(show(text)).forEach(function (n) { el.appendChild(typeof n === "string" ? document.createTextNode(n) : n); });
+        el.setAttribute("tabindex", "-1");                  /* the button is gone: the keyboard stays at the text */
+        el.focus({ preventScroll: true });
       } }, "Show all"));
       return el;
     }
@@ -174,6 +176,11 @@
       }));
   }
 
+  /* Paper cannot be clicked: printing opens every closed section of the all-tests page first. */
+  window.addEventListener("beforeprint", function () {
+    document.querySelectorAll('.opener button[aria-expanded="false"]').forEach(function (b) { b.click(); });
+  });
+
   ITR.views.tests = function (state) {
     if (state.id === "all") return onePage(state);
     var test = ITR.test(state.id);
@@ -222,7 +229,7 @@
     rows.push(["Why this verdict", test.verdict.why]);
     var files = ITR.sources(test.src);
     var shown = h("table", null, h("tbody", null, rows.filter(function (r) { return r[1]; }).map(function (r) { return h("tr", null, h("td", { class: "small" }, r[0]), h("td", { class: "wrapany" }, r[1])); })));
-    return h("div", null, h("div", { class: "scroll" }, shown),
+    return h("div", null, ITR.charts.scroller(shown),
       h("h3", { class: "fig" }, "What this test cannot show"), h("ul", { class: "points" }, (test.limits.length ? test.limits : ["No limits have been written for this test."]).map(function (l) { return h("li", null, l); })),
       h("h3", { class: "fig" }, "Source files"),
       h("ul", { class: "points" }, files.slice(0, 8).map(function (f) { return h("li", { class: "wrapany" }, f); }), files.length > 8 ? h("li", null, "and " + (files.length - 8) + " more, listed on the Data page") : null),

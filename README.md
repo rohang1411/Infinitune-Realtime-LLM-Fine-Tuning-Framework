@@ -15,7 +15,7 @@ A decoupled streaming LoRA framework using one Kafka broker, one trainer process
 
 <br>
 
-**See the results:** `python -m infinitune.cli ui --results reports`, then open the printed *Results dashboard* link (or `python -m infinitune.cli results build reports --out infinitune_results.html` for one offline file). Every number on it is computed from the raw files in `reports/`.
+**See the results:** `python -m infinitune.cli ui --results reports`, then open the printed *Results dashboard* link (or `python -m infinitune.cli results build reports --out infinitune_results.html` for one offline file). Every number on it is computed from the raw files in `reports/`. **Quick** shows what was tested, what worked and what did not; **Advanced** opens each test to every configuration, the answers themselves and how it was measured. To add your own test, see [how to add a test](docs/Dashboard_How_To_Add_A_Test.md).
 
 <br>
 

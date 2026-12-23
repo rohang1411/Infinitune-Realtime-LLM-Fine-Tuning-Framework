@@ -17,7 +17,7 @@
   }
   function none(text) { return h("p", { class: "small" }, text); }
   function note(text) { return h("p", { class: "small" }, text); }
-  function toggle(label, pressed, onClick) { return h("button", { type: "button", class: "button", "aria-pressed": String(pressed), "on:click": onClick }, label); }
+  function toggle(label, pressed, onClick, name) { return h("button", { type: "button", class: "button", "data-focus": name || null, "aria-pressed": String(pressed), "on:click": onClick }, label); }
 
   /* ---------------------------------------------------------------- the news stream */
   function experiments() {
@@ -180,7 +180,7 @@
     var box = h("div", null, h("p", { class: "small" }, "Confirmation study, with the margin fixed before it ran: " + main.label + "."), decisions(main));
     if (rest.length) {
       var refused = rest.every(function (s) { return s.rows.every(function (r) { return !r.promoted; }); });
-      box.appendChild(h("p", { class: "fig" }, toggle(chosen.earlier ? "Hide the earlier studies" : "Show the " + ITR.plural(rest.length, "earlier study", "earlier studies"), chosen.earlier, function () { chosen.earlier = !chosen.earlier; ITR.render(); })));
+      box.appendChild(h("p", { class: "fig" }, toggle(chosen.earlier ? "Hide the earlier studies" : "Show the " + ITR.plural(rest.length, "earlier study", "earlier studies"), chosen.earlier, function () { chosen.earlier = !chosen.earlier; ITR.render(); }, "earlier-studies")));
       if (chosen.earlier) {
         if (refused) box.appendChild(h("p", null, "These allowed no loss at all, and refused every update, including the clean ones: a clean update measures about the same as the model before it, so its range always reaches below zero."));
         rest.forEach(function (s) { box.appendChild(h("h3", { class: "fig" }, s.label)); box.appendChild(decisions(s)); });
@@ -236,7 +236,7 @@
       return C.table(["Check", "Result"].concat(chosen.technical ? ["What was checked", "What was seen"] : []), ofRun("live_checks", run).map(function (c) {
         return [(test.text.checks || {})[c.check] || c.what, c.ok ? "Passed" : "Failed"].concat(chosen.technical ? [c.check + ": " + c.what, h("span", { class: "wrapany" }, c.detail)] : []);
       }));
-    }), h("p", { class: "fig" }, toggle(chosen.technical ? "Hide the technical text" : "Show the technical text", chosen.technical, function () { chosen.technical = !chosen.technical; ITR.render(); })),
+    }), h("p", { class: "fig" }, toggle(chosen.technical ? "Hide the technical text" : "Show the technical text", chosen.technical, function () { chosen.technical = !chosen.technical; ITR.render(); }, "technical-text")),
       note("Small trial runs on made-up data are not counted."));
   });
   var VERSION_COLORS = ["prompt", "tuned", "simple", "c3", "c4"];
@@ -264,7 +264,7 @@
       var strip = [{ label: "All " + lat.n.toLocaleString("en-US") + " answers", color: "prompt", values: lat.values.map(function (v) { return { v: v }; }), marks: [{ v: lat.p50, name: "p50" }, { v: lat.p99, name: "p99" }] }];
       if (after.length) strip.push({ label: "First " + after.length + " after a swap", color: "tuned", values: after.map(function (v) { return { v: v }; }) });
       return h("div", null, C.figure({ title: "Time to answer, one dot per request", draw: C.strip({ rows: strip, fmt: "int", zero: true }) }),
-        C.table(["", "Time"], [["Half of answers within (p50)", ms(lat.p50)], ["95 in 100 within (p95)", ms(lat.p95)], ["99 in 100 within (p99)", ms(lat.p99)]]),
+        C.table(["Answers", "Time"], [["Half of answers within (p50)", ms(lat.p50)], ["95 in 100 within (p95)", ms(lat.p95)], ["99 in 100 within (p99)", ms(lat.p99)]]),
         lat.changes.length === 1 ? h("p", null, "This run had one swap, so swap cost is not measured.") : null);
     }));
   });

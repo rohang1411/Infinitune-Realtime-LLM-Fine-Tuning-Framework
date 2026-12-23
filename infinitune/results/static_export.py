@@ -17,7 +17,7 @@ def _safe_json(obj: Any) -> str:
     return json.dumps(obj, default=str, separators=(",", ":")).replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
 
 
-#: in the saved copy of the new page, an unrecognised table bigger than this is left out and named
+#: in the saved copy, an unrecognised table bigger than this is left out and named
 GENERIC_CAP_BYTES = 200_000
 
 
@@ -31,10 +31,9 @@ def _saved(bundle: Dict[str, Any]) -> Dict[str, Any]:
     return {**{k: v for k, v in bundle.items() if k != "registry"}, "tables": tables}
 
 
-def render_static(bundle: Dict[str, Any], page: str = "results.html") -> str:
-    if page == "results2.html":
-        bundle = _saved(bundle)
-    html = (STATIC / page).read_text(encoding="utf-8")
+def render_static(bundle: Dict[str, Any]) -> str:
+    bundle = _saved(bundle)
+    html = (STATIC / "results.html").read_text(encoding="utf-8")
 
     def font(m: "re.Match[str]") -> str:
         # the served page keeps the file; the one-file copy has no policy header, so a data: address works there
@@ -54,8 +53,8 @@ def render_static(bundle: Dict[str, Any], page: str = "results.html") -> str:
     return html
 
 
-def write_static(bundle: Dict[str, Any], out: Path, page: str = "results.html") -> Path:
+def write_static(bundle: Dict[str, Any], out: Path) -> Path:
     out = Path(out)
     out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(render_static(bundle, page), encoding="utf-8")
+    out.write_text(render_static(bundle), encoding="utf-8")
     return out

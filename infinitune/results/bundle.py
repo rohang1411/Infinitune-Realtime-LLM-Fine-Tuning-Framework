@@ -63,6 +63,9 @@ def load_registry(extra_files: Iterable[SourceFile] = (), warnings: Optional[Lis
             else:
                 reg[key] = val
         reg.setdefault("_user_files", []).append(sf.path)
+        old = sorted(set(user) & {"kpis", "insights", "chapters", "catalog"})
+        if old and warnings is not None:
+            warnings.append(f"{sf.path}: {', '.join(old)} are no longer shown; facts and charts still are")
     return reg
 
 
@@ -276,6 +279,23 @@ def build_bundle(paths: Iterable[Any], *, exclude: Optional[List[str]] = None, u
             f.update(label=spec.get("label", fid), format=spec.get("format", "num"))
             facts[fid] = f
 
+    ctx.tables.pop("headline_numbers", None)
+    if facts:
+        ctx.tables["headline_numbers"] = [{"id": fid, "name": f["label"], "value": f.get("value"), "count": f.get("k"), "out_of": f.get("n"),
+                                           "low": f.get("lo"), "high": f.get("hi"), "format": f["format"], "_src": (f["sources"] or [0])[0]} for fid, f in facts.items()]
+
+    # charts a results_registry.yaml asks for: the rows are picked here, so the page only draws them
+    charts: List[Dict[str, Any]] = []
+    for spec in registry.get("charts") or []:
+        if not isinstance(spec, dict) or not spec.get("table"):
+            continue
+        try:
+            rows = select(ctx.tables.get(spec["table"], []), spec.get("where"))
+        except (ValueError, TypeError) as exc:
+            warnings.append(f"chart {spec.get('id')}: {exc}")
+            continue
+        charts.append({**{k: spec[k] for k in ("id", "title", "subtitle", "takeaway", "type", "x", "y", "x_format", "y_format", "lo", "hi", "series", "color") if k in spec}, "rows": rows[:2000]})
+
     hide = [str(g) for g in (registry.get("explore_hide") or [])]
     hidden = {k for k in generic if any(fnmatch.fnmatch(k[len("file: "):].split(" / ")[0], g) or fnmatch.fnmatch(k[len("file: "):], g) for g in hide)}
     tables_out = {name: {"columns": describe_columns(rows), "rows": rows, "generic": name in generic, "hidden": name in hidden}
@@ -287,6 +307,7 @@ def build_bundle(paths: Iterable[Any], *, exclude: Optional[List[str]] = None, u
         "fingerprint": fingerprint(paths + uploads, exclude=exclude),
         "tables": tables_out,
         "facts": facts,
+        "charts": charts,
         "tests": build_tests(ctx.tables, registry),
         "next": build_next(ctx.tables, registry, select, warnings),
         "sources": ctx.sources,

@@ -167,6 +167,30 @@
     }, 4000);
   };
 
+  /* ---------------------------------------------------------------- focus and movement across a redraw */
+  var FOCUSABLE = "a[href], button, input, select, textarea, summary, [tabindex]";
+  function named(el) { return el.tagName + "|" + (el.getAttribute("data-focus") || el.getAttribute("aria-label") || el.textContent || "").replace(/[\u2191\u2193]/g, "").trim(); }
+  /* Which control inside `root` has the keyboard, told by what it says. */
+  ITR.focusMark = function (root) {
+    var el = document.activeElement;
+    if (!el || el === root || !root.contains(el)) return null;
+    var key = named(el), same = Array.prototype.filter.call(root.querySelectorAll(FOCUSABLE), function (x) { return named(x) === key; });
+    return { key: key, n: Math.max(0, same.indexOf(el)) };
+  };
+  /* Put the keyboard back on the control that replaced it, also when that one is drawn a moment later. */
+  ITR.focusBack = function (root, mark) {
+    if (!mark) return;
+    function attempt(waits) {
+      if (document.activeElement && document.activeElement !== document.body) return;
+      var same = Array.prototype.filter.call(root.querySelectorAll(FOCUSABLE), function (x) { return named(x) === mark.key; });
+      if (same.length) same[Math.min(mark.n, same.length - 1)].focus({ preventScroll: true });
+      else if (waits.length) setTimeout(function () { attempt(waits.slice(1)); }, waits[0]);
+    }
+    attempt([50, 200, 600]);
+  };
+  ITR.keepFocus = function (root, redraw) { var mark = ITR.focusMark(root); redraw(); ITR.focusBack(root, mark); };
+  ITR.still = function () { return !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches); };
+
   /* ---------------------------------------------------------------- small interface pieces */
   ITR.toast = function (text) {
     var el = document.getElementById("toast");

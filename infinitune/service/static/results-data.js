@@ -3,6 +3,7 @@
 (function () {
   "use strict";
   var ITR = window.ITR, h = ITR.h, C = ITR.charts;
+  var PALETTE = ["tuned", "prompt", "simple", "c3", "c4", "axis"];
   var PAGE = window.matchMedia && window.matchMedia("(max-width: 600px)").matches ? 10 : 50;   /* a row is a block on a phone */
   var kept = { search: "", test: "", sort: {}, hidden: false, plot: {}, added: [] };   /* what the reader chose; survives a redraw */
 
@@ -86,10 +87,11 @@
         return state.down ? -d : d;
       });
     }
-    function paint() {
+    function paint() { ITR.keepFocus(box, fill); }
+    function fill() {
       box.textContent = "";
       var part = sorted().slice(0, shown);
-      box.appendChild(h("div", { class: "scroll" }, h("table", { class: cols.length > 8 ? "stack unbroken" : "stack" },
+      box.appendChild(C.scroller(h("table", { class: cols.length > 8 ? "stack unbroken" : "stack" },
         h("thead", null, h("tr", null, cols.map(function (c) {
           return h("th", { class: c.words ? null : "n", "aria-sort": state.key === c.key ? (state.down ? "descending" : "ascending") : null },
             h("button", { type: "button", class: "sort", "on:click": function () { state.down = state.key === c.key && !state.down; state.key = c.key; paint(); } },
@@ -98,7 +100,11 @@
         h("tbody", null, part.map(function (r) {
           return h("tr", null, cols.map(function (c, i) { return h("td", { class: c.wrap ? "wrapany" : c.words ? null : "n", "data-label": i ? c.label : null }, c.show ? c.show(r) : cell(r[c.key])); }));
         })))));
-      if (rows.length > shown) box.appendChild(h("p", null, h("button", { type: "button", class: "button", "on:click": function () { shown += 200; paint(); } }, "Show more (" + (rows.length - shown).toLocaleString("en-US") + " left)")));
+      if (rows.length > shown) box.appendChild(h("p", null, h("button", { type: "button", class: "button", "data-focus": "more-rows", "on:click": function () {
+        shown += 200; paint();
+        /* with nothing left to show the button is gone: the keyboard stays with the table */
+        if (rows.length <= shown) { box.setAttribute("tabindex", "-1"); box.focus({ preventScroll: true }); }
+      } }, "Show more (" + (rows.length - shown).toLocaleString("en-US") + " left)")));
     }
     paint();
     return box;
@@ -204,7 +210,6 @@
     if (ex.colour === undefined || (ex.colour && colours.indexOf(ex.colour) < 0)) ex.colour = colours.filter(function (c) { return c !== ex.x; })[0] || "";
     ex.chart = ex.chart || "auto";
     var out = h("div");
-    var palette = ["tuned", "prompt", "simple", "c3", "c4", "axis"];
     function pairs(list) { return list.map(function (v) { return [v, v]; }); }
     function paint() {
       out.textContent = "";
@@ -226,7 +231,7 @@
       }
       var names = ex.colour ? distinct(usable.map(function (r) { return cell(r[ex.colour]); })) : [""];
       var series = names.map(function (n, i) {
-        return { name: n || ex.y, color: palette[i % palette.length], points: usable.filter(function (r) { return !ex.colour || cell(r[ex.colour]) === n; }).map(function (r) { return [r[ex.x], r[ex.y]]; }).sort(function (a, b) { return a[0] - b[0]; }) };
+        return { name: n || ex.y, color: PALETTE[i % PALETTE.length], points: usable.filter(function (r) { return !ex.colour || cell(r[ex.colour]) === n; }).map(function (r) { return [r[ex.x], r[ex.y]]; }).sort(function (a, b) { return a[0] - b[0]; }) };
       });
       var ys = usable.map(function (r) { return r[ex.y]; }), lo = Math.min.apply(null, ys), hi = Math.max.apply(null, ys), pad = (hi - lo) * 0.08 || Math.abs(hi) * 0.1 || 1;
       out.appendChild(C.figure({ title: ex.y + " by " + ex.x, legend: series,
@@ -239,6 +244,35 @@
       select("Chart", [["auto", "automatic"], ["lines", "lines"], ["points", "points"], ["bars", "bars"]], ex.chart, function (v) { ex.chart = v; paint(); })), out);
     paint();
     return box;
+  }
+  /* Charts asked for in a results_registry.yaml: bars, lines, points, points with ranges, or a table. */
+  function ownChart(spec) {
+    var rows = spec.rows || [], title = spec.title || spec.id, note = spec.takeaway || spec.subtitle || null;
+    var group = typeof spec.series === "string" ? spec.series : typeof spec.color === "string" ? spec.color : null;
+    function table() {
+      var cols = columnsOf(rows);
+      return h("figure", { class: "fig" }, h("h3", null, title), note ? h("p", { class: "cap" }, note) : null, C.table(cols, rows.map(function (r) { return cols.map(function (c) { return cell(r[c]); }); }), cols.map(function (c, i) { return i; }), true));
+    }
+    if (!rows.length) return h("figure", { class: "fig" }, h("h3", null, title), h("p", { class: "small" }, "No rows for this chart in the loaded files."));
+    var valueKey = spec.type === "bar" || spec.type === "dot_ci" ? spec.x : spec.y, labelKey = spec.type === "bar" || spec.type === "dot_ci" ? spec.y : spec.x;
+    if (!rows.some(function (r) { return isNum(r[valueKey]); })) return table();
+    var fmt = /^pct/.test(spec.x_format || spec.y_format || "") ? "percent" : null;
+    if (spec.type === "bar") return h("figure", { class: "fig" }, h("h3", null, title), note ? h("p", { class: "cap" }, note) : null,
+      C.bars(rows.slice(0, 40).filter(function (r) { return isNum(r[valueKey]); }).map(function (r) { return { label: cell(r[labelKey]), value: r[valueKey], text: fmt ? ITR.fmt(r[valueKey], fmt) : cell(r[valueKey]), color: "tuned" }; }), {}));
+    if (spec.type === "dot_ci") return C.figure({ title: title, note: note, draw: C.dots({ fmt: fmt, rows: rows.slice(0, 40).filter(function (r) { return isNum(r[valueKey]); }).map(function (r) {
+      return { label: cell(r[labelKey]), color: "tuned", dots: [{ v: r[valueKey], lo: r[spec.lo], hi: r[spec.hi], tip: [cell(r[labelKey]), cell(r[valueKey])] }] };
+    }) }) });
+    if ((spec.type === "line" || spec.type === "scatter") && rows.every(function (r) { return r[labelKey] === null || r[labelKey] === undefined || isNum(r[labelKey]); })) {
+      var usable = rows.filter(function (r) { return isNum(r[valueKey]) && isNum(r[labelKey]); });
+      if (!usable.length) return table();
+      var names = group ? distinct(usable.map(function (r) { return cell(r[group]); })) : [String(valueKey)];
+      var series = names.map(function (n, i) {
+        return { name: n, color: PALETTE[i % PALETTE.length], points: usable.filter(function (r) { return !group || cell(r[group]) === n; }).map(function (r) { return [r[labelKey], r[valueKey]]; }).sort(function (a, b) { return a[0] - b[0]; }) };
+      });
+      var ys = usable.map(function (r) { return r[valueKey]; }), lo = Math.min.apply(null, ys), hi = Math.max.apply(null, ys), pad = (hi - lo) * 0.08 || Math.abs(hi) * 0.1 || 1;
+      return C.figure({ title: title, note: note, legend: series, draw: C.lines({ series: series, yFmt: fmt, xName: labelKey, yDomain: [lo - pad, hi + pad], points: spec.type === "scatter" }) });
+    }
+    return table();
   }
   function tablesTab(state) {
     var list = tableOptions();
@@ -253,10 +287,12 @@
       var names = cols.map(function (c) { return c.name; });
       body.appendChild(h("section", null, h("h2", null, "Rows"), grid("table " + name, names.map(function (c, i) { return { key: c, label: c, words: !i || cols[i].type !== "number" }; }), rows), downloads(name, rows, names)));
     }).catch(function (err) { body.textContent = ""; body.appendChild(h("p", null, String(err.message || err))); });
+    var own = ITR.data.charts || [];
     return h("div", null,
+      own.length ? h("div", { id: "own-charts" }, h("h2", null, "Your charts"), own.map(ownChart)) : null,
       h("p", null, "Every table read from the result files, including files no page recognises. A table under \u201cChecks on the evaluation itself\u201d tests how the scoring works, not a model."),
       h("div", { class: "field" }, select("Table", list.options, name, function (v) { ITR.go({ table: v }); }),
-        list.hidden ? h("button", { type: "button", class: "button", "aria-pressed": String(kept.hidden), "on:click": function () { kept.hidden = !kept.hidden; ITR.render(); } },
+        list.hidden ? h("button", { type: "button", class: "button", "data-focus": "log-files", "aria-pressed": String(kept.hidden), "on:click": function () { kept.hidden = !kept.hidden; ITR.render(); } },
           (kept.hidden ? "Hide " : "Show ") + ITR.plural(list.hidden, "per-run log file")) : null),
       body);
   }

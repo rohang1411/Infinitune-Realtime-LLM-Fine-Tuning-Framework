@@ -5,38 +5,39 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>InfiniTune results</title>
 <link rel="stylesheet" href="/static/results.css">
+<script src="/static/results-theme.js"></script>
 </head>
 <body>
-<div class="top" id="top">
-  <div class="top-in">
-    <div class="brand">InfiniTune results <a id="home-link" href="/">← back to the app</a></div>
-    <div class="tabs" role="tablist" aria-label="views">
-      <button class="tab" role="tab" data-view="story" aria-selected="true">Story</button>
-      <button class="tab" role="tab" data-view="runs" aria-selected="false">All runs</button>
-      <button class="tab" role="tab" data-view="explore" aria-selected="false">Explore</button>
-      <button class="tab" role="tab" data-view="sources" aria-selected="false">Sources</button>
+<a class="skip" href="#main" id="skip">Skip to content</a>
+<header>
+  <div class="wrap">
+    <a class="brand" href="#/overview">InfiniTune results</a>
+    <nav aria-label="Places">
+      <a data-place="overview" href="#/overview">Overview</a>
+      <a data-place="tests" href="#/tests/imdb">Tests</a>
+      <a data-place="next" href="#/next">Next tests</a>
+      <a data-place="data" href="#/data">Data</a>
+    </nav>
+    <div class="seg" role="group" aria-label="Amount of detail">
+      <button type="button" data-mode="quick">Quick</button>
+      <button type="button" data-mode="advanced">Advanced</button>
     </div>
-    <div class="spacer"></div>
-    <div class="tools">
-      <button class="btn primary" id="present-btn" type="button" title="2-minute walk-through (arrow keys, Esc to leave)">▶ Present</button>
-      <button class="btn" id="load-btn" type="button" title="Add result files: zip, CSV, Excel, JSON, JSONL, Parquet">Add files</button>
-      <input id="file-input" type="file" multiple hidden accept=".zip,.csv,.tsv,.json,.jsonl,.ndjson,.xlsx,.xlsm,.parquet,.yaml,.yml">
-      <button class="btn" id="live-btn" type="button" aria-pressed="false" title="Re-read the result folders when a file changes"><span class="live-dot" id="live-dot"></span>Live</button>
-      <button class="btn" id="motion-btn" type="button" aria-pressed="true" title="Animations on or off">Motion</button>
-      <button class="btn" id="theme-btn" type="button" title="Light or dark">◐</button>
-    </div>
+    <button type="button" class="icon" id="theme" aria-label="Switch between light and dark">◐</button>
   </div>
-  <div class="subbar" id="subbar">
-    <nav class="chap-nav" id="chap-nav" aria-label="chapters"></nav>
-    <div class="filters" id="filters" aria-label="filters"></div>
-  </div>
-</div>
-<main id="main">
-  <div class="loading" id="loading"><div class="spinner"></div>Reading result files…</div>
-</main>
-<div class="toasts" id="toasts" role="status" aria-live="polite"></div>
+</header>
+<main id="main" tabindex="-1"><div class="wrap" id="view"><noscript><p>This page needs JavaScript. The same numbers are in reports/RESULTS.md.</p></noscript></div></main>
+<div id="tip" role="tooltip" hidden></div>
+<div id="toast" role="status" aria-live="polite" hidden></div>
 <!--RESULTS-DATA-->
-<script src="/static/charts.js"></script>
-<script src="/static/results.js"></script>
+<script src="/static/results-core.js"></script>
+<script src="/static/results-stats.js"></script>
+<script src="/static/results-charts.js"></script>
+<script src="/static/results-pages.js"></script>
+<script src="/static/results-compare.js"></script>
+<script src="/static/results-quality.js"></script>
+<script src="/static/results-system.js"></script>
+<script src="/static/results-data.js"></script>
+<script src="/static/results-dev.js"></script>
+<script src="/static/results-boot.js"></script>
 </body>
 </html>

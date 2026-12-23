@@ -89,7 +89,7 @@ def test_the_saved_copy_leaves_out_huge_unrecognised_tables_and_keeps_the_rest(t
     (tmp_path / "data" / "huge.csv").write_text("name,value\n" + "".join(f"a fairly long made-up row name number {i},{i}\n" for i in range(5000)), encoding="utf-8")
     (tmp_path / "data" / "small.csv").write_text("name,value\nfixture,1\n", encoding="utf-8")
     bundle = build_bundle([str(tmp_path / "data")])
-    html = write_static(bundle, tmp_path / "page.html", "results2.html").read_text(encoding="utf-8")
+    html = write_static(bundle, tmp_path / "page.html").read_text(encoding="utf-8")
     data = json.loads(re.search(r'id="results-data">(.*?)</script>', html, re.S).group(1))
     tables = {name.split("/")[-1].removeprefix("file: "): t for name, t in data["tables"].items()}
     assert "rows" not in tables["huge.csv"] and tables["huge.csv"]["n_rows"] == 5000
@@ -153,7 +153,7 @@ def test_upload_folder_and_reset_from_the_new_page(tmp_path):
                 break
             time.sleep(0.05)
         (tmp_path / "run.js").write_text(SCRIPT, encoding="utf-8")
-        done = subprocess.run([shutil.which("node"), str(tmp_path / "run.js"), f"http://127.0.0.1:{port}/results-next", str(tmp_path / "added.csv"), str(other)],
+        done = subprocess.run([shutil.which("node"), str(tmp_path / "run.js"), f"http://127.0.0.1:{port}/results", str(tmp_path / "added.csv"), str(other)],
                               capture_output=True, text=True, timeout=180)
         assert done.returncode == 0, done.stderr[-2000:]
     finally:
