@@ -160,17 +160,18 @@ def test_loadtest_cli_against_a_running_server_then_capacity_calibrates_from_its
     p = SimParams(max_num_seqs=4, prefill_s_per_token=0.0001, decode_base_s=0.002, decode_per_seq_s=0.0004)
     be = SimBackend(p, adapters=["v1"])
     out = tmp_path / "sweep.json"
+    slo = 5000                                  # this checks the CLI hand-over, not speed: the simulated answer takes about 20 ms, but busy CI machines have added more than 700 ms
     try:
         with BackgroundServer(create_serving_app(be, AdapterRouter("v1"))) as srv:
             r = CliRunner().invoke(app, ["loadtest", srv.url, "--model", "v1", "--levels", "4,8,200", "--duration", "1.5", "--warmup", "0.3", "--max-tokens", "8",
-                                         "--slo-p95-ms", "400", "--out", str(out)])
+                                         "--slo-p95-ms", str(slo), "--out", str(out)])
     finally:
         be.close()
     assert r.exit_code == 0, r.output
     res = json.loads(out.read_text())
     assert res["max_qps_at_slo"] >= 4 and out.with_suffix(".md").is_file() and "Maximum sustainable rate" in r.output
     cal = tmp_path / "cal.json"
-    c = CliRunner().invoke(app, ["capacity", "gpt2-medium", "--gpu", "t4", "--prompt-tokens", "10", "--output-tokens", "8", "--slo-p95-ms", "400",
+    c = CliRunner().invoke(app, ["capacity", "gpt2-medium", "--gpu", "t4", "--prompt-tokens", "10", "--output-tokens", "8", "--slo-p95-ms", str(slo),
                                  "--calibrate-from", str(out), "--save-calibration", str(cal)])
     assert c.exit_code == 0, c.output
     assert "Calibration check" in c.output and C.Calibration.load(cal).source.startswith("load test")
