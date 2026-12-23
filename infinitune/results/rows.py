@@ -16,6 +16,7 @@ import statistics
 import threading
 from typing import Any, Dict, List, Optional, Tuple
 
+from ..eval import e2e_slots
 from .readers import MAX_FILE_BYTES, SourceFile
 
 PAGE_SIZE = 20
@@ -229,6 +230,11 @@ class RowStore:
                 entry["failure"] = [FAILURE_KINDS.index(gsm8k_failure(_score(r["tuned"]), str(r["tuned"].get("output_cut", "")))) for r in rows]
                 if base:
                     entry["failure_prompted"] = [FAILURE_KINDS.index(gsm8k_failure(_score(r.get(base)), str((r.get(base) or {}).get("output_cut", "")))) for r in rows]
+            if test["id"] == "e2e":
+                systems = {"tuned": "tuned", **({"prompted": base} if base else {})}
+                entry["slots"] = {name: e2e_slots.count([(str(x["reference"].get("mr", "")), str((x.get(key) or {}).get("output_cut", ""))) for x in rows]) for name, key in systems.items()}
+                if "slots_human" not in out:                  # the same test items in every run, so once is enough
+                    out["slots_human"] = e2e_slots.count([(str(x["reference"].get("mr", "")), str(t)) for x in rows for t in x["reference"].get("refs") or []])
             out["runs"][run] = entry
         return out
 

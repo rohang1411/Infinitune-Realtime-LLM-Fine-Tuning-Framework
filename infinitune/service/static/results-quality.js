@@ -94,7 +94,47 @@
   });
 
   /* ---------------------------------------------------------------- E2E */
-  add("facts-missing", "Which facts go missing", 30, "e2e", planned("Counting missing, wrong and added facts is being checked against answers labelled by hand. No number is shown until it passes."));
+  var FACTS = [["name", "Name"], ["eatType", "Type of place"], ["food", "Food"], ["priceRange", "Price"], ["customer rating", "Customer rating"], ["area", "Area"], ["near", "Nearby place"], ["familyFriendly", "Family friendly"]];
+  /* Counts of missing, wrong and added facts, summed over runs: {facts, by: {attribute: [missing, wrong, added, given]}} */
+  function sumSlots(list) {
+    var out = { facts: 0, texts: 0, by: {} };
+    list.filter(Boolean).forEach(function (c) {
+      out.facts += c.facts; out.texts += c.texts;
+      Object.keys(c.by).forEach(function (a) {
+        out.by[a] = out.by[a] || [0, 0, 0, 0];
+        c.by[a].forEach(function (n, i) { out.by[a][i] += n; });
+      });
+    });
+    return out;
+  }
+  function errorRate(c) {
+    if (!c.facts) return null;
+    var n = Object.keys(c.by).reduce(function (s, a) { return s + c.by[a][0] + c.by[a][1] + c.by[a][2]; }, 0);
+    return n / c.facts;
+  }
+  add("facts-missing", "Which facts go missing", 30, "e2e", function (test) {
+    var box = h("div", null, h("p", { class: "small" }, "Reading the saved answers\u2026"));
+    ITR.scores(test.id).then(function (scores) {
+      box.textContent = "";
+      var def = ((test.configs || []).filter(function (c) { return c.key === "default"; })[0] || {}).runs || [];
+      var runs = def.filter(function (r) { return scores.runs[r] && scores.runs[r].slots; });
+      if (!runs.length) { box.appendChild(h("p", { class: "small" }, "No answers of a default run are saved, so facts cannot be counted.")); return; }
+      function of(system) { return sumSlots(runs.map(function (r) { return scores.runs[r].slots[system]; })); }
+      var prompted = of("prompted"), tuned = of("tuned"), human = scores.slots_human || { facts: 0, by: {} };
+      var groups = [["Prompted", prompted, "prompt"], ["Fine-tuned", tuned, "tuned"], ["Human-written", human, "c3"]].filter(function (g) { return errorRate(g[1]) !== null; });
+      box.appendChild(h("p", { class: "cap" }, "Facts missing, wrong or added, as a share of the facts in the input. Lower is better. " + ITR.plural(runs.length, "run") + " with saved answers."));
+      box.appendChild(C.bars(groups.map(function (g) { return { label: g[0], value: errorRate(g[1]), text: ITR.fmt(errorRate(g[1]), "percent"), color: g[2] }; }), {}));
+      function cell(c, a) { var v = c.by[a]; return v ? [v[0], v[1], v[2]].map(function (n) { return n.toLocaleString("en-US"); }).join(" / ") : "not measured"; }
+      box.appendChild(h("h3", { class: "fig" }, "By fact"));
+      box.appendChild(C.table(["Fact"].concat(groups.map(function (g) { return g[0]; })), FACTS.map(function (f) {
+        return [f[1]].concat(groups.map(function (g) { return cell(g[1], f[0]); }));
+      }), null, true));
+      box.appendChild(h("p", { class: "small" }, "Each cell is missing / wrong / added. The human-written column has several descriptions for every input, so its counts are larger."));
+      box.appendChild(h("p", { class: "small" }, "Counted by matching words in each answer. What it reports on the human-written descriptions is partly their own slips and partly the counter\u2019s: treat a difference of that size as noise. "
+        + "The counter was checked against answers read one by one by an AI agent; no person has checked those labels yet."));
+    }).catch(function (err) { box.textContent = ""; box.appendChild(h("p", { class: "small" }, "Facts cannot be counted: " + String(err.message || err))); });
+    return box;
+  });
   add("facts", "By number of facts", 40, "e2e", function (test) { return byTag(test, "facts", "Facts in the input", function (k) { return String(k); }, "dec3"); });
   add("metrics", "Other text metrics", 50, "e2e", function (test) {
     var all = ((ITR.data.tables || {}).finetune_metrics || {}).rows || [];
