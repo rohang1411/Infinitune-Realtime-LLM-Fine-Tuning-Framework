@@ -288,12 +288,15 @@ def results_build(paths: List[Path] = typer.Argument(None, help="Folders, zips o
                   json_out: Optional[Path] = typer.Option(None, "--json", help="Also write the data bundle as JSON")):
     """Write the Results page as ONE self-contained HTML file (data, styles and scripts inside): open it in any browser, email it, no server needed."""
     from infinitune.results import build_bundle, default_roots
+    from infinitune.results.rows import RowStore
     from infinitune.results.static_export import write_static
     roots = [str(p) for p in paths] if paths else [str(p) for p in default_roots()]
     if not roots:
         typer.echo("no results found: pass a folder, zip or file (default is ./reports)", err=True)
         raise typer.Exit(1)
-    bundle = build_bundle(roots)
+    files: dict = {}
+    bundle = build_bundle(roots, row_files=files)
+    bundle["rows"] = RowStore(bundle["tests"], files).offline()      # no server offline: all scores and a few answers go inside
     write_static(bundle, out)
     if json_out:
         json_out.write_text(json.dumps(bundle, default=str), encoding="utf-8")

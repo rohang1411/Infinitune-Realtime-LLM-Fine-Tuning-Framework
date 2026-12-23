@@ -15,7 +15,7 @@ import fnmatch
 import math
 import statistics
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 import yaml
 
@@ -204,16 +204,18 @@ def describe_columns(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
 
 # ---------------------------------------------------------------------------------------------------------- build
 
-def build_bundle(paths: Iterable[Any], *, exclude: Optional[List[str]] = None, uploads: Iterable[Tuple[str, bytes]] = ()) -> Dict[str, Any]:
+def build_bundle(paths: Iterable[Any], *, exclude: Optional[List[str]] = None, uploads: Iterable[Tuple[str, bytes]] = (),
+                 row_files: Optional[Dict[str, SourceFile]] = None) -> Dict[str, Any]:
+    """``row_files``, if given, receives each run id's saved-answers file, for rows.RowStore."""
     paths = list(paths)
     uploads = list(uploads)
     warnings: List[str] = []
     skipped: List[Dict[str, Any]] = []
-    row_files: Set[str] = set()
-    files = discover(paths + uploads, exclude=exclude, warnings=warnings, skipped=skipped, row_files=row_files)
+    found: Dict[str, SourceFile] = {}
+    files = discover(paths + uploads, exclude=exclude, warnings=warnings, skipped=skipped, row_files=found)
     user_regs = [f for f in files if f.name in USER_REGISTRY_NAMES]
     registry = load_registry(user_regs, warnings)
-    ctx = ex.Ctx(files, registry.get("labels", {}), warnings, row_files=row_files)
+    ctx = ex.Ctx(files, registry.get("labels", {}), warnings, row_files=found)
 
     candidates = [f for f in files if f.ext not in (".md", ".yaml", ".yml")]
     for name, fn in ex.EXTRACTORS:
@@ -246,6 +248,9 @@ def build_bundle(paths: Iterable[Any], *, exclude: Optional[List[str]] = None, u
                 rows = rows[:GENERIC_ROW_CAP]
             ctx.add(key, [dict(r) for r in rows], src)
             generic.append(key)
+
+    if row_files is not None:
+        row_files.update(ctx.rows_of)
 
     facts: Dict[str, Any] = {}
     for fid, spec in (registry.get("facts") or {}).items():
