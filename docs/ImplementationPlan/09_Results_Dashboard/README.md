@@ -65,7 +65,7 @@ Each phase is one pull request. Running the new experiments in `05_next_tests.md
 | 1 Test summaries and verdicts | done, waiting for merge | #31 | `bundle["tests"]` also has `short`, `caption`, `src` and per bar `text`. Run settings are in `finetune_runs.settings`. Speed judges `infinitune_autocast` |
 | 2 Row-level data | done except slot errors (step 6, own PR later), waiting for merge | #32 | `rows.RowStore`; offline copy has `bundle["rows"][test]` with `scores`, `run`, `examples`. Scores also carry `failure` (gsm8k) and `confusion` (imdb) |
 | 3 Page shell and charts | done, waiting for merge | #33 | `ITR.views[place](state)` draws a screen; `ITR.charts.figure({draw, table})`. `#/dev/charts` is the page to photograph |
-| 4 Overview and Quick | not started | | |
+| 4 Overview and Quick | done, waiting for merge and Rohan's look at Overview and two Quick pages | #34 | `ITR.addSection({id, title, order, applies, draw})` adds an Advanced section |
 | 5 Configurations | not started | | |
 | 6 Advanced: model quality tests | not started | | |
 | 7 Advanced: stream, gate, delivery, speed | not started | | |
