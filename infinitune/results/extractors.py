@@ -176,6 +176,10 @@ _SEED_RE = re.compile(r"__seed(\d+)$")
 
 # ---------------------------------------------------------------------------------------------------------- fine-tuning benchmarks
 
+RUN_SETTINGS = ("lora_r", "lora_alpha", "lora_dropout", "learning_rate", "max_steps", "batch_size", "grad_accum", "max_seq_length", "max_new_tokens",
+                "label_masking", "few_shot_k", "precision", "gradient_checkpointing")
+
+
 def _bench_row(ctx: Ctx, d: Row, *, entry_id: Optional[str], src_label: Optional[str]) -> Optional[Row]:
     """One benchmark run (a ledger line or a raw result.json) as a flat row."""
     preset = d.get("preset")
@@ -226,6 +230,7 @@ def _bench_row(ctx: Ctx, d: Row, *, entry_id: Optional[str], src_label: Optional
         "entry_id": entry_id or "", "preset": preset, "task": task, "dataset": ctx.label("dataset", task), "model": model,
         "model_label": ctx.label("model", model), "hardware": _hardware(ctx, hw, d.get("device")), "seed": seed, "variant": variant,
         "change": change, "config_key": ",".join(f"{k}={v}" for k, v in config_diff.items()) or "default", "config_diff": config_diff,
+        "settings": {k: config[k] for k in RUN_SETTINGS if k in config},
         "eval_sha": eval_sha, "scorer_version": config.get("scorer_version"), "has_rows": False, "kind": kind, "quick": quick, "protocol": protocol, "metric": metric, "metric_label": ctx.label("metric", metric),
         "higher_is_better": hib, "n": d.get("n_eval_rows") or ev.get("n_eval_rows") or pc.get("n"),
         "tuned": tv, "tuned_lo": tlo, "tuned_hi": thi, "base": bv, "base_lo": blo, "base_hi": bhi,

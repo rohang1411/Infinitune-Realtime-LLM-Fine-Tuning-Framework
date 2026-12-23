@@ -306,13 +306,17 @@ def results_build(paths: List[Path] = typer.Argument(None, help="Folders, zips o
 @results_app.command("summary")
 def results_summary(paths: List[Path] = typer.Argument(None, help="Folders, zips or files of results (default: ./reports)"),
                     json_out: bool = typer.Option(False, "--json")):
-    """Print the headline numbers (facts) the dashboard computes, each with the files it came from."""
+    """Print each test's verdict, then the headline numbers (facts) the dashboard computes. --json: the numbers with the files they came from."""
     from infinitune.results import build_bundle, default_roots
     roots = [str(p) for p in paths] if paths else [str(p) for p in default_roots()]
     bundle = build_bundle(roots)
     if json_out:
         _emit_json({k: {**v, "sources": [bundle["sources"][i]["path"] for i in v["sources"]]} for k, v in bundle["facts"].items()})
         return
+    for t in bundle["tests"]:
+        _say(f"{t['name']}: {t['verdict']['label']}")
+        _say(f"    {t['summary']}")
+    _say("")
     for k, v in bundle["facts"].items():
         val = v["value"]
         shown = f"{v['k']} of {v['n']}" if "k" in v else (f"{v['lo']:.4g} to {v['hi']:.4g}" if "lo" in v else (f"{val:.4g}" if isinstance(val, float) else str(val)))

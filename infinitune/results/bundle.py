@@ -21,9 +21,11 @@ import yaml
 
 from . import extractors as ex
 from .readers import DEFAULT_EXCLUDE, SourceFile, discover, fingerprint, generic_tables
+from .tests_view import build_tests
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 REGISTRY_PATH = Path(__file__).resolve().parent / "registry.yaml"
+TESTS_PATH = Path(__file__).resolve().parent / "tests.yaml"
 USER_REGISTRY_NAMES = ("results_registry.yaml", "results_registry.yml")
 GENERIC_ROW_CAP = 5000
 
@@ -44,7 +46,7 @@ def _merge_list(base: List[Dict[str, Any]], extra: List[Dict[str, Any]]) -> List
 
 
 def load_registry(extra_files: Iterable[SourceFile] = (), warnings: Optional[List[str]] = None) -> Dict[str, Any]:
-    reg = yaml.safe_load(REGISTRY_PATH.read_text(encoding="utf-8"))
+    reg = {**yaml.safe_load(REGISTRY_PATH.read_text(encoding="utf-8")), **yaml.safe_load(TESTS_PATH.read_text(encoding="utf-8"))}
     for sf in extra_files:
         try:
             user = yaml.safe_load(sf.text()) or {}
@@ -267,6 +269,7 @@ def build_bundle(paths: Iterable[Any], *, exclude: Optional[List[str]] = None, u
         "fingerprint": fingerprint(paths + uploads, exclude=exclude),
         "tables": tables_out,
         "facts": facts,
+        "tests": build_tests(ctx.tables, registry),
         "sources": ctx.sources,
         "files_seen": len(files),
         "warnings": warnings,
