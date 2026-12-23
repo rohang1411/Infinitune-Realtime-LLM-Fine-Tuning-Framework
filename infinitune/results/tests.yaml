@@ -34,7 +34,7 @@ setting_labels:
   lora_r: "LoRA rank {value}"
   learning_rate: "Learning rate {value}"
   max_steps: "{value} steps"
-  label_masking: "Loss on the whole text: {value}"
+  "label_masking=False": "Loss on the whole text"
 
 tests:
   - id: imdb

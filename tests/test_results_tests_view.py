@@ -205,3 +205,11 @@ def test_formatting():
     with pytest.raises(KeyError):
         fill("{typo}", {}, strict=True)
     assert fill("{typo}", {}) is None
+
+
+def test_a_configuration_scored_differently_is_shown_but_marked(registry):
+    base = fixture_run(1, .9, .5, (.1, .2))
+    other = fixture_run(1, .7, .5, (.1, .2), config_key="lora_r=4", config_diff={"lora_r": 4}, eval_sha="fixture-other")
+    test = by_id(build_tests({"finetune_runs": [base, other]}, registry))["imdb"]
+    assert [(c["key"], c["differs"]) for c in test["configs"]] == [("default", None), ("lora_r=4", "test items")]
+    assert test["verdict"]["key"] == "clear_gain"

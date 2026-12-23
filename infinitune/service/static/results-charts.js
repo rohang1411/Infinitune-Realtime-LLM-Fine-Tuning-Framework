@@ -128,7 +128,7 @@
       var ticks = C.ticks(lo, hi, w < 500 ? 3 : 5);
       ticks.forEach(function (t) {
         parts.push(s("line", { x1: x(t), x2: x(t), y1: spec.refName ? 18 : 4, y2: y, class: "grid" }));
-        parts.push(textEl(x(t), y + 18, tickText(t, spec.fmt, ticks), null, "middle"));
+        parts.push(textEl(x(t), y + 18, tickText(t, spec.fmt, ticks), null, x(t) < 24 ? "start" : "middle"));
       });
       if (ITR.num(spec.ref) !== null) {
         parts.push(s("line", { x1: x(spec.ref), x2: x(spec.ref), y1: spec.refName ? 18 : 4, y2: y, class: "refline" }));

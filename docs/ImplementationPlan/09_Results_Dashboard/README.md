@@ -66,7 +66,7 @@ Each phase is one pull request. Running the new experiments in `05_next_tests.md
 | 2 Row-level data | done except slot errors (step 6, own PR later), waiting for merge | #32 | `rows.RowStore`; offline copy has `bundle["rows"][test]` with `scores`, `run`, `examples`. Scores also carry `failure` (gsm8k) and `confusion` (imdb) |
 | 3 Page shell and charts | done, waiting for merge | #33 | `ITR.views[place](state)` draws a screen; `ITR.charts.figure({draw, table})`. `#/dev/charts` is the page to photograph |
 | 4 Overview and Quick | done, waiting for merge and Rohan's look at Overview and two Quick pages | #34 | `ITR.addSection({id, title, order, applies, draw})` adds an Advanced section |
-| 5 Configurations | not started | | |
+| 5 Configurations | done, waiting for merge | #35 | Holm p for e2e `label_masking=False` is 0.344 from the unrounded rows; the spec's 0.339 came from rounded intervals (the test reproduces both). Comparison maths: `ITR.stats.compare(scores, seeds, runIds, baseRunIds)` |
 | 6 Advanced: model quality tests | not started | | |
 | 7 Advanced: stream, gate, delivery, speed | not started | | |
 | 8 Next tests and Data | not started | | |
