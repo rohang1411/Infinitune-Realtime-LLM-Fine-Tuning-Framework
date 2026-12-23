@@ -382,6 +382,27 @@ def test_zips_made_while_checkpoints_rotate_always_hold_a_whole_checkpoint(tmp_p
     assert len(list((tmp_path / "saves").glob("*.zip"))) <= 2
 
 
+def test_a_checkpoint_replaced_while_the_folder_is_listed_is_not_missed(tmp_path, monkeypatch):
+    """The old one was deleted after the listing and the new one was not in it yet, so the listing shows nothing whole. That must mean 'look again', not 'there is no checkpoint'."""
+    root = tmp_path / "run"
+    ck = root / "steps/s/checkpoints"
+    ck.mkdir(parents=True); (root / "state.json").write_text("{}")
+    real, seen = Z._checkpoint_dirs, []
+
+    def racing(folder):
+        seen.append(1)
+        found = real(folder)
+        if len(seen) == 1:
+            d = folder / "step_000002"
+            d.mkdir()
+            for f in ("adapter_model.safetensors", "trainer_state.pt"):
+                (d / f).write_text("2")
+        return found
+    monkeypatch.setattr(Z, "_checkpoint_dirs", racing)
+    with zipfile.ZipFile(Z.make(root, tmp_path / "saves", set(), {"n_steps": 1})) as zf:
+        assert sum("/checkpoints/step_000002/" in n for n in zf.namelist()) == 2
+
+
 def test_a_live_answer_cache_is_copied_consistently(tmp_path):
     import sqlite3
     root = tmp_path / "run"

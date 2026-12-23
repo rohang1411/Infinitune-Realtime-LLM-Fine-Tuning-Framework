@@ -82,13 +82,17 @@ def _walk(base: Path, finished: bool, out: List[Path]) -> None:
             if n in SKIP_DIRS or n.endswith(".part") or n.startswith("damaged_"):
                 continue
             if n == "checkpoints":
-                for _ in range(20):                                   # the trainer may replace the checkpoint while it is being listed: then list the one that replaced it
-                    got: List[Path] = []
-                    dirs = [] if finished else _checkpoint_dirs(p)
+                got: List[Path] = []
+                for attempt in range(0 if finished else 20):          # the trainer may replace the checkpoint while it is being listed: then list the one that replaced it
+                    got = []
+                    dirs = _checkpoint_dirs(p)
                     for d in dirs:
                         _walk(d, finished, got)
-                    if not dirs or (got and all(d.is_dir() for d in dirs)):
+                    if got and all(d.is_dir() for d in dirs):
                         break
+                    if not dirs and attempt >= 4:                     # nothing whole in five looks: there is none yet. One look is not enough, the old one can go before the new one is listed
+                        break
+                    time.sleep(0.01)
                 out += got
             elif n == "gate_store":
                 for store in ([] if finished else sorted(p.iterdir())):
