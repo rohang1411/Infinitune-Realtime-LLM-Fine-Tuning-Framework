@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import datetime as _dt
 import fnmatch
+import json
 import math
 import statistics
 from pathlib import Path
@@ -21,7 +22,7 @@ import yaml
 
 from . import extractors as ex
 from .readers import DEFAULT_EXCLUDE, SourceFile, discover, fingerprint, generic_tables
-from .tests_view import build_tests
+from .tests_view import build_next, build_tests
 
 SCHEMA_VERSION = 2
 REGISTRY_PATH = Path(__file__).resolve().parent / "registry.yaml"
@@ -249,6 +250,18 @@ def build_bundle(paths: Iterable[Any], *, exclude: Optional[List[str]] = None, u
             ctx.add(key, [dict(r) for r in rows], src)
             generic.append(key)
 
+    # which campaign results are loaded, whether or not a reader charts them: "Next tests" closes an entry on these
+    for sf in candidates:
+        if not sf.name.endswith("_result.json"):
+            continue
+        try:
+            d = json.loads(sf.text())
+        except (ValueError, OSError):
+            continue
+        if isinstance(d, dict) and d.get("status"):
+            ctx.add("campaign_results", [{"file": sf.name, "kind": d.get("kind"), "name": d.get("name"), "status": d.get("status"), "quick": bool(d.get("quick"))}],
+                    ctx.src(sf, "campaign result"))
+
     if row_files is not None:
         row_files.update(ctx.rows_of)
 
@@ -275,12 +288,36 @@ def build_bundle(paths: Iterable[Any], *, exclude: Optional[List[str]] = None, u
         "tables": tables_out,
         "facts": facts,
         "tests": build_tests(ctx.tables, registry),
+        "next": build_next(ctx.tables, registry, select, warnings),
         "sources": ctx.sources,
         "files_seen": len(files),
         "warnings": warnings,
         "skipped": skipped,
         "registry": registry,
     }
+
+
+# ---------------------------------------------------------------------------------------------------------- what a page asks for
+
+#: The tables the pages draw, sent with the data (a tuple keeps only those columns). Every other table is fetched by name when someone opens it.
+PAGE_TABLES: Dict[str, Optional[Tuple[str, ...]]] = {
+    "drift_probe": None, "finetune_metrics": ("run", "metric", "system", "value"), "finetune_runs": None, "gate_cycles": None, "gate_levels": None,
+    "gate_margin_sweep": None, "live_checks": None, "live_latency": None, "live_runs": None, "live_versions": None, "memory_fit": None,
+    "speed_variants": None, "stream_arms": None, "stream_hypotheses": None, "stream_series": None, "stream_windows": None, "throughput": None,
+    "throughput_rounds": None, "train_curves": ("run", "step", "loss"),
+}
+
+
+def slim(bundle: Dict[str, Any]) -> Dict[str, Any]:
+    """The bundle without the rows no page draws: what ``/api/results`` sends, so a large folder stays quick to open."""
+    tables = {}
+    for name, t in bundle["tables"].items():
+        out = {"generic": t["generic"], "hidden": t["hidden"], "n_rows": len(t["rows"])}
+        if name in PAGE_TABLES:
+            keep = PAGE_TABLES[name]
+            out["rows"] = t["rows"] if keep is None else [{k: r[k] for k in (*keep, "_src") if k in r} for r in t["rows"]]
+        tables[name] = out
+    return {**{k: v for k, v in bundle.items() if k != "registry"}, "tables": tables}
 
 
 def default_roots(start: Optional[Path] = None) -> List[Path]:
@@ -292,4 +329,4 @@ def default_roots(start: Optional[Path] = None) -> List[Path]:
     return []
 
 
-__all__ = ["build_bundle", "compute_fact", "select", "load_registry", "default_roots", "DEFAULT_EXCLUDE"]
+__all__ = ["build_bundle", "slim", "PAGE_TABLES", "compute_fact", "select", "load_registry", "default_roots", "DEFAULT_EXCLUDE"]

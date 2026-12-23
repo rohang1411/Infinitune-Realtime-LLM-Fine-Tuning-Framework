@@ -229,6 +229,19 @@ pre.cmd { background: var(--soft); border-radius: 8px; padding: 8px 12px; white-
   table.stack td:first-child { display: block; text-align: left; font-weight: 600; }
   table.stack td:first-child::before { content: none; }
 }
+/* next tests and data */
+.entry { padding: 20px 0; border-top: 1px solid var(--line); }
+.entry h3 .tag { margin-right: 8px; }
+.entry .small { margin: 0 0 8px; }
+.command { display: flex; gap: 12px; align-items: flex-start; max-width: 100%; }
+.command pre { flex: 1; min-width: 0; margin: 0 0 8px; }
+section.first { margin-top: 24px; }
+@media (min-width: 601px) { table.unbroken td { white-space: nowrap; } }
+.pick + div { margin-top: -16px; }
+@media (max-width: 600px) {
+  .command { flex-direction: column; gap: 0; }
+  .command pre { align-self: stretch; }
+}
 @media (pointer: coarse) { .chip, .pick a, .button, .table-toggle { min-height: 40px; display: inline-flex; align-items: center; } }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 @media (forced-colors: active) { .bars i { border: 1px solid CanvasText; } .mark { fill: CanvasText; } .line, .stroke { stroke: CanvasText; } }

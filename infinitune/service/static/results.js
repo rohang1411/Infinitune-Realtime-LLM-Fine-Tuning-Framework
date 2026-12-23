@@ -1047,7 +1047,7 @@
     renderFilters();
   }
   async function reload(keepScroll) {
-    const b = await api("/api/results");
+    const b = await api("/api/results?full=1");
     state.fp = b.fingerprint;
     accept(b);
     state.keepScroll = !!keepScroll;
