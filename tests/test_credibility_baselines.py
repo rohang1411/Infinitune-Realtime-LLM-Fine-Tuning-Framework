@@ -98,3 +98,47 @@ def test_run_without_imdb_or_huffpost_is_not_run(tmp_path):
 def test_a_failure_is_recorded_as_error_not_a_number(tmp_path):
     res = B.run(tmp_path / "o", imdb=True, loaders={"imdb": lambda *a: (_ for _ in ()).throw(RuntimeError("no data"))})
     assert res["status"] == "error" and "no data" in res["error"] and "imdb" not in res
+
+
+def test_mcnemar_counts_only_the_rows_where_the_systems_differ():
+    a, b = [True] * 90 + [False] * 10, [True] * 80 + [False] * 10 + [True] * 2 + [False] * 8
+    m = B.mcnemar(a, b)
+    assert (m["only_first_right"], m["only_second_right"]) == (10, 2) and m["diff"] == pytest.approx(0.08)
+    assert m["p_exact"] == pytest.approx(2 * (1 + 12 + 66) / 2 ** 12) and m["ci95"][0] < 0.08 < m["ci95"][1]
+    assert B.mcnemar([True, False], [True, False])["p_exact"] == 1.0
+
+
+def _local_copy(tmp_path, *, sha=None):
+    """A folder in the original IMDb layout and a ledger whose one tuned run kept its predictions."""
+    from infinitune.bench.tasks import rows_fingerprint
+    splits = {"train": _rows(300, 5), "test": _rows(200, 6)}
+    splits["test"][3]["input"] += "\x85 end"                       # real reviews hold this character, which str.splitlines() treats as a line break
+    for split, rows in splits.items():
+        for i, r in enumerate(rows):
+            d = tmp_path / "imdb" / split / r["label"][:3]
+            d.mkdir(parents=True, exist_ok=True)
+            (d / f"{i}_1.txt").write_text(r["input"], encoding="utf-8")
+    ev = splits["test"][:60]
+    led = tmp_path / "ledger" / "runs.jsonl"
+    tele = led.parent / "artifacts" / "e1" / "telemetry"
+    tele.mkdir(parents=True)
+    (tele / "predictions.jsonl").write_text("".join(json.dumps({"row": i, "reference": r, "tuned": {"score": float(i % 10 != 0)}}, ensure_ascii=False) + "\n" for i, r in enumerate(ev)), encoding="utf-8")
+    led.write_text(json.dumps({"entry_id": "e1", "preset": "imdb-distilgpt2", "seed": 43, "tags": ["protocol-v2", "seeds"], "quick": False, "status": "ok", "n_eval_rows": 60,
+                               "config": {"eval_rows_sha": sha or rows_fingerprint(ev)}, "metrics_tuned": {"accuracy": {"value": 0.9}}}) + "\n")
+    return tmp_path / "imdb", led
+
+
+def test_a_local_imdb_copy_uses_the_recorded_rows_and_pairs_the_predictions(tmp_path):
+    folder, led = _local_copy(tmp_path)
+    res = B.run(tmp_path / "out", imdb=True, imdb_dir=folder, ledger=led)
+    assert res["status"] == "ok", res.get("error")
+    names = {s["system"] for s in res["imdb"]["systems"]}
+    assert "lr_all_25000_rows" in names and "lr_same_16000_rows" not in names and sum(n.startswith("lr_random_16000_rows_draw") for n in names) == 3
+    assert {p["n"] for p in res["imdb"]["paired"]} == {60} and len(res["imdb"]["paired"]) == 4
+    assert "review by review" in (tmp_path / "out" / "report.md").read_text()
+
+
+def test_a_local_imdb_copy_with_other_evaluation_rows_is_an_error(tmp_path):
+    folder, led = _local_copy(tmp_path, sha="0" * 16)
+    res = B.run(tmp_path / "out", imdb=True, imdb_dir=folder, ledger=led)
+    assert res["status"] == "error" and "fingerprint" in res["error"] and "imdb" not in res
