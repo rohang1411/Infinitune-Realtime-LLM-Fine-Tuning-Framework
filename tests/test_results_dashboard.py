@@ -147,7 +147,7 @@ def test_registry_is_consistent_with_the_data(repo_bundle):
     reg = repo_bundle["registry"]
     facts = set(reg["facts"])
     texts = [i["text"] for i in reg["insights"]] + [c.get("takeaway", "") for c in reg["charts"]] + [c.get("caveat", "") for c in reg["charts"]] \
-        + [k.get("sub", "") for k in reg["kpis"]]
+        + [k.get("sub", "") for k in reg["kpis"]] + [k["title"] for k in reg["kpis"]]
     for t in texts:
         for ref in re.findall(r"\{([\w.]+)\}", t):
             assert ref in facts, ref
@@ -185,6 +185,97 @@ def test_a_user_registry_adds_a_fact_and_chart_without_code(tmp_path):
     assert b["facts"]["best_score"]["value"] == 0.9
     assert any(c["id"] == "my_chart" for c in b["registry"]["charts"])
     assert any(c["id"] == "ft_vs_baselines" for c in b["registry"]["charts"])   # built-in entries are kept
+
+
+# ---------------------------------------------------------------------------------------------------------- figures that must not mislead
+
+def test_damage_windows_are_the_injected_steps_not_the_merged_rollback_spans(repo_bundle):
+    rows = repo_bundle["tables"]["stream_windows"]["rows"]
+    main = [r for r in rows if r["experiment"] == "gate-stream-huffpost-v1" and r["run"] == "main_run"]
+    for seed in (42, 43, 44):
+        assert sorted((r["start_step"], r["end_step"]) for r in main if r["seed"] == seed) == [(1200, 1400), (1900, 2100), (2500, 2700)], seed
+    # the series keeps its wider flag (damage or its rollback distance), which covers far more checks than the windows
+    series = [r for r in repo_bundle["tables"]["stream_series"]["rows"] if r["run"] == "main_run" and r["seed"] == 42 and r["arm_id"] == "A"]
+    assert sum(r["damaged_span"] for r in series) == 17 and len(series) == 21
+    chart = next(c for c in repo_bundle["registry"]["charts"] if c["id"] == "stream_served")
+    assert chart["bands"]["table"] == "stream_windows" and "band_when" not in chart
+
+
+def test_the_kafka_repeat_of_the_main_run_is_marked_and_left_out_of_the_arm_tables_by_default(repo_bundle):
+    arms = repo_bundle["tables"]["stream_arms"]["rows"]
+    repeats = [r for r in arms if r["duplicate_of"]]
+    assert sorted((r["run"], r["seed"], r["arm_id"], r["duplicate_of"]) for r in repeats) == [("kafka_run", 42, a, "main_run") for a in "ABCD"]
+    shown = [(r["experiment"], r["seed"], r["arm"]) for r in arms if not r["duplicate_of"]]
+    assert len(shown) == len(set(shown))                                     # no arm appears twice in the default selection
+    assert {r["arm_id"] for r in arms if r["run"] == "kafka_run" and not r["duplicate_of"]} == {"E1", "E2"}   # only run through Kafka
+    reg = repo_bundle["registry"]
+    tables = [c for c in reg["charts"] if c["type"] == "table" and c["table"] == "stream_arms"] + [c for c in reg["catalog"] if c["table"] == "stream_arms"]
+    assert len(tables) == 2
+    for t in tables:
+        assert t["fold"] == {"field": "duplicate_of", "note": "Same decisions as the main run, delivered through Kafka"}
+        assert "Harm is judged against the version each policy was using, so the totals differ." in (t.get("caveat") or t.get("subtitle"))
+
+
+def test_a_different_decision_is_not_marked_as_a_repeat():
+    from infinitune.results import extractors as ex
+    ctx = ex.Ctx([], {}, [])
+    base = {"experiment": "fixture", "seed": 1, "arm": "C_two_set", "served_acc": 0.5, "promotions": 1, "refusals": 2,
+            "harmful_promoted": 0, "harmful_total": 3, "good_refused": 1, "good_total": 2}
+    ctx.tables["stream_arms"] = [{**base, "run": "main_run", "transport": "in-process"}, {**base, "run": "kafka_run", "transport": "kafka", "promotions": 2}]
+    ex.mark_duplicate_arms(ctx)
+    assert [r["duplicate_of"] for r in ctx.tables["stream_arms"]] == [None, None]
+
+
+def test_difference_axes_are_named_by_the_metric_in_each_panel(repo_bundle):
+    reg = repo_bundle["registry"]
+    for chart_id in ("ft_gain", "ft_ablations"):
+        chart = next(c for c in reg["charts"] if c["id"] == chart_id)
+        assert "{delta_label}" in chart["x_label"] and "accuracy" not in chart["x_label"]
+        for r in select(repo_bundle["tables"][chart["table"]]["rows"], chart["where"]):
+            assert reg["metric_meta"][r["metric"]]["delta_label"], (chart_id, r["metric"])
+    assert reg["metric_meta"]["rouge_l"]["delta_label"] == "ROUGE-L"
+
+
+def test_imdb_headline_is_neutral_and_names_the_word_count_result_in_its_title(repo_bundle):
+    kpi = next(k for k in repo_bundle["registry"]["kpis"] if k["fact"] == "ft_imdb_gain")
+    assert kpi["tone"] == "neutral" and "{ft_imdb_bow16}" in kpi["title"]
+
+
+def test_local_benchmark_runs_are_skipped_unless_that_folder_is_loaded_itself(tmp_path):
+    heavy = tmp_path / "benchmark_runs"
+    heavy.mkdir()
+    (heavy / "x.json").write_text('{"score": 1}')
+    (tmp_path / "keep.csv").write_text("a\n1\n")
+    b = build_bundle([tmp_path])
+    assert not any("x.json" in n for n in b["tables"]) and b["warnings"] == []
+    (entry,) = b["skipped"]
+    assert entry["folder"] == str(heavy) and entry["files"] == 1 and entry["bytes"] == (heavy / "x.json").stat().st_size
+    assert str(heavy) in entry["include"]
+    fp = fingerprint([tmp_path])
+    (heavy / "y.json").write_text("{}")
+    assert fingerprint([tmp_path]) == fp                                     # a folder that is not read does not trigger a reload
+    for roots in ([heavy], [tmp_path, heavy]):                               # named by its own path: read, and nothing is left out
+        b = build_bundle(roots)
+        assert any("x.json" in n for n in b["tables"]) and b["skipped"] == [], roots
+
+
+def test_runs_carry_their_configuration_and_whether_answers_were_saved(repo_bundle):
+    runs = repo_bundle["tables"]["finetune_runs"]["rows"]
+    full = [r for r in runs if r["protocol"] == "v2" and not r["quick"]]
+    for r in full:
+        assert r["eval_sha"] and r["scorer_version"] == 2
+        assert r["config_key"] == (",".join(f"{k}={v}" for k, v in sorted(r["config_diff"].items())) or "default")
+    assert {"default", "lora_r=64", "learning_rate=0.0001", "label_masking=False"} <= {r["config_key"] for r in full}
+    saved = {r["entry_id"] for r in full if r["has_rows"]}
+    on_disk = {r["entry_id"] for r in full if (REPORTS / "ledger" / "artifacts" / r["entry_id"] / "telemetry" / "predictions.jsonl").is_file()}
+    assert saved == on_disk and saved
+    assert not any(r["has_rows"] for r in full if r["seed"] == 42 and r["config_key"] == "default")
+
+
+def test_the_package_ships_the_results_registry():
+    import tomllib
+    data = tomllib.loads((REPO / "pyproject.toml").read_text(encoding="utf-8"))["tool"]["setuptools"]["package-data"]["infinitune"]
+    assert "results/*.yaml" in data
 
 
 # ---------------------------------------------------------------------------------------------------------- service

@@ -456,6 +456,13 @@
       });
       if (spec.band_label && flagged.size) stext(g, width - m.r - 4, m.t + 12, spec.band_label, "it-shade-label", "end");
     }
+    // shaded bands at given x ranges
+    const ranges = spec.band_ranges || [];
+    ranges.forEach(([a, b]) => {
+      const x0 = sx(Math.max(xDom[0], a)), x1 = sx(Math.min(xDom[1], b));
+      if (x1 > x0) s("rect", { x: x0, y: m.t, width: x1 - x0, height: H - m.b - m.t, class: "it-shade" }, g);
+    });
+    if (spec.band_label && ranges.length) stext(g, width - m.r - 4, m.t - 3, "shaded: " + spec.band_label, "it-shade-label", "end");
     yAxisNum(g, sy, yDom, m.l, width - m.r, yf, spec.y_label, H - m.t - m.b);
     const xt = xf === "year" ? [...new Set(pts.map((p) => p.x))].sort((a, b) => a - b) : xf === "date" ? yearTicks(xDom) : null;
     xAxis(g, sx, xDom, H - m.b, H - m.b, xf, spec.x_label, width - m.l - m.r, { ticks: xt, nozero: true });
