@@ -177,17 +177,20 @@ def _harness_python(ctx: Ctx) -> Path:
     return ctx.env_dir / "harness" / "bin" / "python"
 
 
-def _install(py: Path, create: str, package: str, module: str) -> List[str]:
-    """Build a virtual environment once. It is a separate one so that the package cannot replace the versions the training code is pinned to."""
+def _install(ctx: Ctx, py: Path, package: str, module: str, *, share: bool = False) -> List[str]:
+    """Build a virtual environment once. It is a separate one so that the package cannot replace the versions the training code is pinned to.
+    Colab's Python can come without ``ensurepip``, and then ``python -m venv`` fails; ``virtualenv`` brings its own pip."""
     venv = py.parent.parent
-    return ["bash", "-c", f'"{py}" -c "import {module}" 2>/dev/null && exit 0; set -e; rm -rf "{venv}"; mkdir -p "{venv.parent}"; {create} "{venv}"; "{py}" -m pip install -q {package}; "{py}" -c "import {module}"']
+    opt = "--system-site-packages " if share else ""
+    create = (f'{{ "{ctx.python}" -m venv {opt}"{venv}" || {{ rm -rf "{venv}"; "{ctx.python}" -m pip install -q virtualenv && "{ctx.python}" -m virtualenv -q {opt}"{venv}"; }}; }}')
+    return ["bash", "-c", f'"{py}" -c "import {module}" 2>/dev/null && exit 0; set -e; rm -rf "{venv}"; mkdir -p "{venv.parent}"; {create}; "{py}" -m pip install -q {package}; "{py}" -c "import {module}"']
 
 
 def _gsm8k(ctx: Ctx, base: Path, check: bool) -> List[Phase]:
     py = _harness_python(ctx)
     run = ctx.mod("infinitune.credibility.gsm8k_calibration", "--out", base) + (["--limit", "8"] if check else [])
     # without the harness the project's own side still runs and the result says the comparison is NOT RUN
-    return [Phase("install lm_eval", _install(py, f'"{ctx.python}" -m venv --system-site-packages', '"lm_eval[hf]"', "lm_eval"), optional=True, timeout_h=0.6),
+    return [Phase("install lm_eval", _install(ctx, py, '"lm_eval[hf]"', "lm_eval", share=True), optional=True, timeout_h=0.6),
             Phase("run", ["bash", "-c", 'if [ -x "$0" ] && "$0" -c "import lm_eval"; then exec "$@" --harness-python "$0"; else exec "$@" --skip-harness; fi', str(py), *run])]
 
 
@@ -237,6 +240,13 @@ def _judge_e2e(ctx: Ctx, base: Path, check: bool, code: int) -> Verdict:
 
 def _fit(ctx: Ctx, base: Path, check: bool) -> List[Phase]:
     return [Phase("run", ctx.mod("infinitune.credibility.fit_accuracy", "--out", base) + (["--quick"] if check else ["--include-oom"]))]
+
+
+def _judge_fit(ctx: Ctx, base: Path, check: bool, code: int) -> Verdict:
+    v = _file_verdict(base / "fit_accuracy_result.json", code if code != 2 else 1)
+    rows = (read_json(base / "fit_accuracy_result.json") or {}).get("rows") or {}
+    why = next((r["reason"] for part in ("held_out", "calibration") for r in rows.get(part, []) if r.get("reason")), "")
+    return Verdict(FAILED, f"no memory probe worked: {why}") if v.state == FAILED and why else v
 
 
 def _warn_fit(ctx: Ctx, base: Path) -> List[str]:
@@ -307,7 +317,7 @@ def _head_scale(ctx: Ctx, base: Path) -> str:
 
 def _loadtest(ctx: Ctx, base: Path, check: bool) -> List[Phase]:
     py = ctx.env_dir / "vllm" / "bin" / "python"
-    return [Phase("install vLLM", _install(py, f'"{ctx.python}" -m venv', "vllm", "vllm"), optional=True, timeout_h=1.0),
+    return [Phase("install vLLM", _install(ctx, py, "vllm", "vllm"), optional=True, timeout_h=1.0),
             Phase("run", ctx.mod("infinitune.cli", "bench", "loadtest", "--root", base, "--slo-p95-ms", 2000, "--vllm-python", py) + (["--quick"] if check else []))]
 
 
@@ -360,7 +370,7 @@ def all_steps() -> List[Step]:
              headline=lambda c, b: str((read_json(b / "e2e_repro_result.json") or {}).get("verdict") or ""), reports=_reports()),
         Step("scale", "Larger models on GSM8K: Qwen 1.5B LoRA and 3B 4-bit QLoRA", 1.8, 8.0, _scale, _judge_scale, check_min=6, warnings=_warn_scale, headline=_head_scale,
              reports=tuple(f"bench/{p}/report.md" for p in SCALE)),
-        Step("fit_accuracy", "Is the memory estimate right on this GPU?", 0.4, 2.0, _fit, _credibility("fit_accuracy_result.json"), check_min=2, warnings=_warn_fit,
+        Step("fit_accuracy", "Is the memory estimate right on this GPU?", 0.4, 2.0, _fit, _judge_fit, check_min=2, warnings=_warn_fit,
              headline=lambda c, b: str((read_json(b / "fit_accuracy_result.json") or {}).get("verdict") or ""), reports=_reports()),
         Step("alpaca_judge", "Alpaca answers, tuned against untuned, judged by phi-4 (no API key)", 0.9, 4.0, _alpaca, _credibility("alpaca_judge_result.json"), check_min=8, warnings=_warn_alpaca,
              headline=lambda c, b: str((read_json(b / "alpaca_judge_result.json") or {}).get("verdict") or ""), reports=_reports()),

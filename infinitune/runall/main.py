@@ -275,9 +275,9 @@ class RunAll:
             shutil.rmtree(Path(hf) / "hub" / JUDGE_MODEL_CACHE, ignore_errors=True)
 
     def _failed(self, r: Dict[str, Any], v: S.Verdict, d: Optional[D.Diagnosis]) -> None:
-        r["reason"] = v.note or (d.text() if d else "")
+        r["reason"] = v.note or (d.evidence if d else "")
         if d:
-            r.update(cause=d.cause, what=d.what, do=d.do)
+            r.update(cause=d.cause, what=d.what, do=d.do.replace(D.NOTHING, "It was retried and still failed. Run all again later: only what is not finished runs."))
 
     # -------------------------------------------------------------------------------------------------------------------------------- the two passes
 
@@ -309,7 +309,7 @@ class RunAll:
                 r["status"] = BLOCKED
                 self._failed(r, v, d)
             mark = "ok  " if ok else "PART" if v.state == S.GAPS else "FAIL"
-            lines.append(f"  {mark} {s.id:<14} {dur(time.time() - t):>7}  {'' if ok else (v.note or (d.text() if d else ''))[:220]}{'' if ok or not d else ' -> ' + d.do}")
+            lines.append(f"  {mark} {s.id:<14} {dur(time.time() - t):>7}  {'' if ok else (v.note or (d.text() if d else ''))[:220]}{'' if ok or not d else ' -> ' + str(r.get('do') or d.do)}")
             shutil.rmtree(self.ctx.base(s.id, True), ignore_errors=True)
             self.save(offer=i == len(todo), why="checks")
         bad = [x for x in lines if not x.startswith("  ok")]
@@ -361,6 +361,19 @@ class RunAll:
             for w in r.get("warnings") or []:
                 self.event(f"CHECK THIS in {s.id}: {w}")
             self.save(offer=True, why="step finished")
+
+    def second_chance(self) -> None:
+        """A download server that was down, a hang, a crash: hours later it may work, and nobody is there to press the button."""
+        again = [s.id for s in self.steps if self.rec(s.id)["status"] in (S.FAILED, BLOCKED) and self.rec(s.id).get("cause") in D.SECOND_CHANCE]
+        if not again:
+            return
+        self.event(f"everything else is over, so {', '.join(again)} gets one more chance (the cause may be gone by now)")
+        for s in self.steps:
+            if s.id in again or self.rec(s.id)["status"] == WAITING:
+                self.rec(s.id)["status"] = PENDING
+        if self.run_checks_first:
+            self.checks()
+        self.main_pass()
 
     def show_reports(self, s: S.Step) -> None:
         for pat in s.reports:
@@ -415,6 +428,7 @@ class RunAll:
             if self.run_checks_first:
                 self.checks()
             self.main_pass()
+            self.second_chance()
         except KeyboardInterrupt:
             end = "PAUSED. Press Run all to continue on this machine. On a new machine: put the newest infinitune_progress_*.zip into /content first."
         except _Pause as exc:

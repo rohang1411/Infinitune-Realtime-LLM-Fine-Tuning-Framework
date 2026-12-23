@@ -1,5 +1,5 @@
 """The claim behind 'pause any time': a run that is killed (SIGKILL, no warning) at random moments, and moved to a new machine through the progress zip, ends with EXACTLY the result of a run
-that was never touched: the same adapter weights, the same generated texts, the same scores, the same gate decisions. Tiny models on the CPU; what a GPU adds is said in docs/ImplementationPlan/09."""
+that was never touched: the same adapter weights, the same generated texts, the same scores, the same gate decisions. Tiny models on the CPU; what a GPU adds is said in docs/ImplementationPlan/10_Run_All.md."""
 import json
 import os
 import random
