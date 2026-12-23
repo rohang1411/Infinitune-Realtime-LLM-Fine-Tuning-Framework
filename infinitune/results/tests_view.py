@@ -290,7 +290,7 @@ def build_stream(defn: Row, tables: Tables) -> Row:
               "simple_best": fmt(served.get(simple), "percent") if simple_best else None,
               "strict_harm_k": summed(strict, "harmful_promoted"), "strict_harm_n": summed(strict, "harmful_total"),
               "strict_good_k": summed(strict, "good_refused"), "strict_good_n": summed(strict, "good_total")}
-    bars = [_bar({strict: "prompt", simple: "tuned"}.get(a, "simple"), label, served.get(a), "percent", by_arm.get(a, []), len(by_arm.get(a, []))) for a, label in policies.items()]
+    bars = [_bar({strict: "simple", simple: "tuned"}.get(a, "prompt"), label, served.get(a), "percent", by_arm.get(a, []), len(by_arm.get(a, []))) for a, label in policies.items()]
     n_runs = len({r.get("seed") for r in arms})
     return _result(verdict, why, one_run=n_runs == 1, values=values, bars=[b for b in bars if b], rows=arms + hyps,
                    n_items=next((r.get("n_checks") for r in arms), None),
