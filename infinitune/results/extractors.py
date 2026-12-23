@@ -18,7 +18,7 @@ import math
 import re
 import statistics
 from pathlib import PurePosixPath
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
 from .readers import SourceFile, parse_json, parse_jsonl
 
@@ -28,8 +28,9 @@ Row = Dict[str, Any]
 class Ctx:
     """Shared state of one load: parsed-file cache, an index of every file, the output tables and the claimed files."""
 
-    def __init__(self, files: List[SourceFile], labels: Dict[str, Dict[str, str]], warnings: List[str]):
+    def __init__(self, files: List[SourceFile], labels: Dict[str, Dict[str, str]], warnings: List[str], row_files: Optional[Set[str]] = None):
         self.files = files
+        self.row_files = row_files or set()           # per-row prediction files that exist but are not read
         self.by_rel = {f.rel: f for f in files}
         self.by_path = {f.path: f for f in files}
         self.labels = labels
@@ -51,8 +52,8 @@ class Ctx:
                 self._json[sf.path] = None
         return self._json[sf.path]
 
-    def near(self, sf: SourceFile, rel: str) -> Optional[SourceFile]:
-        """A file at ``rel`` relative to ``sf``'s folder (``..`` allowed), in the same root or zip."""
+    def _join(self, sf: SourceFile, rel: str) -> Tuple[str, str]:
+        """``(zip prefix or "", path)`` of ``rel`` relative to ``sf``'s folder (``..`` allowed)."""
         prefix = sf.path.rsplit("!", 1)[0] + "!" if "!" in sf.path else ""
         base = PurePosixPath(sf.rel).parent
         parts: List[str] = list(base.parts)
@@ -61,8 +62,16 @@ class Ctx:
                 parts = parts[:-1]
             else:
                 parts.append(p)
-        target = "/".join(parts)
+        return prefix, "/".join(parts)
+
+    def near(self, sf: SourceFile, rel: str) -> Optional[SourceFile]:
+        """A file at ``rel`` relative to ``sf``'s folder (``..`` allowed), in the same root or zip."""
+        prefix, target = self._join(sf, rel)
         return self.by_path.get(prefix + target) or (self.by_rel.get(target) if not prefix else None)
+
+    def has_row_file(self, sf: SourceFile, rel: str) -> bool:
+        prefix, target = self._join(sf, rel)
+        return prefix + target in self.row_files
 
     def src(self, sf: SourceFile, extractor: str) -> int:
         if sf.path not in self._src_index:
@@ -195,6 +204,9 @@ def _bench_row(ctx: Ctx, d: Row, *, entry_id: Optional[str], src_label: Optional
     if tail and not _SEED_RE.search(variant):
         change = tail
     overrides = d.get("overrides") or {}
+    config_diff = {k: overrides[k] for k in sorted(overrides) if k != "seed"}
+    config = d.get("config") or {}
+    eval_sha = config.get("eval_rows_sha") or (((d.get("steps") or {}).get("data") or {}).get("eval_rows_sha") if isinstance(d.get("steps"), dict) else None)
     if not change and overrides:
         change = ", ".join(f"{k}={v}" for k, v in overrides.items() if k != "seed")
     quick = bool(d.get("quick")) or variant.endswith("quick")
@@ -213,7 +225,8 @@ def _bench_row(ctx: Ctx, d: Row, *, entry_id: Optional[str], src_label: Optional
     return {
         "entry_id": entry_id or "", "preset": preset, "task": task, "dataset": ctx.label("dataset", task), "model": model,
         "model_label": ctx.label("model", model), "hardware": _hardware(ctx, hw, d.get("device")), "seed": seed, "variant": variant,
-        "change": change, "kind": kind, "quick": quick, "protocol": protocol, "metric": metric, "metric_label": ctx.label("metric", metric),
+        "change": change, "config_key": ",".join(f"{k}={v}" for k, v in config_diff.items()) or "default", "config_diff": config_diff,
+        "eval_sha": eval_sha, "scorer_version": config.get("scorer_version"), "has_rows": False, "kind": kind, "quick": quick, "protocol": protocol, "metric": metric, "metric_label": ctx.label("metric", metric),
         "higher_is_better": hib, "n": d.get("n_eval_rows") or ev.get("n_eval_rows") or pc.get("n"),
         "tuned": tv, "tuned_lo": tlo, "tuned_hi": thi, "base": bv, "base_lo": blo, "base_hi": bhi,
         "base_fewshot": fv, "base_fewshot_lo": flo, "base_fewshot_hi": fhi,
@@ -277,6 +290,7 @@ def ex_ledger(ctx: Ctx, sf: SourceFile) -> bool:
         r = _bench_row(ctx, d, entry_id=d.get("entry_id"), src_label=d.get("label"))
         if r is None:
             continue
+        r["has_rows"] = ctx.has_row_file(sf, f"artifacts/{d['entry_id']}/telemetry/predictions.jsonl")
         if ctx.add("finetune_runs", [r], src, key=lambda x: "id:" + x["entry_id"]):
             ctx.dedupe["finetune_runs"].add(_bench_key(r))        # a loose copy of the same result.json elsewhere is not counted twice
             ctx.add("finetune_metrics", _bench_metrics(ctx, d, r["entry_id"]), src)
@@ -299,6 +313,8 @@ def ex_bench_result(ctx: Ctx, sf: SourceFile) -> bool:
         return False
     src = ctx.claim(sf, "bench result")
     r = _bench_row(ctx, d, entry_id=None, src_label=d.get("label"))
+    if r is not None:
+        r["has_rows"] = ctx.has_row_file(sf, "telemetry/predictions.jsonl")
     if r is not None and ctx.add("finetune_runs", [r], src, key=_bench_key):
         ctx.add("finetune_metrics", _bench_metrics(ctx, d, _bench_key(r)), src)
         _train_curve(ctx, ctx.near(sf, "telemetry/train_metrics.jsonl"), r)
@@ -539,6 +555,31 @@ def ex_stream_results(ctx: Ctx, sf: SourceFile) -> bool:
     return True
 
 
+_MAIN_SEED_RE = re.compile(r"^main_seed(\d+)$")
+
+
+def ex_stream_windows(ctx: Ctx, sf: SourceFile) -> bool:
+    """The steps in which training data was damaged on purpose, per seed, from the stream's prep manifest. (A series' ``damaged_span``
+    is wider: it adds the rollback distance to every window, which merges neighbouring windows into one.)"""
+    if sf.ext != ".json":
+        return False
+    d = ctx.json(sf)
+    if not isinstance(d, dict) or not isinstance(d.get("injection_schedules"), dict):
+        return False
+    src = ctx.claim(sf, "stream damage windows")
+    exp, run = _experiment(ctx, sf, d), _run_name(sf)
+    rows = []
+    for name, windows in d["injection_schedules"].items():
+        m = _MAIN_SEED_RE.match(name)
+        if not m:                                   # "calib" is the calibration run, which no chart shows
+            continue
+        for w in windows:
+            rows.append({"experiment": exp, "run": run, "seed": int(m.group(1)), "kind": w.get("kind"), "start_step": w["start_step"],
+                         "end_step": w["start_step"] + w["n_steps"]})
+    ctx.add("stream_windows", rows, src, key=lambda r: (r["experiment"], r["run"], r["seed"], r["start_step"]))
+    return True
+
+
 def ex_drift_probe(ctx: Ctx, sf: SourceFile) -> bool:
     if sf.ext != ".json":
         return False
@@ -756,6 +797,7 @@ EXTRACTORS: List[Tuple[str, Callable[[Ctx, SourceFile], bool]]] = [
     ("classical baselines", ex_classical_baselines),
     ("gate-in-stream results", ex_stream_results),
     ("live verification", ex_live_verification),
+    ("stream damage windows", ex_stream_windows),
     ("drift probe", ex_drift_probe),
     ("speed probe", ex_speed_profile),
     ("gate decisions", ex_stream_decisions),
@@ -763,6 +805,21 @@ EXTRACTORS: List[Tuple[str, Callable[[Ctx, SourceFile], bool]]] = [
     ("measured suite", ex_suite),
     ("bench result", ex_bench_result),
 ]
+
+
+_DECISION_COUNTS = ("promotions", "refusals", "harmful_promoted", "harmful_total", "good_refused", "good_total")
+
+
+def mark_duplicate_arms(ctx: Ctx) -> None:
+    """A Kafka run that repeats an in-process run of the same experiment, seed and arm with the same decisions is the same result
+    delivered another way, not another result: ``duplicate_of`` names the run it repeats."""
+    arms = ctx.tables.get("stream_arms", [])
+    originals = {(r["experiment"], r["seed"], r["arm"]): r for r in arms if r["transport"] == "in-process"}
+    for r in arms:
+        o = originals.get((r["experiment"], r["seed"], r["arm"])) if r["transport"] == "kafka" else None
+        same = (o is not None and all(o.get(k) == r.get(k) for k in _DECISION_COUNTS) and o.get("served_acc") is not None
+                and r.get("served_acc") is not None and math.isclose(o["served_acc"], r["served_acc"], abs_tol=1e-9))
+        r["duplicate_of"] = o["run"] if same else None
 
 
 def derive(ctx: Ctx) -> None:
@@ -789,6 +846,7 @@ def derive(ctx: Ctx) -> None:
     ledger_memory_rows(ctx)
     for r in ctx.tables.get("memory_fit", []):
         r.setdefault("evidence", "single seed")
+    mark_duplicate_arms(ctx)
 
 
 def ledger_memory_rows(ctx: Ctx) -> None:

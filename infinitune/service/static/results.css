@@ -127,6 +127,9 @@ main { max-width: 1240px; margin: 0 auto; padding: 1.2rem 1.2rem 4rem; }
 .takeaway { margin: .55rem 0 0; font-size: .87rem; color: var(--ink); padding: .45rem .65rem; border-left: 3px solid var(--accent); background: var(--sunken); border-radius: 0 6px 6px 0; }
 .card-caveat { margin: .45rem 0 0; font-size: .78rem; color: var(--ink-3); }
 .card-caveat::before { content: "Caveat · "; font-weight: 700; color: var(--warn); }
+.card-note, .fold-note { margin: .45rem 0 0; font-size: .78rem; color: var(--ink-3); }
+.fold-note { display: flex; gap: .5rem; flex-wrap: wrap; align-items: center; }
+.srclist.skipped li { margin: .25rem 0; overflow-wrap: anywhere; }
 .card-actions { display: flex; gap: .3rem; flex-wrap: wrap; margin-top: .6rem; align-items: center; }
 .card-actions .src { font-size: .72rem; color: var(--ink-3); margin-left: auto; text-align: right; }
 .pending { padding: 1.2rem; border: 1px dashed var(--axis); border-radius: 8px; color: var(--ink-2); font-size: .86rem; background: var(--sunken); }

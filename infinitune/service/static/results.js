@@ -98,7 +98,7 @@
       const m = p.match(/^\{([\w.]+)\}$/);
       if (!m) { if (p) parent.appendChild(document.createTextNode(p)); return; }
       const t = factText(m[1]);
-      const sp = h("span", "fact" + (t === null ? " missing" : ""), t === null ? "n/a" : t, parent);
+      const sp = h("span", "fact" + (t === null ? " missing" : ""), t === null ? "not measured" : t, parent);
       C.hover(sp, () => factTip(m[1]));
     });
     return parent;
@@ -248,6 +248,67 @@
     return ks.map((k) => [k, k]);
   }
 
+  // ------------------------------------------------------------------ repeated rows (the same result delivered another way)
+  // A button and note under a table; `onToggle` redraws with or without the rows whose `fold.field` is set.
+  function foldNote(parent, fold, count, onToggle) {
+    const p = h("p", "fold-note", null, parent);
+    const txt = h("span", null, null, p);
+    const b = h("button", "btn small", null, p);
+    b.type = "button";
+    let shown = false;
+    const paint = () => {
+      txt.textContent = `${count} repeated row${count === 1 ? "" : "s"} ${shown ? "shown" : "left out"}. ${fold.note}.`;
+      b.textContent = shown ? "Leave out" : "Show";
+      b.setAttribute("aria-expanded", shown ? "true" : "false");
+    };
+    b.addEventListener("click", () => { shown = !shown; paint(); onToggle(shown); });
+    paint();
+    return p;
+  }
+
+  // ------------------------------------------------------------------ per-panel chart settings
+  // "{delta_label}" in an axis label is named by the metric of the rows in that panel, so it cannot name another metric.
+  function panelSpec(spec, rows) {
+    let out = spec;
+    if (String(spec.x_label || "").includes("{delta_label}")) {
+      const r = rows[0] || {};
+      out = Object.assign({}, out, { x_label: spec.x_label.replace("{delta_label}", metricMeta(r).delta_label || r.metric_label || r.metric || "difference") });
+    }
+    if (spec.bands) out = Object.assign({}, out, { band_ranges: damageRanges(spec, rows), band_label: spec.bands.label });
+    return out;
+  }
+  // The windows of the runs in these rows, turned from training steps into the chart's x values.
+  function damageRanges(spec, rows) {
+    const windows = table(spec.bands.table).rows;
+    const out = [], seen = new Set();
+    uniq(rows.map((r) => JSON.stringify([r.experiment, r.run, r.seed]))).forEach((key) => {
+      const [experiment, run, seed] = JSON.parse(key);
+      let ws = windows.filter((w) => w.experiment === experiment && w.seed === seed);
+      if (ws.some((w) => w.run === run)) ws = ws.filter((w) => w.run === run);
+      const pts = [...new Map(rows.filter((r) => r.experiment === experiment && r.run === run && r.seed === seed && isNum(r.step)).map((r) => [r.step, r[spec.x]]))]
+        .map(([step, x]) => [step, typeof x === "string" ? Date.parse(x) : x]).filter((p) => isNum(p[1])).sort((a, b) => a[0] - b[0]);
+      const at = (step) => {                                   // x of a training step: a check's own x, else between its neighbours
+        if (!pts.length) return null;
+        if (step <= pts[0][0]) return pts[0][1];
+        for (let i = 1; i < pts.length; i++) {
+          if (step <= pts[i][0]) return pts[i - 1][1] + ((step - pts[i - 1][0]) / (pts[i][0] - pts[i - 1][0])) * (pts[i][1] - pts[i - 1][1]);
+        }
+        return pts[pts.length - 1][1];
+      };
+      ws.forEach((w) => {
+        const x0 = at(w.start_step), x1 = at(w.end_step), k = `${x0}|${x1}`;
+        if (x0 !== null && x1 !== null && x1 > x0 && !seen.has(k)) { seen.add(k); out.push([x0, x1]); }
+      });
+    });
+    return out;
+  }
+  // A panel whose every plotted value is zero draws nothing worth reading: it is named under the chart instead.
+  function allZero(spec, rows) {
+    const keys = spec.series && spec.type === "dot_ci" ? spec.series.map((se) => se.x) : [spec.type === "heatmap" ? spec.value : spec.type === "line" ? spec.y : spec.x];
+    const vals = rows.flatMap((r) => keys.map((k) => r[k])).filter(isNum);
+    return vals.length > 0 && vals.every((v) => v === 0);
+  }
+
   // ------------------------------------------------------------------ chart cards
   function chartRows(spec) {
     return applyFilters(select(table(spec.table).rows, spec.where));
@@ -300,6 +361,9 @@
     }
     // picker (e.g. seed, study): one panel at a time
     let rows = all;
+    const fold = spec.fold && all.some((r) => r[spec.fold.field]) ? spec.fold : null;
+    let unfolded = false;
+    const listed = () => (fold && !unfolded ? all.filter((r) => !r[fold.field]) : all);
     const pickBox = h("div", "picker", null, card);
     if (spec.pick) {
       const vals = sortVals(uniq(all.map((r) => r[spec.pick])).filter((v) => v !== null && v !== undefined));
@@ -323,8 +387,9 @@
     const lstate = state.legend[spec.id] || (state.legend[spec.id] = { hidden: new Set() });
     let lastW = 0;
     function redraw(noAnim) {
-      rows = spec.pick ? all.filter((r) => r[spec.pick] === state.pick[spec.id]) : all;
+      rows = spec.pick ? listed().filter((r) => r[spec.pick] === state.pick[spec.id]) : listed();
       clear(body); clear(legendBox);
+      card.querySelectorAll(".zero-note").forEach((n) => n.remove());
       const names = seriesNames(spec, rows);
       const toggle = ["line", "scatter"].includes(spec.type);
       if (names.length > 1) C.legend(legendBox, names, ctx, lstate, toggle ? () => redraw(true) : null, spec.type === "line" ? "line" : spec.type === "bar" ? "bar" : "dot");
@@ -336,6 +401,9 @@
       lastW = body.clientWidth;
     }
     redraw();
+    let closeData = () => {};
+    if (fold) foldNote(card, fold, all.filter((r) => r[fold.field]).length, (on) => { unfolded = on; closeData(); redraw(true); });
+    if (spec.bands && !damageRanges(spec, rows).length) h("p", "card-note", "Damaged-data periods are not shaded: no prep manifest with their steps is among the loaded files.", card);
     if (spec.expect) {
       const have = all.some((r) => matchOne(r[spec.expect.field], spec.expect.value));
       if (!have && spec.pending) { const p = h("div", "pending", null, card); h("b", null, "Not run yet. ", p); p.appendChild(document.createTextNode(spec.pending)); }
@@ -349,7 +417,8 @@
       tb.setAttribute("aria-expanded", "false");
       let tbl = null;
       const cols = () => specCols(spec, all).map((c) => c[0] === "_source" ? ["_source", "file"] : c);
-      const withSrc = () => all.map((r) => Object.assign({ _source: rowSource(r) }, r));
+      const withSrc = () => listed().map((r) => Object.assign({ _source: rowSource(r) }, r));
+      closeData = () => { if (tbl) tb.click(); };
       tb.addEventListener("click", () => {
         if (tbl) { tbl.remove(); tbl = null; tb.textContent = "Show data"; tb.setAttribute("aria-expanded", "false"); return; }
         tbl = dataTable(card, withSrc(), cols());
@@ -384,12 +453,15 @@
       if (spec.sort) rs.sort((a, b) => { for (const k of spec.sort) { const x = a[k], y = b[k]; if (x !== y) return isNum(x) && isNum(y) ? x - y : String(x).localeCompare(String(y), "en", { numeric: true }); } return 0; });
       return dataTable(body, rs, spec.columns || autoCols(rs));
     }
-    const groups = spec.facet ? facetOrder(spec, rows).map((v) => [v, rows.filter((r) => r[spec.facet] === v)]) : [[null, rows]];
+    let groups = spec.facet ? facetOrder(spec, rows).map((v) => [v, rows.filter((r) => r[spec.facet] === v)]) : [[null, rows]];
+    groups = groups.filter(([, rs]) => rs.length);
+    const zero = spec.facet ? groups.filter(([, rs]) => allZero(spec, rs)) : [];
+    groups = groups.filter((g) => !zero.includes(g));
     if (groups.length > 1) body.classList.add("multi");
     const fn = { dot_ci: C.dotCI, bar: C.bars, line: C.lines, scatter: C.scatter, heatmap: C.heatmap, segments: C.segments }[spec.type];
     if (!fn) { h("p", "muted", `unknown chart type "${spec.type}"`, body); return; }
     // create every panel first so the grid has its final columns, then measure each one and draw
-    const made = groups.filter(([, rs]) => rs.length).map(([v, rs]) => {
+    const made = groups.map(([v, rs]) => {
       const panel = h("div", "panel", null, body);
       if (v !== null) {
         const ph = h("div", "panel-h", String(v), panel);
@@ -397,7 +469,12 @@
       }
       return [panel, rs];
     });
-    made.forEach(([panel, rs]) => fn(panel, spec, rs, ctx, panelWidth(panel), lstate));
+    made.forEach(([panel, rs]) => fn(panel, panelSpec(spec, rs), rs, ctx, panelWidth(panel), lstate));
+    if (zero.length) {
+      // after the grid, not in it: a row spanning the grid would keep a second column open and shrink the drawn panels
+      const names = zero.map(([v, rs]) => String(v) + (spec.facet_sub ? ` (${tpl(spec.facet_sub, rs[0])})` : ""));
+      body.after(h("p", "card-note zero-note", `Not drawn because every value is zero: ${names.join("; ")}.`));
+    }
   }
 
   function drawChecks(body, spec, rows) {
@@ -492,7 +569,7 @@
       const v = h("div", "v", null, a);
       const vv = h("span", null, null, v);
       countUp(vv, k.fact);
-      h("div", "t", k.title, a);
+      richText(h("div", "t", null, a), k.title);
       if (k.sub) richText(h("div", "s", null, a), k.sub);
       const ch = (REG.chapters || []).find((c) => c.id === k.chapter);
       if (ch) h("span", "tag", "§" + ch.n, a);
@@ -520,6 +597,7 @@
     h("span", null, `${B.files_seen} files read · ${nRec} recognised as results`, meta);
     h("span", null, `built ${B.generated_at.replace("T", " ").replace("Z", " UTC")}`, meta);
     h("span", null, EMBED ? "static snapshot (no server)" : `from ${B.roots.join(", ")}`, meta);
+    if ((B.skipped || []).length) h("span", "muted", `${B.skipped.length} large folder${B.skipped.length > 1 ? "s" : ""} not read (see Sources)`, meta);
     if (B.warnings.length) { const w = h("span", null, `${B.warnings.length} reader warning${B.warnings.length > 1 ? "s" : ""} (see Sources)`, meta); w.className = "muted"; }
     renderKpis(hero, REG.kpis || []);
     const lv = REG.evidence_levels || [];
@@ -622,7 +700,9 @@
       dataTable(card, summary, [["study", "study"], ["dataset", "dataset"], ["model", "model"], ["rows", "rows"], ["seeds", "seeds"], ["hardware", "GPU"], ["evidence", "evidence"], ["files", "files"]]);
     }
     cat.forEach((c) => {
-      const rs = applyFilters(select(table(c.table).rows, c.where)).map((r) => Object.assign({ file: rowSource(r) }, r));
+      const every = applyFilters(select(table(c.table).rows, c.where)).map((r) => Object.assign({ file: rowSource(r) }, r));
+      const fold = c.fold && every.some((r) => r[c.fold.field]) ? c.fold : null;
+      let rs = fold ? every.filter((r) => !r[fold.field]) : every;
       const card = h("article", "card wide in", null, main);
       card.id = "runs-" + c.table;
       const head = h("div", "head", null, card);
@@ -641,12 +721,14 @@
       let tbl = dataTable(card, rs, cols);
       let shown = rs;
       dl.addEventListener("click", () => download(c.table + ".csv", csvOf(shown, cols)));
-      q.addEventListener("input", debounce(() => {
+      const search = () => {
         const s = q.value.trim().toLowerCase();
         shown = s ? rs.filter((r) => cols.some(([k]) => String(r[k] === undefined || r[k] === null ? "" : r[k]).toLowerCase().includes(s))) : rs;
         const nt = dataTable(card, shown, cols);
         tbl.replaceWith(nt); tbl = nt;
-      }, 150));
+      };
+      q.addEventListener("input", debounce(search, 150));
+      if (fold) foldNote(card, fold, every.length - rs.length, (on) => { rs = on ? every : every.filter((r) => !r[fold.field]); search(); });
     });
   }
 
@@ -771,6 +853,9 @@
   }
 
   // ------------------------------------------------------------------ sources + loading more data
+  function sizeText(bytes) {
+    return bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : bytes >= 1e6 ? `${(bytes / 1e6).toFixed(1)} MB` : `${Math.ceil(bytes / 1e3)} KB`;
+  }
   function renderSources(main) {
     const hero = h("section", "hero", null, main);
     h("h1", null, "Where every number comes from", hero);
@@ -803,6 +888,16 @@
     const s = h("article", "card wide in", null, main);
     h("h3", null, `${B.sources.length} files used · ${B.files_seen} files seen`, s);
     h("p", "sub", `Folders: ${B.roots.join(", ") || "(none)"} · fingerprint ${B.fingerprint} · built ${B.generated_at}`, s);
+    if ((B.skipped || []).length) {
+      h("div", "section-h", "Folders not read by default", s);
+      const ul = h("ul", "srclist skipped", null, s);
+      B.skipped.forEach((k) => {
+        const li = h("li", null, null, ul);
+        h("b", null, k.folder, li);
+        li.appendChild(document.createTextNode(`: ${fmt(k.files, "int")} file${k.files === 1 ? "" : "s"}, ${sizeText(k.bytes)}. To include it, add that folder by its own path (Add folder above), or start with `));
+        h("code", null, k.include, li);
+      });
+    }
     if (B.warnings.length) {
       h("div", "section-h", "Reader warnings", s);
       const ul = h("ul", "warn-list", null, s);

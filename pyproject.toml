@@ -41,7 +41,7 @@ include = ["infinitune*", "utils*", "benchmarks*"]
 py-modules = ["trainer", "producer", "inference", "evaluate"]
 
 [tool.setuptools.package-data]
-infinitune = ["catalogs/*.yaml", "service/static/*"]
+infinitune = ["catalogs/*.yaml", "results/*.yaml", "service/static/*"]
 
 [tool.pytest.ini_options]
 pythonpath = ["."]

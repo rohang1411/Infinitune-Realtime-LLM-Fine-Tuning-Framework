@@ -19,7 +19,7 @@ import re
 import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
-from typing import Any, Callable, Dict, Iterable, Iterator, List, Optional, Tuple
+from typing import Any, Callable, Dict, Iterable, Iterator, List, Optional, Set, Tuple
 from xml.etree import ElementTree as ET
 
 TABLE_EXTS = {".csv", ".tsv", ".json", ".jsonl", ".ndjson", ".xlsx", ".xlsm", ".parquet"}
@@ -33,6 +33,9 @@ DEFAULT_EXCLUDE = [
     "**/*.npz", "**/*.png", "**/*.jpg", "**/*.log", "**/*.done", "**/__pycache__/**", "**/.git/**",
     "raw/*.zip",                             # reports/raw keeps the original Colab zips; the same files are already unpacked in the ledger
 ]
+# Local run output that can be gigabytes (benchmarks/run.py writes reports/benchmark_runs). Not read when it sits inside a loaded
+# folder, and reported as skipped; a folder named here that is loaded by its own path is read like any other.
+SKIP_DIRS = ("benchmark_runs",)
 
 
 @dataclass
@@ -87,7 +90,21 @@ def _excluded(rel: str, patterns: List[str]) -> bool:
     return False
 
 
-def _zip_members(label: str, data_or_path: Any, depth: int, exclude: List[str], warnings: List[str], mtime: float) -> Iterator[SourceFile]:
+def _skip_dir(rel: str, skip_dirs: Iterable[str]) -> Optional[str]:
+    """The part of ``rel`` up to and including the first folder that is skipped by default, or None."""
+    parts = PurePosixPath(rel).parts
+    for i, part in enumerate(parts[:-1]):
+        if part in skip_dirs:
+            return "/".join(parts[:i + 1])
+    return None
+
+
+def _is_row_file(name: str) -> bool:
+    return fnmatch.fnmatch(PurePosixPath(name).name, "predictions*.jsonl")
+
+
+def _zip_members(label: str, data_or_path: Any, depth: int, exclude: List[str], warnings: List[str], mtime: float,
+                 row_files: Optional[Set[str]] = None) -> Iterator[SourceFile]:
     try:
         zf = zipfile.ZipFile(data_or_path if not isinstance(data_or_path, bytes) else io.BytesIO(data_or_path))
     except (zipfile.BadZipFile, OSError) as exc:
@@ -100,6 +117,8 @@ def _zip_members(label: str, data_or_path: Any, depth: int, exclude: List[str], 
         if member.startswith("__MACOSX/") or PurePosixPath(member).name.startswith("._"):
             continue
         if _excluded(member, exclude):
+            if row_files is not None and _is_row_file(member):
+                row_files.add(f"{label}!{member}")
             continue
         ext = PurePosixPath(member).suffix.lower()
         if ext not in TABLE_EXTS and ext not in ARCHIVE_EXTS and ext not in (".md", ".yaml", ".yml"):
@@ -115,13 +134,20 @@ def _zip_members(label: str, data_or_path: Any, depth: int, exclude: List[str], 
             if depth >= MAX_ZIP_DEPTH:
                 warnings.append(f"{sf.path}: zip nested deeper than {MAX_ZIP_DEPTH} levels; skipped")
                 continue
-            yield from _zip_members(sf.path, sf.read(), depth + 1, exclude, warnings, mtime)
+            yield from _zip_members(sf.path, sf.read(), depth + 1, exclude, warnings, mtime, row_files)
         else:
             yield sf
 
 
-def discover(paths: Iterable[Any], exclude: Optional[List[str]] = None, warnings: Optional[List[str]] = None) -> List[SourceFile]:
-    """Every readable file under ``paths`` (folders are walked, zips opened). Paths may be str/Path or ``(label, bytes)`` uploads."""
+def discover(paths: Iterable[Any], exclude: Optional[List[str]] = None, warnings: Optional[List[str]] = None,
+             skipped: Optional[List[Dict[str, Any]]] = None, row_files: Optional[Set[str]] = None) -> List[SourceFile]:
+    """Every readable file under ``paths`` (folders are walked, zips opened). Paths may be str/Path or ``(label, bytes)`` uploads.
+
+    ``skipped`` receives one entry per folder of ``SKIP_DIRS`` that was not read; ``row_files`` receives the paths of the per-row
+    prediction files, which are excluded from reading but whose presence matters."""
+    paths = list(paths)
+    explicit = [Path(p).resolve() for p in paths if not isinstance(p, tuple)]
+    heavy: Dict[Path, Dict[str, Any]] = {}
     exclude = list(DEFAULT_EXCLUDE if exclude is None else exclude)
     warnings = warnings if warnings is not None else []
     out: List[SourceFile] = []
@@ -130,7 +156,7 @@ def discover(paths: Iterable[Any], exclude: Optional[List[str]] = None, warnings
             label, data = item
             ext = PurePosixPath(label).suffix.lower()
             if ext in ARCHIVE_EXTS:
-                out.extend(_zip_members(label, data, 1, [p for p in exclude if p != "raw/*.zip"], warnings, 0.0))
+                out.extend(_zip_members(label, data, 1, [p for p in exclude if p != "raw/*.zip"], warnings, 0.0, row_files))
             else:
                 out.append(SourceFile(path=label, name=PurePosixPath(label).name, size=len(data), mtime=0.0, _read=lambda d=data: d, origin="upload"))
             continue
@@ -142,7 +168,22 @@ def discover(paths: Iterable[Any], exclude: Optional[List[str]] = None, warnings
         base = root.parent if root.is_file() else root
         for p in files:
             rel = p.relative_to(base).as_posix()
+            folder = _skip_dir(rel, SKIP_DIRS) if root.is_dir() else None
+            if folder is not None:
+                full = p.resolve()
+                if any(e == full or e in full.parents for e in explicit if e != root.resolve()):
+                    continue                                          # read through its own, explicitly named path
+                entry = heavy.setdefault((root / folder).resolve(), {"folder": str(root / folder), "files": 0, "bytes": 0,
+                                         "include": f'infinitune ui --results "{root}" --results "{root / folder}"'})
+                try:
+                    entry["bytes"] += p.stat().st_size
+                    entry["files"] += 1
+                except OSError as exc:
+                    warnings.append(f"{rel}: cannot stat ({exc})")
+                continue
             if root.is_dir() and _excluded(rel, exclude):
+                if row_files is not None and _is_row_file(rel):
+                    row_files.add(rel)
                 continue
             ext = p.suffix.lower()
             try:
@@ -151,7 +192,7 @@ def discover(paths: Iterable[Any], exclude: Optional[List[str]] = None, warnings
                 warnings.append(f"{rel}: cannot stat ({exc})")
                 continue
             if ext in ARCHIVE_EXTS:
-                out.extend(_zip_members(rel if root.is_dir() else p.name, p, 1, exclude, warnings, st.st_mtime))
+                out.extend(_zip_members(rel if root.is_dir() else p.name, p, 1, exclude, warnings, st.st_mtime, row_files))
             elif ext in TABLE_EXTS or ext in (".md", ".yaml", ".yml"):
                 if st.st_size > MAX_FILE_BYTES:
                     warnings.append(f"{rel}: {st.st_size / 1e6:.0f} MB, larger than the {MAX_FILE_BYTES // 2**20} MB limit; skipped")
@@ -160,6 +201,8 @@ def discover(paths: Iterable[Any], exclude: Optional[List[str]] = None, warnings
                                       _read=lambda p=p: p.read_bytes()))
             elif ext == ".xls":
                 warnings.append(f"{rel}: the old binary .xls format is not supported; save it as .xlsx or CSV")
+    if skipped is not None:
+        skipped.extend(heavy.values())
     return out
 
 
@@ -180,7 +223,7 @@ def fingerprint(paths: Iterable[Any], exclude: Optional[List[str]] = None) -> st
         base = root.parent if root.is_file() else root
         for p in files:
             rel = p.relative_to(base).as_posix()
-            if root.is_dir() and _excluded(rel, exclude):
+            if root.is_dir() and (_excluded(rel, exclude) or _skip_dir(rel, SKIP_DIRS)):
                 continue
             if p.suffix.lower() not in TABLE_EXTS | ARCHIVE_EXTS | {".yaml", ".yml"}:
                 continue

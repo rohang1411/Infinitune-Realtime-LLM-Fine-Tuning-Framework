@@ -66,13 +66,13 @@ labels:
 
 # How each metric is drawn: the honest default is the metric's full natural range.
 metric_meta:
-  accuracy: {format: pct, domain: [0, 1], higher_is_better: true, unit: "% correct"}
-  numeric_answer_accuracy: {format: pct, domain: [0, 1], higher_is_better: true, unit: "% exact numeric answer"}
-  rouge_l: {format: num3, domain: [0, 1], higher_is_better: true, unit: "ROUGE-L F1 (0 to 1)"}
-  heldout_loss: {format: num3, domain: zero, higher_is_better: false, unit: "cross-entropy per token (lower is better)"}
-  macro_f1: {format: num3, domain: [0, 1], higher_is_better: true}
-  chrf: {format: num, domain: [0, 100], higher_is_better: true}
-  bleu_single_ref: {format: num, domain: [0, 100], higher_is_better: true}
+  accuracy: {format: pct, domain: [0, 1], higher_is_better: true, unit: "% correct", delta_label: "accuracy in points"}
+  numeric_answer_accuracy: {format: pct, domain: [0, 1], higher_is_better: true, unit: "% exact numeric answer", delta_label: "answer accuracy in points"}
+  rouge_l: {format: num3, domain: [0, 1], higher_is_better: true, unit: "ROUGE-L F1 (0 to 1)", delta_label: ROUGE-L}
+  heldout_loss: {format: num3, domain: zero, higher_is_better: false, unit: "cross-entropy per token (lower is better)", delta_label: "held-out loss"}
+  macro_f1: {format: num3, domain: [0, 1], higher_is_better: true, delta_label: macro-F1}
+  chrf: {format: num, domain: [0, 100], higher_is_better: true, delta_label: chrF}
+  bleu_single_ref: {format: num, domain: [0, 100], higher_is_better: true, delta_label: BLEU}
 
 # Colours follow the entity, never its rank (slots of the validated categorical palette, 1-8; 0 = neutral grey).
 colors:
@@ -182,10 +182,10 @@ facts:
   metric_diff: {label: largest per-pair difference vs sacreBLEU, table: metric_crosscheck, agg: max, field: max_abs_diff_pair, format: sci}
 
 kpis:
-  - {fact: ft_imdb_gain, title: "IMDb gain over 4-shot prompting", sub: "fine-tuned {ft_imdb_tuned} vs {ft_imdb_fewshot}, {ft_imdb_seeds} seeds; but a bag-of-words classifier gets {ft_imdb_bow16}", tone: good, chapter: finetune}
+  - {fact: ft_imdb_gain, title: "IMDb gain over 4-shot prompting; a word-count classifier gets {ft_imdb_bow16}", sub: "fine-tuned {ft_imdb_tuned} vs {ft_imdb_fewshot} for the prompted base, {ft_imdb_seeds} seeds", tone: neutral, chapter: finetune}
   - {fact: ft_e2e_gain, title: "E2E ROUGE-L gain over 3-shot prompting", sub: "{ft_e2e_tuned} vs {ft_e2e_fewshot}, 3 seeds", tone: good, chapter: finetune}
   - {fact: gate_heavy, title: "heavily damaged updates promoted", sub: "statistical gate on real fine-tunes; clean ones promoted: {gate_clean}", tone: good, chapter: gate}
-  - {fact: stream_harm_gated, title: "harmful updates promoted under drift", sub: "two-set gate, 3 seeds; with no gate: {stream_harm_nogate}", tone: good, chapter: stream}
+  - {fact: stream_harm_gated, title: "harmful updates promoted under drift", sub: "two-set gate, 3 seeds; with no gate: {stream_harm_nogate}. Harm is judged against the version each policy was using, so the totals differ.", tone: good, chapter: stream}
   - {fact: stream_good_refused, title: "good updates refused under drift", sub: "the cost: served model up to {stream_stale_C} old", tone: bad, chapter: stream}
   - {fact: stream_hyp_held, title: "pre-registered hypotheses held", sub: "reported as they came out", tone: bad, chapter: stream}
   - {fact: kafka_checks, title: "delivery checks through real Kafka", sub: "{kafka_answers} answers, {kafka_failed} failed; decisions identical {kafka_decisions}", tone: good, chapter: live}
@@ -338,7 +338,7 @@ charts:
     hi: delta_fewshot_hi
     x_format_by_metric: true
     x_domain: zero
-    x_label: "fine-tuned minus base + k examples (accuracy in points)"
+    x_label: "fine-tuned minus base + k examples ({delta_label})"     # filled per panel from metric_meta
     color_value: "Fine-tuned (LoRA)"
     ref: [{axis: x, value: 0, label: "no gain"}]
     tooltip: [[mcnemar_p_fewshot, "McNemar p", sci], [n, test rows, int], [file, result file]]
@@ -359,7 +359,7 @@ charts:
     x_format_by_metric: true
     x_domain: zero
     noise_band: seed_sd
-    x_label: "this run minus the default run (accuracy in points)"
+    x_label: "this run minus the default run ({delta_label})"
     color_value: "Fine-tuned (LoRA)"
     sort: x
     ref: [{axis: x, value: 0}]
@@ -495,15 +495,14 @@ charts:
     x: date
     y: acc
     series_field: arm_label
-    band_when: damaged_span
-    band_label: harmful data injected
+    bands: {table: stream_windows, label: harmful data injected}     # the windows in which training data was damaged
     x_format: date
     y_format: pct0
     y_domain: auto
     x_label: stream time (headline date)
     y_label: served accuracy (current data)
     dash: {"B · anchor only": true}
-    tooltip: [[served, version served], [staleness_steps, steps since promotion, int], [anchor_acc, "anchor (2012-13) accuracy", pct], [n, rows, int], [served_damaged, "served a model trained on damage"]]
+    tooltip: [[served, version served], [staleness_steps, steps since promotion, int], [anchor_acc, "anchor (2012-13) accuracy", pct], [n, rows, int], [damaged_span, "damage or its rollback distance"], [served_damaged, "serving a version from damage or its rollback distance"]]
     evidence: "3 seeds · pre-registered · in-process"
     caveat: "B and C overlap exactly in every seed (B is dashed). D is exploratory (not pre-registered)."
     pending: "No stream series found."
@@ -526,6 +525,7 @@ charts:
     y_label: mean served accuracy
     tooltip: [[seed, seed], [harmful_promoted, harmful promoted, int], [harmful_total, harmful candidates, int], [good_refused, good refused, int], [good_total, good candidates, int], [max_staleness_steps, oldest version (steps), int], [evidence, evidence]]
     evidence: "3 seeds"
+    caveat: "Harm is judged against the version each policy was using, so the totals differ."
   - id: stream_why
     chapter: stream
     type: scatter
@@ -561,7 +561,9 @@ charts:
     title: Arm scorecard
     table: stream_arms
     sort: [experiment, run, seed, arm]
-    columns: [[experiment, experiment], [run, run], [transport, transport], [seed, seed], [arm_label, arm], [evidence, evidence], [served_acc, served acc, pct1], [served_acc_outside_spans, "acc outside damage", pct1], [harmful_promoted, harmful promoted, int], [harmful_total, of, int], [good_refused, good refused, int], [good_total, of, int], [promotions, promotions, int], [max_staleness_steps, oldest (steps), int]]
+    fold: {field: duplicate_of, note: "Same decisions as the main run, delivered through Kafka"}
+    caveat: "Harm is judged against the version each policy was using, so the totals differ."
+    columns: [[experiment, experiment], [run, run], [transport, transport], [seed, seed], [arm_label, arm], [evidence, evidence], [served_acc, served acc, pct1], [served_acc_outside_spans, "acc outside damage and rollback distance", pct1], [harmful_promoted, harmful promoted, int], [harmful_total, of, int], [good_refused, good refused, int], [good_total, of, int], [promotions, promotions, int], [max_staleness_steps, oldest (steps), int]]
 
   # ------------------------------------------------------------------ 4. live
   - id: live_checks
@@ -746,7 +748,9 @@ catalog:
     columns: [[study_label, study], [seed, seed], [margin, margin, num3], [damage, damage], [rep, rep, int], [candidate_acc, candidate, pct1], [incumbent_acc, incumbent, pct1], [delta, change, pts], [delta_lo, lo, pts], [delta_hi, hi, pts], [p_value, p, num3], [decision, decision], [reason, reason]]
   - title: Gate policies under drift (HuffPost)
     table: stream_arms
-    columns: [[experiment, experiment], [run, run], [transport, transport], [seed, seed], [arm_label, arm], [registered, registered], [served_acc, served acc, pct1], [served_acc_in_spans, "acc in damage", pct1], [served_acc_outside_spans, "acc outside damage", pct1], [promotions, promotions, int], [refusals, refusals, int], [harmful_promoted, harmful promoted, int], [harmful_total, harmful, int], [good_refused, good refused, int], [good_total, good, int], [max_staleness_steps, oldest (steps), int], [evidence, evidence]]
+    subtitle: Harm is judged against the version each policy was using, so the totals differ.
+    fold: {field: duplicate_of, note: "Same decisions as the main run, delivered through Kafka"}
+    columns: [[experiment, experiment], [run, run], [transport, transport], [seed, seed], [arm_label, arm], [registered, registered], [served_acc, served acc, pct1], [served_acc_in_spans, "acc in damage or its rollback distance", pct1], [served_acc_outside_spans, "acc outside damage and rollback distance", pct1], [promotions, promotions, int], [refusals, refusals, int], [harmful_promoted, harmful promoted, int], [harmful_total, harmful, int], [good_refused, good refused, int], [good_total, good, int], [max_staleness_steps, oldest (steps), int], [evidence, evidence]]
   - title: Gate decisions in the stream
     table: stream_decisions
     columns: [[run, run], [seed, seed], [arm_label, arm], [step, step, int], [version, version], [status, decision], [refusal_kind, why], [delta_fresh, fresh change, pts], [delta_anchor, anchor change, pts], [delta_monitor, current-data change, pts], [reasons, reasons], [staleness_steps, staleness, int]]

@@ -15,7 +15,7 @@ import fnmatch
 import math
 import statistics
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Optional, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
 
 import yaml
 
@@ -206,10 +206,12 @@ def build_bundle(paths: Iterable[Any], *, exclude: Optional[List[str]] = None, u
     paths = list(paths)
     uploads = list(uploads)
     warnings: List[str] = []
-    files = discover(paths + uploads, exclude=exclude, warnings=warnings)
+    skipped: List[Dict[str, Any]] = []
+    row_files: Set[str] = set()
+    files = discover(paths + uploads, exclude=exclude, warnings=warnings, skipped=skipped, row_files=row_files)
     user_regs = [f for f in files if f.name in USER_REGISTRY_NAMES]
     registry = load_registry(user_regs, warnings)
-    ctx = ex.Ctx(files, registry.get("labels", {}), warnings)
+    ctx = ex.Ctx(files, registry.get("labels", {}), warnings, row_files=row_files)
 
     candidates = [f for f in files if f.ext not in (".md", ".yaml", ".yml")]
     for name, fn in ex.EXTRACTORS:
@@ -268,6 +270,7 @@ def build_bundle(paths: Iterable[Any], *, exclude: Optional[List[str]] = None, u
         "sources": ctx.sources,
         "files_seen": len(files),
         "warnings": warnings,
+        "skipped": skipped,
         "registry": registry,
     }
 
