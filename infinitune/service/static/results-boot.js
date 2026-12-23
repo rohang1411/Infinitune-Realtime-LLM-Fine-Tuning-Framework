@@ -27,7 +27,7 @@
     document.querySelectorAll(".seg button").forEach(function (b) { b.setAttribute("aria-pressed", String(b.getAttribute("data-mode") === s.mode)); });
   }
 
-  function draw() {
+  function draw(first) {
     var make = ITR.views[ITR.state.place] || ITR.views.overview;
     var node;
     try { node = make ? make(ITR.state) : h("p", null, "This screen is not built yet."); }
@@ -38,6 +38,9 @@
     }
     view.textContent = "";
     view.appendChild(node);
+    /* bars grow once, when the screen is opened; a later redraw of it never replays that */
+    if (!first) node.classList.remove("grow");
+    else setTimeout(function () { node.classList.remove("grow"); }, 700);
   }
 
   function render() {
@@ -46,16 +49,28 @@
     var top = window.scrollY;
     header();
     var go = function () {
-      draw();
+      /* parts of a screen arrive after it: hold the height, so that the reader is not moved meanwhile */
+      var mark = placeChanged ? null : ITR.focusMark(view);
+      if (!placeChanged) view.style.minHeight = view.offsetHeight + "px";
+      clearTimeout(render.release);
+      draw(placeChanged);
       if (!last) return;
       if (placeChanged) {
         window.scrollTo(0, 0);
         var h1 = view.querySelector("h1");
         if (h1) { h1.setAttribute("tabindex", "-1"); h1.focus({ preventScroll: true }); }
-      } else window.scrollTo(0, top);
+      } else {
+        window.scrollTo(0, top);
+        ITR.focusBack(view, mark);
+        render.release = setTimeout(function () { view.style.minHeight = ""; }, 1000);
+      }
+      if (placeChanged) view.style.minHeight = "";
     };
-    var still = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (placeChanged && last && document.startViewTransition && !still) document.startViewTransition(function () { go(); last = s; });
+    if (placeChanged && last && document.startViewTransition && !ITR.still()) {
+      var fade = document.startViewTransition(function () { go(); last = s; });
+      /* a second change of place before the first fade ends skips it, which is not an error */
+      [fade.ready, fade.finished].forEach(function (p) { p.catch(function () {}); });
+    }
     else { go(); last = s; }
     ITR.drawnOnce = true;
   }

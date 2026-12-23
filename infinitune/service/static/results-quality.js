@@ -201,6 +201,7 @@
 
     /* Change what is shown; the address follows without redrawing the rest of the page. */
     function set(patch, push) {
+      var mark = ITR.focusMark(box);
       Object.keys(patch).forEach(function (k) { me[k] = patch[k]; });
       if (one) {
         var s = {};
@@ -210,12 +211,18 @@
         history[push ? "pushState" : "replaceState"](null, "", ITR.format(s));
       }
       draw();
+      ITR.focusBack(box, mark);
     }
 
     function item(entry, limit, linked) {
       var el = ITR.example(entry, limit, marksFor(test, entry));
-      el.insertBefore(h("h4", null, "Item " + (entry.index + 1),
-        linked ? h("button", { type: "button", class: "link", "on:click": function () { set({ row: String(entry.index) }, true); el.scrollIntoView(); } }, "Every run\u2019s answer") : null), el.firstChild);
+      el.insertBefore(h("h3", null, "Item " + (entry.index + 1),
+        linked ? h("button", { type: "button", class: "link", "on:click": function () {
+          set({ row: String(entry.index) }, true);
+          var back = box.querySelector("button");
+          if (back) back.focus({ preventScroll: true });
+          box.scrollIntoView();
+        } }, "Every run\u2019s answer") : null), el.firstChild);
       return el;
     }
 
@@ -265,6 +272,11 @@
       var loaded = [], total = 0, file = null, page = 0, reason = null;
       var here = [me.run, me.vs, me.group].join("|");
       function filter() {
+        var had = foot.contains(document.activeElement);
+        ITR.keepFocus(foot, paintList);
+        if (had && !foot.querySelector("button")) { foot.setAttribute("tabindex", "-1"); foot.focus({ preventScroll: true }); }
+      }
+      function paintList() {
         var q = me.q.toLowerCase(), hits = 0, visible = loaded.slice(0, me.shown);
         list.textContent = "";
         visible.forEach(function (x) {
@@ -277,7 +289,7 @@
         else {
           var have = Math.min(me.shown, loaded.length);
           if (have < total && (loaded.length > me.shown || !ITR.offline && loaded.length < total)) {
-            foot.appendChild(h("button", { type: "button", class: "button", "on:click": function () { me.shown += SHOWN; fill(); } }, "Show " + Math.min(SHOWN, total - have) + " more"));
+            foot.appendChild(h("button", { type: "button", class: "button", "data-focus": "more-answers", "on:click": function () { me.shown += SHOWN; fill(); } }, "Show " + Math.min(SHOWN, total - have) + " more"));
           }
           foot.appendChild(h("p", { class: "small" }, have.toLocaleString("en-US") + " of " + total.toLocaleString("en-US") + " shown" + (ITR.offline && loaded.length < total ? " in this offline copy" : "")
             + ". The order is a fixed shuffle, so nobody picked these."));

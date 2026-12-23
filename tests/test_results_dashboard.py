@@ -144,24 +144,9 @@ def test_no_reader_warnings_on_the_repository_results(repo_bundle):
 
 
 def test_registry_is_consistent_with_the_data(repo_bundle):
-    reg = repo_bundle["registry"]
-    facts = set(reg["facts"])
-    texts = [i["text"] for i in reg["insights"]] + [c.get("takeaway", "") for c in reg["charts"]] + [c.get("caveat", "") for c in reg["charts"]] \
-        + [k.get("sub", "") for k in reg["kpis"]] + [k["title"] for k in reg["kpis"]]
-    for t in texts:
-        for ref in re.findall(r"\{([\w.]+)\}", t):
-            assert ref in facts, ref
-    for k in reg["kpis"]:
-        assert k["fact"] in facts
-    chapters = {c["id"] for c in reg["chapters"]}
-    known = {"dot_ci", "bar", "line", "scatter", "heatmap", "segments", "checks", "hypotheses", "table"}
-    for c in reg["charts"]:
-        assert c["type"] in known and c["chapter"] in chapters, c["id"]
-        rows = select(repo_bundle["tables"].get(c["table"], {"rows": []})["rows"], c.get("where"))
-        assert rows or c.get("pending"), f"chart {c['id']} has no rows"
-    for fid in facts:
-        if fid not in repo_bundle["facts"]:
-            pytest.fail(f"fact {fid} computes to nothing on the repository results")
+    for fid in repo_bundle["registry"]["facts"]:
+        assert fid in repo_bundle["facts"], f"fact {fid} computes to nothing on the repository results"
+    assert [r["id"] for r in repo_bundle["tables"]["headline_numbers"]["rows"]] == list(repo_bundle["facts"])
 
 
 def test_the_v2_run_is_shown_for_the_one_seed_that_ran_and_is_never_mixed_into_the_first_experiment(repo_bundle):
@@ -179,12 +164,15 @@ def test_a_user_registry_adds_a_fact_and_chart_without_code(tmp_path):
     (tmp_path / "my_eval.csv").write_text("model,metric,score\nA,acc,0.7\nB,acc,0.9\n")
     (tmp_path / "results_registry.yaml").write_text(yaml.safe_dump({
         "facts": {"best_score": {"label": "best score", "table": "file: my_eval.csv", "agg": "max", "field": "score", "format": "pct"}},
-        "charts": [{"id": "my_chart", "chapter": "coverage", "type": "bar", "table": "file: my_eval.csv", "y": "model", "x": "score"}],
+        "charts": [{"id": "my_chart", "type": "bar", "table": "file: my_eval.csv", "y": "model", "x": "score", "x_format": "pct", "where": {"score": {"gte": 0.8}}}],
+        "kpis": [{"fact": "best_score", "title": "best"}],
     }))
     b = build_bundle([tmp_path])
     assert b["facts"]["best_score"]["value"] == 0.9
-    assert any(c["id"] == "my_chart" for c in b["registry"]["charts"])
-    assert any(c["id"] == "ft_vs_baselines" for c in b["registry"]["charts"])   # built-in entries are kept
+    assert any(r["id"] == "best_score" and r["value"] == 0.9 for r in b["tables"]["headline_numbers"]["rows"])   # shown on Data, Tables
+    (chart,) = b["charts"]
+    assert chart["id"] == "my_chart" and chart["x_format"] == "pct" and [r["model"] for r in chart["rows"]] == ["B"]
+    assert any("kpis are no longer shown" in w for w in b["warnings"])
 
 
 # ---------------------------------------------------------------------------------------------------------- figures that must not mislead
@@ -197,23 +185,15 @@ def test_damage_windows_are_the_injected_steps_not_the_merged_rollback_spans(rep
     # the series keeps its wider flag (damage or its rollback distance), which covers far more checks than the windows
     series = [r for r in repo_bundle["tables"]["stream_series"]["rows"] if r["run"] == "main_run" and r["seed"] == 42 and r["arm_id"] == "A"]
     assert sum(r["damaged_span"] for r in series) == 17 and len(series) == 21
-    chart = next(c for c in repo_bundle["registry"]["charts"] if c["id"] == "stream_served")
-    assert chart["bands"]["table"] == "stream_windows" and "band_when" not in chart
 
 
-def test_the_kafka_repeat_of_the_main_run_is_marked_and_left_out_of_the_arm_tables_by_default(repo_bundle):
+def test_the_kafka_repeat_of_the_main_run_is_marked(repo_bundle):
     arms = repo_bundle["tables"]["stream_arms"]["rows"]
     repeats = [r for r in arms if r["duplicate_of"]]
     assert sorted((r["run"], r["seed"], r["arm_id"], r["duplicate_of"]) for r in repeats) == [("kafka_run", 42, a, "main_run") for a in "ABCD"]
     shown = [(r["experiment"], r["seed"], r["arm"]) for r in arms if not r["duplicate_of"]]
-    assert len(shown) == len(set(shown))                                     # no arm appears twice in the default selection
+    assert len(shown) == len(set(shown))                                     # no arm appears twice once repeats are left out
     assert {r["arm_id"] for r in arms if r["run"] == "kafka_run" and not r["duplicate_of"]} == {"E1", "E2"}   # only run through Kafka
-    reg = repo_bundle["registry"]
-    tables = [c for c in reg["charts"] if c["type"] == "table" and c["table"] == "stream_arms"] + [c for c in reg["catalog"] if c["table"] == "stream_arms"]
-    assert len(tables) == 2
-    for t in tables:
-        assert t["fold"] == {"field": "duplicate_of", "note": "Same decisions as the main run, delivered through Kafka"}
-        assert "Harm is judged against the version each policy was using, so the totals differ." in (t.get("caveat") or t.get("subtitle"))
 
 
 def test_a_different_decision_is_not_marked_as_a_repeat():
@@ -226,19 +206,9 @@ def test_a_different_decision_is_not_marked_as_a_repeat():
     assert [r["duplicate_of"] for r in ctx.tables["stream_arms"]] == [None, None]
 
 
-def test_difference_axes_are_named_by_the_metric_in_each_panel(repo_bundle):
-    reg = repo_bundle["registry"]
-    for chart_id in ("ft_gain", "ft_ablations"):
-        chart = next(c for c in reg["charts"] if c["id"] == chart_id)
-        assert "{delta_label}" in chart["x_label"] and "accuracy" not in chart["x_label"]
-        for r in select(repo_bundle["tables"][chart["table"]]["rows"], chart["where"]):
-            assert reg["metric_meta"][r["metric"]]["delta_label"], (chart_id, r["metric"])
-    assert reg["metric_meta"]["rouge_l"]["delta_label"] == "ROUGE-L"
-
-
-def test_imdb_headline_is_neutral_and_names_the_word_count_result_in_its_title(repo_bundle):
-    kpi = next(k for k in repo_bundle["registry"]["kpis"] if k["fact"] == "ft_imdb_gain")
-    assert kpi["tone"] == "neutral" and "{ft_imdb_bow16}" in kpi["title"]
+def test_imdb_headline_names_the_simple_method_that_matches_it(repo_bundle):
+    imdb = next(t for t in repo_bundle["tests"] if t["id"] == "imdb")
+    assert imdb["verdict"]["key"] == "matched_by_simple" and "91.1%" in imdb["summary"]
 
 
 def test_local_benchmark_runs_are_skipped_unless_that_folder_is_loaded_itself(tmp_path):
@@ -295,8 +265,6 @@ def test_results_page_is_csp_safe_and_api_needs_the_token(client):
     r = c.get("/results")
     assert r.status_code == 200 and "script-src 'self'" in r.headers["content-security-policy"]
     assert "<script>" not in r.text and "style=" not in r.text and "onclick" not in r.text
-    for name in ("results.js", "charts.js", "results.css"):
-        assert c.get("/static/" + name).status_code == 200
     assert c.get("/api/results").status_code == 401
     r = c.get("/results?token=" + TOKEN, follow_redirects=False)
     assert r.status_code == 303 and r.headers["location"] == "/results"
@@ -334,12 +302,20 @@ def test_static_export_inlines_everything_and_cannot_be_broken_out_of(tmp_path):
     assert json.loads(data)["tables"]
 
 
-@pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
-def test_page_scripts_parse():
-    for name in ("charts.js", "results.js"):
-        subprocess.run(["node", "--check", str(STATIC / name)], check=True)
-
-
 def test_builtin_registry_loads_alone():
     reg = load_registry([], [])
-    assert reg["charts"] and reg["facts"] and reg["chapters"]
+    assert reg["facts"] and reg["tests"] and "charts" not in reg
+
+
+def test_the_worked_example_of_how_to_add_a_test_still_works(tmp_path):
+    """The two files in the how-to page are used as written, so the page cannot drift from the code."""
+    text = (REPO / "docs" / "Dashboard_How_To_Add_A_Test.md").read_text(encoding="utf-8")
+    result = re.search(r"```json\n(.*?)```", text, re.S).group(1)
+    registry = re.search(r"```yaml\n(.*?)```", text, re.S).group(1)
+    (tmp_path / "result.json").write_text(result, encoding="utf-8")
+    (tmp_path / "results_registry.yaml").write_text(registry, encoding="utf-8")
+    b = build_bundle([tmp_path])
+    test = next(t for t in b["tests"] if t["id"] == "tickets")
+    assert test["verdict"]["label"] == "Clear gain, one run" and test["short"] == "Tickets"
+    assert test["summary"] == "Fine-tuning took the model from 41.0% to 84.0% of tickets sent to the right team."
+    assert [p["title"] for p in test["points"]] == ["The prompted model was weaker."] and not b["warnings"]

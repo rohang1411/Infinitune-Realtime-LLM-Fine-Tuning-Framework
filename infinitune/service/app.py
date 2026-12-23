@@ -23,7 +23,7 @@ import threading
 import time
 from pathlib import Path
 from typing import Any, Dict, Iterator, List, Optional
-from urllib.parse import urlparse
+from urllib.parse import urlencode, urlparse
 
 from fastapi import Body, FastAPI, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
@@ -159,14 +159,8 @@ def create_app(root: str | Path, *, token: Optional[str] = None, allowed_hosts: 
 
     @app.get("/results-next", include_in_schema=False)
     def results_next_page(token_q: Optional[str] = Query(None, alias="token")):
-        """The redesigned results page, built beside the old one until it replaces it."""
-        if token_q is not None:
-            if not hmac.compare_digest(token_q.encode(), token.encode()):
-                return _err(401, "unauthorized", "wrong token")
-            r = RedirectResponse("/results-next", status_code=303)
-            r.set_cookie(COOKIE, token, httponly=True, samesite="strict", path="/")
-            return r
-        return FileResponse(STATIC / "results2.html", media_type="text/html; charset=utf-8")
+        """The address the redesigned page had while it was built beside the old one."""
+        return RedirectResponse("/results" if token_q is None else "/results?" + urlencode({"token": token_q}), status_code=303)
 
     @app.get("/static/{name}", include_in_schema=False)
     def static(name: str):

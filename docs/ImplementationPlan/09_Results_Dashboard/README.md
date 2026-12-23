@@ -70,7 +70,7 @@ Each phase is one pull request. Running the new experiments in `05_next_tests.md
 | 6 Advanced: model quality tests | done, waiting for merge | #36 | E2E "Which facts go missing" shows a "being checked" line until the slot-error work passes; GSM8K by number of steps is not shown (no reference solutions saved). Sections use `ITR.addSection`; the answer reader keeps run, vs, group and row in the address |
 | 7 Advanced: stream, gate, delivery, speed | done, waiting for merge and Rohan's check of the six plain prediction sentences | #37 | Plain words for policies, predictions and delivery checks are in `tests.yaml` under `text:`. Sections are in `results-system.js`. `truncation`, `metric_check` and `gate_sim` go to the Data page; `stream_tradeoff` and `stream_why` are dropped. `C.table(head, rows, words, stack)` stacks wide tables on a phone |
 | 8 Next tests and Data | done, waiting for merge | #38 | `/api/results` now sends only the tables in `bundle.PAGE_TABLES` (634 KB); add a table there when a page starts drawing it. `?full=1` is what the old page asks for, and `/api/results/table?name=` gives one table. B1, B3, B5, B6 and the ideas have no `done_when`, so they never move to Done by themselves |
-| 9 Polish and switch over | not started | | |
+| 9 Polish and switch over | built, waiting for Rohan to approve the swap by merging | #39 | `/results` is the new page and `/results-next` redirects to it. Not verified: Safari, Firefox, a screen reader. Step 8 (five people, one minute each) is Rohan's. `charts:` and `facts:` from a user `results_registry.yaml` are drawn on Data, Tables. See `docs/Dashboard_How_To_Add_A_Test.md` |
 
 ### Notes from phase 0
 

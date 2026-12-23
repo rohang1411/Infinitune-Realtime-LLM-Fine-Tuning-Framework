@@ -285,8 +285,7 @@ app.add_typer(results_app, name="results")
 @results_app.command("build")
 def results_build(paths: List[Path] = typer.Argument(None, help="Folders, zips or files of results (default: ./reports)"),
                   out: Path = typer.Option(Path("infinitune_results.html"), "--out", help="Self-contained HTML file to write"),
-                  json_out: Optional[Path] = typer.Option(None, "--json", help="Also write the data bundle as JSON"),
-                  redesign: bool = typer.Option(False, "--next", help="Write the redesigned page (the one served at /results-next)")):
+                  json_out: Optional[Path] = typer.Option(None, "--json", help="Also write the data bundle as JSON")):
     """Write the Results page as ONE self-contained HTML file (data, styles and scripts inside): open it in any browser, email it, no server needed."""
     from infinitune.results import build_bundle, default_roots
     from infinitune.results.rows import RowStore
@@ -298,7 +297,7 @@ def results_build(paths: List[Path] = typer.Argument(None, help="Folders, zips o
     files: dict = {}
     bundle = build_bundle(roots, row_files=files)
     bundle["rows"] = RowStore(bundle["tests"], files).offline()      # no server offline: all scores and a few answers go inside
-    write_static(bundle, out, page="results2.html" if redesign else "results.html")
+    write_static(bundle, out)
     if json_out:
         json_out.write_text(json.dumps(bundle, default=str), encoding="utf-8")
     n_rows = sum(len(t["rows"]) for t in bundle["tables"].values())

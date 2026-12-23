@@ -64,6 +64,7 @@ const { chromium } = require('playwright');
     await page.goto(url + '#/tests/' + test + '?mode=advanced');
     await page.waitForSelector('#sec-' + sections[0]);
     out[test] = { all: await page.locator('body').innerText() };
+    if (test === 'stream') out[test].bands = await page.locator('#sec-accuracy figure').first().locator('rect.band').count();
     for (const id of sections) out[test][id] = await page.locator('#sec-' + id).innerText();
     if (test === 'stream') out[test].registered = await page.locator('.registered').allTextContents();
   }
@@ -84,13 +85,15 @@ def span(fact: dict) -> str:
 @pytest.mark.skipif(not _playwright(), reason="node with playwright and chromium not available")
 def test_pages_show_the_same_figures_as_the_old_page(bundle, tmp_path):
     target = tmp_path / "next.html"
-    write_static(bundle, target, "results2.html")
+    write_static(bundle, target)
     result = subprocess.run(["node", "-", str(target), json.dumps(PAGES)], input=SCRIPT, capture_output=True, text=True, timeout=180)
     assert result.returncode == 0, result.stderr[-2000:]
     seen = json.loads(result.stdout.strip().splitlines()[-1])
     assert seen["errors"] == []
     page, facts = seen["out"], bundle["facts"]
 
+    windows = [r for r in bundle["tables"]["stream_windows"]["rows"] if r["run"] == "main_run" and r["seed"] == 42]
+    assert page["stream"]["bands"] == len(windows) == 3       # shading is the injected damage, not the wider rollback spans
     decisions = page["stream"]["decisions"]
     for name in ("stream_harm_gated", "stream_harm_nogate", "stream_good_refused"):
         assert kofn(facts[name]) in decisions, name

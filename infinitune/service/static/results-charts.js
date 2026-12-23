@@ -40,11 +40,44 @@
    * `stack`: for wide tables, one block per row on a phone instead of columns that run off the screen. */
   C.table = function (head, rows, words, stack) {
     function cls(i) { return i && (words || []).indexOf(i) < 0 ? "n" : null; }
-    return h("div", { class: "scroll" }, h("table", { class: stack ? "stack" : null },
+    return C.scroller(h("table", { class: stack ? "stack" : null },
       h("thead", null, h("tr", null, head.map(function (x, i) { return h("th", { class: cls(i) }, x); }))),
       h("tbody", null, rows.map(function (r) { return h("tr", null, r.map(function (x, i) { return h("td", { class: cls(i), "data-label": stack && i ? head[i] : null }, x); })); }))));
   };
+  /* A box a wide table scrolls in. Only when it is cut off does it show an edge and take the keyboard. */
+  C.scroller = function (content) {
+    var box = h("div", { class: "scroll" }, content);
+    if (window.ResizeObserver) new ResizeObserver(function () {
+      var cut = box.scrollWidth > box.clientWidth + 1;
+      box.classList.toggle("cut", cut);
+      if (cut) { box.setAttribute("tabindex", "0"); box.setAttribute("role", "region"); box.setAttribute("aria-label", "Table, scrolls sideways"); }
+      else { box.removeAttribute("tabindex"); box.removeAttribute("role"); box.removeAttribute("aria-label"); }
+    }).observe(box);
+    return box;
+  };
   /* spec: {title, note, label (states the finding), draw(width) -> svg | null, table: {head, rows}, legend: [{name, color}], empty} */
+  /* When the reader adds or removes a configuration, its dots and lines slide from where they were (250 ms). */
+  function centre(el) {
+    if (el.tagName === "circle") return [Number(el.getAttribute("cx")), Number(el.getAttribute("cy"))];
+    return [(Number(el.getAttribute("x1")) + Number(el.getAttribute("x2"))) / 2, Number(el.getAttribute("y1"))];
+  }
+  var was = null, forget = null;
+  C.remember = function (root) {
+    was = {};
+    root.querySelectorAll("[data-key]").forEach(function (el) { was[el.getAttribute("data-key")] = centre(el); });
+    clearTimeout(forget);
+    forget = setTimeout(function () { was = null; }, 1000);
+  };
+  function slide(root) {
+    if (!was || ITR.still()) return;
+    root.querySelectorAll("[data-key]").forEach(function (el) {
+      var from = was[el.getAttribute("data-key")];
+      if (!from || !el.animate) return;
+      var to = centre(el), dx = from[0] - to[0], dy = from[1] - to[1];
+      if (dx || dy) el.animate([{ transform: "translate(" + dx + "px, " + dy + "px)" }, { transform: "none" }], { duration: 250, easing: "ease-out" });
+    });
+  }
+
   C.figure = function (spec) {
     var box = h("div", { class: "plot" });
     var fig = h("figure", { class: "fig", "aria-label": spec.label || spec.title || null });
@@ -63,17 +96,22 @@
       svg.setAttribute("role", "img");
       svg.setAttribute("aria-label", spec.label || spec.title || "chart");
       box.appendChild(svg);
+      slide(svg);
     }
     if (window.ResizeObserver) new ResizeObserver(paint).observe(box); else setTimeout(paint, 0);
     if (spec.table) {
       var holder = h("div", { class: "as-table", hidden: true });
-      var button = h("button", { type: "button", class: "link table-toggle", "aria-expanded": "false", "on:click": function () {
-        var show = holder.hidden;
-        if (show && !holder.firstChild) holder.appendChild(C.table(spec.table.head, spec.table.rows));
-        holder.hidden = !show;
-        button.textContent = show ? "Hide table" : "Show as table";
-        button.setAttribute("aria-expanded", String(show));
-      } }, "Show as table");
+      /* which tables the reader opened outlives a redraw */
+      var at = ITR.state ? ITR.state.place + "/" + ITR.state.id + "/" + (spec.title || spec.label) : spec.title;
+      var button = h("button", { type: "button", class: "link table-toggle", "on:click": function () { show(holder.hidden); } });
+      var show = function (open) {
+        ITR.ui.tables[at] = open;
+        if (open && !holder.firstChild) holder.appendChild(C.table(spec.table.head, spec.table.rows));
+        holder.hidden = !open;
+        button.textContent = open ? "Hide table" : "Show as table";
+        button.setAttribute("aria-expanded", String(open));
+      };
+      show(!!ITR.ui.tables[at]);
       fig.appendChild(button);
       fig.appendChild(holder);
     }
@@ -117,9 +155,10 @@
         rows.push(textEl(0, wide ? top + height / 2 + 4 : top + 13, fit(row.label, wide ? labelW - 12 : w), "ink", null, row.label));
         row.dots.forEach(function (d, i) {
           var cy = top + lab + 12 + i * 14;
-          if (ITR.num(d.lo) !== null && ITR.num(d.hi) !== null) rows.push(s("line", { x1: x(d.lo), x2: x(d.hi), y1: cy, y2: cy, class: "stroke soft c-" + row.color }));
+          var key = row.key ? row.key + "|" + i : null;
+          if (ITR.num(d.lo) !== null && ITR.num(d.hi) !== null) rows.push(s("line", { x1: x(d.lo), x2: x(d.hi), y1: cy, y2: cy, class: "stroke soft c-" + row.color, "data-key": key ? key + "|range" : null }));
           if (ITR.num(d.v) !== null) {
-            var dot = s("circle", { cx: x(d.v), cy: cy, r: 4.5, class: "mark c-" + row.color });
+            var dot = s("circle", { cx: x(d.v), cy: cy, r: 4.5, class: "mark c-" + row.color, "data-key": key });
             if (d.tip) ITR.tip(dot, d.tip);
             rows.push(dot);
           }
@@ -259,20 +298,17 @@
   /* ---------------------------------------------------------------- 2 by 2 (or 2 by 3) table of counts: counts first, tint second */
   C.matrix = function (cols, rows, counts, correct) {
     var total = [].concat.apply([], counts).reduce(function (a, b) { return a + b; }, 0) || 1;
-    var box = h("div", { class: "cm", role: "table" });
-    box.classList.add("cols-" + cols.length);
-    box.appendChild(h("span", { class: "head" }));
-    cols.forEach(function (c) { box.appendChild(h("span", { class: "head" }, c)); });
-    rows.forEach(function (r, i) {
-      box.appendChild(h("span", { class: "head" }, r));
-      counts[i].forEach(function (n, j) {
+    var box = h("table", { class: "cm cols-" + cols.length });
+    box.appendChild(h("thead", null, h("tr", null, h("td", null), cols.map(function (c) { return h("th", { scope: "col" }, c); }))));
+    box.appendChild(h("tbody", null, rows.map(function (r, i) {
+      return h("tr", null, h("th", { scope: "row" }, r), counts[i].map(function (n, j) {
         var said = correct ? correct(i, j) : i === j;                 /* true / false, or [words, good] */
         var good = Array.isArray(said) ? said[1] : said, words = Array.isArray(said) ? said[0] : (said ? "right" : "wrong");
-        var cell = h("div", { class: good ? "c-tuned" : "c-simple" }, h("b", { class: "num" }, n.toLocaleString("en-US")), words);
+        var cell = h("td", { class: good ? "c-tuned" : "c-simple" }, h("b", { class: "num" }, n.toLocaleString("en-US")), words);
         cell.style.backgroundColor = "color-mix(in srgb, var(--c) " + Math.round(n / total * 70 + 4) + "%, var(--page))";
-        box.appendChild(cell);
-      });
-    });
+        return cell;
+      }));
+    })));
     return box;
   };
 })();
