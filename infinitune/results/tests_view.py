@@ -430,7 +430,7 @@ def build_tests(tables: Tables, registry: Row, strict: bool = False) -> List[Row
             "summary": summary, "points": points[:3], "bars": res["bars"], "caption": res.get("caption") or (d.get("metric") or {}).get("label"),
             "n_items": res.get("n_items"), "eval_sha": res.get("eval_sha"), "scorer_version": res.get("scorer_version"),
             "configs": res.get("configs") or [], "runs": res.get("runs") or {}, "limits": list(d.get("limits") or []),
-            "against_simple": res.get("against_simple") or [], "published": res.get("published"), "not_shown": list(d.get("not_shown") or []),
+            "text": d.get("text") or {}, "against_simple": res.get("against_simple") or [], "published": res.get("published"), "not_shown": list(d.get("not_shown") or []),
             "newest_result": res.get("newest_result"), "src": _srcs(res["rows"]),
         })
     return out

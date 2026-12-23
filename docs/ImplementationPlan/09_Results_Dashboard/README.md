@@ -68,7 +68,7 @@ Each phase is one pull request. Running the new experiments in `05_next_tests.md
 | 4 Overview and Quick | done, waiting for merge and Rohan's look at Overview and two Quick pages | #34 | `ITR.addSection({id, title, order, applies, draw})` adds an Advanced section |
 | 5 Configurations | done, waiting for merge | #35 | Holm p for e2e `label_masking=False` is 0.344 from the unrounded rows; the spec's 0.339 came from rounded intervals (the test reproduces both). Comparison maths: `ITR.stats.compare(scores, seeds, runIds, baseRunIds)` |
 | 6 Advanced: model quality tests | done, waiting for merge | #36 | E2E "Which facts go missing" shows a "being checked" line until the slot-error work passes; GSM8K by number of steps is not shown (no reference solutions saved). Sections use `ITR.addSection`; the answer reader keeps run, vs, group and row in the address |
-| 7 Advanced: stream, gate, delivery, speed | not started | | |
+| 7 Advanced: stream, gate, delivery, speed | done, waiting for merge and Rohan's check of the six plain prediction sentences | #37 | Plain words for policies, predictions and delivery checks are in `tests.yaml` under `text:`. Sections are in `results-system.js`. `truncation`, `metric_check` and `gate_sim` go to the Data page; `stream_tradeoff` and `stream_why` are dropped. `C.table(head, rows, words, stack)` stacks wide tables on a phone |
 | 8 Next tests and Data | not started | | |
 | 9 Polish and switch over | not started | | |
 
