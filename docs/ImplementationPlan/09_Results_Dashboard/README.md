@@ -67,7 +67,7 @@ Each phase is one pull request. Running the new experiments in `05_next_tests.md
 | 3 Page shell and charts | done, waiting for merge | #33 | `ITR.views[place](state)` draws a screen; `ITR.charts.figure({draw, table})`. `#/dev/charts` is the page to photograph |
 | 4 Overview and Quick | done, waiting for merge and Rohan's look at Overview and two Quick pages | #34 | `ITR.addSection({id, title, order, applies, draw})` adds an Advanced section |
 | 5 Configurations | done, waiting for merge | #35 | Holm p for e2e `label_masking=False` is 0.344 from the unrounded rows; the spec's 0.339 came from rounded intervals (the test reproduces both). Comparison maths: `ITR.stats.compare(scores, seeds, runIds, baseRunIds)` |
-| 6 Advanced: model quality tests | not started | | |
+| 6 Advanced: model quality tests | done, waiting for merge | #36 | E2E "Which facts go missing" shows a "being checked" line until the slot-error work passes; GSM8K by number of steps is not shown (no reference solutions saved). Sections use `ITR.addSection`; the answer reader keeps run, vs, group and row in the address |
 | 7 Advanced: stream, gate, delivery, speed | not started | | |
 | 8 Next tests and Data | not started | | |
 | 9 Polish and switch over | not started | | |

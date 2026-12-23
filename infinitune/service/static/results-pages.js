@@ -97,19 +97,30 @@
     return h("section", null, h("h2", null, "What this means"), h("ul", { class: "points" }, test.points.map(function (p) { return h("li", null, h("b", null, p.title), " " + p.text); })));
   }
 
-  /* One saved item. `full` shows everything; otherwise long texts are cut, with the rest behind a disclosure. */
-  ITR.example = function (item, limit) {
-    function long(tag, props, text) {
+  /* One saved item. Texts longer than `limit` are cut, with the rest behind a button. `marks` may give, for the expected
+   * text or an answer, the nodes to show in place of the plain text (highlighting), and a note to put under an answer. */
+  ITR.example = function (item, limit, marks) {
+    marks = marks || {};
+    function long(tag, props, text, mark) {
       text = ITR.plain(text);
-      if (!limit || text.length <= limit) return h(tag, props, text);
+      var show = mark || function (t) { return t; };
+      if (!limit || text.length <= limit) return h(tag, props, show(text));
       var el = h(tag, props, ITR.clip(text, limit), " ");
-      el.appendChild(h("button", { type: "button", class: "link", "on:click": function () { el.textContent = text; } }, "Show all"));
+      el.appendChild(h("button", { type: "button", class: "link", "on:click": function () {
+        el.textContent = "";
+        [].concat(show(text)).forEach(function (n) { el.appendChild(typeof n === "string" ? document.createTextNode(n) : n); });
+      } }, "Show all"));
       return el;
     }
     return h("div", { class: "ex" },
       long("div", { class: "q" }, item.input),
-      h("dl", null, h("dt", null, "Expected"), long("dd", null, item.expected),
-        item.answers.map(function (a) { return [h("dt", null, a.label), long("dd", null, a.text || "(no answer)")]; })));
+      h("dl", null, h("dt", null, "Expected"), long("dd", null, item.expected, marks.expected),
+        item.answers.map(function (a) {
+          var note = marks.note ? marks.note(a) : null;
+          var shown = long("dd", null, a.text || "(no answer)", marks.answer);
+          if (note) shown.appendChild(h("span", { class: "tag block-tag" }, note));
+          return [h("dt", null, a.label), shown];
+        })));
   };
 
   function oneExample(test) {

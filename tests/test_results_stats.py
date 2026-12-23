@@ -99,3 +99,39 @@ def test_comparisons_match_the_documented_table(tmp_path):
         assert [out["tests"][test][c][5] for c in rows] == pytest.approx(_holm_from_rows(data[test], list(rows)), abs=1e-6)
     assert out["rank"] == pytest.approx([.0150, .0038, .0262], abs=.0005)
     assert out["none"] is None
+
+
+NODE_GROUPS = r"""
+require(process.argv[2]);
+const S = globalThis.ITR.stats, input = JSON.parse(require('fs').readFileSync(process.argv[3], 'utf8')), out = {};
+for (const [id, t] of Object.entries(input)) {
+  out[id] = { groups: {}, smallest: {}, length: {} };
+  for (const run of Object.keys(t.scores.runs)) {
+    out[id].groups[run] = Object.fromEntries(S.groups(t.scores, run, 'prompted').map(g => [g.name, g.n]));
+    if (id === 'gsm8k') out[id].smallest[run] = S.smallest(t.scores, run);
+    if (id === 'imdb') out[id].length[run] = S.byTag(t.scores, [run], 'length', 'tuned');
+  }
+}
+console.log(JSON.stringify(out));
+"""
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
+def test_the_pages_counts_agree_with_the_row_store(tmp_path):
+    files: dict = {}
+    bundle = build_bundle([str(REPO / "reports")], row_files=files)
+    store = RowStore(bundle["tests"], files)
+    tests = {t["id"]: t for t in bundle["tests"] if t["id"] in ("imdb", "e2e", "gsm8k", "alpaca")}
+    (tmp_path / "in.json").write_text(json.dumps({k: {"scores": store.scores(k)} for k in tests}), encoding="utf-8")
+    (tmp_path / "run.js").write_text(NODE_GROUPS, encoding="utf-8")
+    out = json.loads(subprocess.run(["node", str(tmp_path / "run.js"), str(STATS), str(tmp_path / "in.json")], check=True, capture_output=True, text=True).stdout)
+
+    for test in tests:
+        for run, counts in out[test]["groups"].items():
+            assert counts == store.groups(test, run), (test, run)
+    seed = {t: {r: v["seed"] for r, v in tests[t]["runs"].items()} for t in tests}
+    default = {t: next(c["runs"] for c in tests[t]["configs"] if c["key"] == "default") for t in tests}
+    smallest = {seed["gsm8k"][r]: v for r, v in out["gsm8k"]["smallest"].items() if r in default["gsm8k"]}
+    assert {k: round(v * 100, 1) for k, v in smallest.items()} == {43: 7.7, 44: 7.7}
+    run43 = next(r for r in default["imdb"] if seed["imdb"][r] == 43)
+    assert [(g["n"], round(g["mean"] * 100, 1)) for g in out["imdb"]["length"][run43]] == [(428, 90.2), (363, 93.7), (209, 91.9)]

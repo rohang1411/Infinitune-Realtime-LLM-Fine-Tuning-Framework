@@ -16,7 +16,8 @@ verdicts:
 
 references:
   lora_e2e_rouge_l: {value: 0.718, source: "https://arxiv.org/abs/2106.09685", note: "LoRA paper, table 3, GPT-2 medium with LoRA"}
-  qwen_gsm8k: {value: 0.416, source: "https://arxiv.org/abs/2412.15115", note: "Qwen2.5 technical report, Qwen2.5-0.5B base model"}
+  lora_e2e_bleu: {value: 70.4, format: dec1, source: "https://arxiv.org/abs/2106.09685", note: "LoRA paper, table 3, GPT-2 medium with LoRA"}
+  qwen_gsm8k: {value: 0.416, format: percent, source: "https://arxiv.org/abs/2412.15115", note: "Qwen2.5 technical report, Qwen2.5-0.5B base model"}
 
 # Used when a test has no sentence of its own for a verdict.
 generic_summary:
@@ -74,6 +75,9 @@ tests:
     main_baseline: base_fewshot
     baseline_label: "Prompted, {shots} examples"
     reference: lora_e2e_rouge_l
+    published:
+      text: "The LoRA paper reports BLEU {lora_e2e_bleu} and ROUGE-L {lora_e2e_rouge_l} for the same model, GPT-2 medium with LoRA. It trained differently and scored with a different program, so these are not like for like."
+      refs: [lora_e2e_bleu, lora_e2e_rouge_l]
     summary:
       clear_gain: "Fine-tuning raised overlap with human-written descriptions from {prompted} to {tuned}. The gain held in {runs_phrase}."
     points:
@@ -97,6 +101,9 @@ tests:
     main_baseline: base_fewshot
     baseline_label: "Prompted, {shots} examples"
     reference: qwen_gsm8k
+    published:
+      text: "The Qwen team reports {qwen_gsm8k} for this model before any fine-tuning. They prompted and scored it their own way, so it is not like for like."
+      refs: [qwen_gsm8k]
     summary:
       no_clear_change: "Fine-tuning moved the score from {prompted} to {tuned} correct. With {n_items} test questions, that cannot be told apart from chance in every run."
     points:
@@ -119,6 +126,9 @@ tests:
     metric: {key: heldout_loss, label: "Loss on unseen answers, lower is better", format: dec2, higher_is_better: false, scale_max: 2, proxy: true}
     main_baseline: base
     baseline_label: Before training
+    not_shown:
+      - Loss measures how expected the reference answer is, not how good the model's own answer is.
+      - It does not show that the answers are more helpful, more correct or safer.
     summary:
       proxy_only: "Loss on unseen answers {direction} from {prompted} to {tuned}, and lower is better. That is a sign of how well the model fits the data, not of how good its answers are."
     points:

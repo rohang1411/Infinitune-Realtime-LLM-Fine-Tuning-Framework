@@ -230,10 +230,16 @@ def build_eval(defn: Row, tables: Tables, references: Row, setting_labels: Dict[
         "minutes": r.get("wall_min"), "peak_gpu_gb": r.get("peak_gpu_gb"), "hardware": r.get("hardware"), "code": r.get("code"), "has_rows": bool(r.get("has_rows")),
         "config": r.get("settings") or {}, "src": r.get("_src")} for r in everything}
 
+    against_simple = sorted(({"seed": c.get("tuned_seed"), "baseline": c.get("baseline"), "delta": c.get("delta"), "lo": c.get("delta_lo"), "hi": c.get("delta_hi"),
+                              "src": c.get("_src")} for c in comparisons), key=lambda c: (c["seed"] or 0, str(c["baseline"])))
+    published = defn.get("published") or {}
+    cited = [references[k] for k in published.get("refs", []) if k in references]
+    said = fill(published.get("text", ""), {k: fmt(references[k]["value"], references[k].get("format", "dec3")) for k in published.get("refs", []) if k in references})
     dates = [str(r.get("ingested_at"))[:10] for r in runs if r.get("ingested_at")]
     return _result(verdict, why, one_run=len(default) == 1, values=values, bars=[b for b in bars if b], rows=everything + simple_rows,
                    n_items=default[0].get("n"), eval_sha=default[0].get("eval_sha"), scorer_version=default[0].get("scorer_version"),
-                   configs=configs, runs=run_map, newest_result=max(dates) if dates else None,
+                   configs=configs, runs=run_map, against_simple=against_simple,
+                   published={"text": said, "sources": sorted({c["source"] for c in cited})} if said else None, newest_result=max(dates) if dates else None,
                    caption=f"{metric.get('label')}, " + (f"average of {len(default)} runs" if many else "one run"))
 
 
@@ -424,6 +430,7 @@ def build_tests(tables: Tables, registry: Row, strict: bool = False) -> List[Row
             "summary": summary, "points": points[:3], "bars": res["bars"], "caption": res.get("caption") or (d.get("metric") or {}).get("label"),
             "n_items": res.get("n_items"), "eval_sha": res.get("eval_sha"), "scorer_version": res.get("scorer_version"),
             "configs": res.get("configs") or [], "runs": res.get("runs") or {}, "limits": list(d.get("limits") or []),
+            "against_simple": res.get("against_simple") or [], "published": res.get("published"), "not_shown": list(d.get("not_shown") or []),
             "newest_result": res.get("newest_result"), "src": _srcs(res["rows"]),
         })
     return out

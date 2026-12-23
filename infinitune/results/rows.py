@@ -156,6 +156,12 @@ def _said(text: str) -> str:
     return m.group(1) if m else "other"
 
 
+def _texts(ref: Dict[str, Any]) -> Dict[str, str]:
+    refs = ref.get("refs")
+    return {"input": str(ref.get("input") or ref.get("mr") or ref.get("prompt") or ""),
+            "expected": str(ref.get("label") or ref.get("gold") or (refs[0] if refs else "") or ref.get("completion") or "")}
+
+
 def confusion(rows: List[Dict[str, Any]], system: str) -> Dict[str, Dict[str, int]]:
     out = {label: {"positive": 0, "negative": 0, "other": 0} for label in ("positive", "negative")}
     for r in rows:
@@ -221,6 +227,8 @@ class RowStore:
                 entry["confusion"] = {"tuned": confusion(rows, "tuned"), **({"prompted": confusion(rows, base)} if base else {})}
             if test["id"] == "gsm8k":
                 entry["failure"] = [FAILURE_KINDS.index(gsm8k_failure(_score(r["tuned"]), str(r["tuned"].get("output_cut", "")))) for r in rows]
+                if base:
+                    entry["failure_prompted"] = [FAILURE_KINDS.index(gsm8k_failure(_score(r.get(base)), str((r.get(base) or {}).get("output_cut", "")))) for r in rows]
             out["runs"][run] = entry
         return out
 
@@ -268,19 +276,39 @@ class RowStore:
         other = mine if vs == "prompted" else self._read(vs)
         base = _base_key(mine[0])
         labels = {r: c["label"] for c in self._test(test_id).get("configs", []) for r in c["runs"]}
+        out["file"] = self.files[run].path
         for i in picked:
-            ref = mine[i]["reference"]
             before = other[i].get(base) if vs == "prompted" else other[i].get("tuned")
-            refs = ref.get("refs")
             out["items"].append({
-                "row": mine[i].get("row", i),
-                "input": str(ref.get("input") or ref.get("mr") or ref.get("prompt") or ""),
-                "expected": str(ref.get("label") or ref.get("gold") or (refs[0] if refs else "") or ref.get("completion") or ""),
+                "index": i, "row": mine[i].get("row", i), **_texts(mine[i]["reference"]),
                 "answers": [{"label": "Prompted" if vs == "prompted" else labels.get(vs, "Other run"), "text": str((before or {}).get("output_cut", "")),
                              "score": _score(before)},
                             {"label": "Fine-tuned" if vs == "prompted" else labels.get(run, "This run"), "text": str(mine[i]["tuned"].get("output_cut", "")),
                              "score": _score(mine[i]["tuned"])}],
             })
+        return out
+
+    def row(self, test_id: str, index: int) -> Dict[str, Any]:
+        """One test item with the answer of every run that saved answers, prompted and fine-tuned."""
+        scores = self.scores(test_id)
+        test = self._test(test_id)
+        if test_id not in TEXT_TESTS:
+            raise Unknown("the saved files of this test hold scores only, not answers")
+        if not 0 <= index < scores["n"]:
+            raise Unknown(f"this test has items 0 to {scores['n'] - 1}")
+        labels = {r: c["label"] for c in test.get("configs", []) for r in c["runs"]}
+        out: Dict[str, Any] = {"index": index, "answers": []}
+        for run in [r for r in self._run_order(test) if r in scores["runs"]]:
+            rec = self._read(run)[index]
+            seed = (test["runs"].get(run) or {}).get("seed")
+            if "input" not in out:
+                out.update(row=rec.get("row", index), **_texts(rec["reference"]))
+            base = _base_key(rec)
+            for kind, block in (("prompted", rec.get(base) if base else None), ("tuned", rec.get("tuned"))):
+                if isinstance(block, dict):
+                    name = "Prompted" if kind == "prompted" else labels.get(run, "Fine-tuned")
+                    out["answers"].append({"label": f"{name}, run {seed}", "kind": kind, "run": run, "file": self.files[run].path,
+                                           "text": str(block.get("output_cut", "")), "score": _score(block)})
         return out
 
     def offline(self) -> Dict[str, Any]:

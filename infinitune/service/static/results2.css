@@ -24,10 +24,10 @@ h1:focus, main:focus { outline: none; }
 header { position: sticky; top: 0; z-index: 5; background: var(--page); border-bottom: 1px solid var(--line); }
 header .wrap { display: flex; align-items: center; gap: 28px; height: 60px; }
 .brand { font-weight: 600; text-decoration: none; white-space: nowrap; }
-nav { display: flex; gap: 24px; flex: 1; }
-nav a { text-decoration: none; color: var(--ink3); line-height: 60px; border-bottom: 2px solid transparent; margin-bottom: -1px; white-space: nowrap; }
-nav a:hover, nav a[aria-current] { color: var(--ink); }
-nav a[aria-current] { border-color: var(--ink); }
+header nav { display: flex; gap: 24px; flex: 1; }
+header nav a { text-decoration: none; color: var(--ink3); line-height: 60px; border-bottom: 2px solid transparent; margin-bottom: -1px; white-space: nowrap; }
+header nav a:hover, header nav a[aria-current] { color: var(--ink); }
+header nav a[aria-current] { border-color: var(--ink); }
 .seg { display: inline-flex; background: var(--soft); border-radius: 8px; padding: 4px; }
 .seg button { padding: 4px 16px; border-radius: 8px; font-size: 14px; color: var(--ink2); line-height: 24px; }
 .seg button[aria-pressed="true"] { background: var(--page); color: var(--ink); font-weight: 550; box-shadow: 0 0 0 1px var(--line); }
@@ -132,6 +132,12 @@ th button.sort { font-size: 14px; color: var(--ink3); }
 .ex mark { background: var(--shade); color: inherit; border-radius: 4px; }
 .ex summary { cursor: pointer; font-size: 14px; color: var(--ink3); }
 .tag { font-size: 14px; color: var(--ink3); }
+.block-tag { display: block; margin-top: 4px; white-space: normal; }
+.ex h4 { margin: 0 0 8px; font-size: 14px; font-weight: 500; color: var(--ink3); display: flex; flex-wrap: wrap; gap: 4px 16px; }
+.field label { display: inline-flex; gap: 8px; align-items: center; min-width: 0; max-width: 100%; }
+.field select { max-width: 100%; }
+.pair { display: flex; flex-wrap: wrap; gap: 32px; }
+.pair > div { flex: 1 1 300px; min-width: 0; max-width: 440px; }
 
 /* 2x2 */
 .cm { display: grid; grid-template-columns: 110px 1fr 1fr; gap: 4px; font-size: 14px; max-width: 440px; }
@@ -181,8 +187,8 @@ pre.cmd { background: var(--soft); border-radius: 8px; padding: 8px 12px; white-
   header { top: -52px; }                 /* only the line with the places stays */
   .brand { flex: 1; font-size: 14px; }
   .seg button { padding: 4px 10px; min-height: 36px; }
-  nav { order: 9; flex-basis: 100%; gap: 20px; }
-  nav a { line-height: 40px; }
+  header nav { order: 9; flex-basis: 100%; gap: 20px; }
+  header nav a { line-height: 40px; }
   .wrap { padding: 0 16px; }
   main { padding-top: 32px; }
   h1 { font-size: 30px; }
@@ -195,7 +201,8 @@ pre.cmd { background: var(--soft); border-radius: 8px; padding: 8px 12px; white-
   .ex dd { margin-bottom: 10px; }
   .bars { grid-template-columns: minmax(0, 1fr); gap: 2px; }
   .bars .t { margin-bottom: 8px; }
-  .cm { grid-template-columns: 76px 1fr 1fr; }
+  .cm { grid-template-columns: 82px 1fr 1fr; }
+  .cm .head { padding-right: 4px; }
   .cm.cols-3 { grid-template-columns: 70px 1fr 1fr 1fr; }
   .config { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .config.head { display: none; }

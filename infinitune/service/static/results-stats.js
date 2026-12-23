@@ -71,6 +71,43 @@
     var graded = Object.keys(scores.runs).some(function (r) { return scores.runs[r].tuned.some(function (v) { return v !== null && v !== 0 && v !== 1; }); });
     return graded ? 0.05 : 0;
   };
+  stats.graded = function (entry) {
+    return ["tuned", "prompted"].some(function (k) { return (entry[k] || []).some(function (v) { return v !== null && v !== 0 && v !== 1; }); });
+  };
+  /* The same groups, in the same way, as the server makes them: rows by whether the other side and this run are good.
+   * `vs` is "prompted" or another run's id. Binary scores split at one half, graded ones at this run's median. */
+  stats.GROUPS = { binary: ["fixed", "broken", "both_wrong", "both_right"], graded: ["helped", "hurt", "both_weak", "both_strong"] };
+  stats.groups = function (scores, run, vs) {
+    var entry = scores.runs[run], other = vs === "prompted" ? entry.prompted : (scores.runs[vs] || {}).tuned;
+    if (!other) return null;
+    var graded = stats.graded(entry), mine = entry.tuned, cut = 0.5;
+    if (graded) {
+      var sorted = mine.filter(function (v) { return v !== null; }).sort(function (a, b) { return a - b; }), mid = sorted.length >> 1;
+      cut = sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+    }
+    var want = [[false, true], [true, false], [false, false], [true, true]], names = stats.GROUPS[graded ? "graded" : "binary"];
+    return names.map(function (name, g) {
+      var n = 0;
+      for (var i = 0; i < mine.length; i++) if (mine[i] !== null && other[i] !== null && (other[i] >= cut) === want[g][0] && (mine[i] >= cut) === want[g][1]) n++;
+      return { name: name, n: n };
+    });
+  };
+  /* Average score and number of items for each value of a tag (review length, number of facts). */
+  stats.byTag = function (scores, ids, tag, system) {
+    var values = stats.rowMeans(scores, ids, system), tags = (scores.tags || {})[tag];
+    if (!values || !tags) return [];
+    var keys = tags.filter(function (v, i, a) { return a.indexOf(v) === i; }).sort(function (a, b) { return a - b; });
+    return keys.map(function (key) {
+      var sum = 0, n = 0;
+      values.forEach(function (v, i) { if (tags[i] === key && v !== null) { sum += v; n++; } });
+      return { key: key, n: n, mean: n ? sum / n : null };
+    });
+  };
+  /* The smallest change a test this size would notice 80% of the time at 5% two-sided: 2.8 standard errors of the row differences. */
+  stats.smallest = function (scores, run) {
+    var out = stats.paired(scores.runs[run].tuned, scores.runs[run].prompted || []);
+    return out ? 2.8 * out.sd / Math.sqrt(out.n) : null;
+  };
   /* Configuration `ids` against baseline `baseIds`. null when either side has no saved rows. */
   stats.compare = function (scores, seeds, ids, baseIds) {
     var sides = stats.sides(scores, seeds, ids, baseIds);
