@@ -84,11 +84,11 @@
     opts = opts || {};
     var values = items.map(function (i) { return ITR.num(i.value) === null ? 0 : i.value; });
     var max = opts.max || Math.max.apply(null, values.concat([1e-9]));
-    var room = opts.room || 0.78;
     var box = h("div", { class: "bars" + (opts.big ? " big" : "") });
     items.forEach(function (item) {
       var bar = h("i", { class: "c-" + (item.color || "tuned"), "aria-hidden": "true" });
-      bar.style.width = (Math.max(0, Math.min(1, (ITR.num(item.value) || 0) / max)) * room * 100) + "%";
+      /* the room kept for the printed value is the same for every bar, so the scale is too */
+      bar.style.width = "calc((100% - 9em) * " + Math.max(0, Math.min(1, (ITR.num(item.value) || 0) / max)).toFixed(4) + ")";
       box.appendChild(h("span", { class: "l" }, item.label));
       box.appendChild(h("span", { class: "t" }, bar, h("b", { class: "num" }, ITR.num(item.value) === null ? "not measured" : item.text)));
     });
