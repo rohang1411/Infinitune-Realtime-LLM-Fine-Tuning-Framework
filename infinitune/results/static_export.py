@@ -4,6 +4,7 @@ inlined, so it opens from disk (file://) or as an e-mail attachment with no serv
 
 from __future__ import annotations
 
+import base64
 import json
 import re
 from pathlib import Path
@@ -16,11 +17,15 @@ def _safe_json(obj: Any) -> str:
     return json.dumps(obj, default=str, separators=(",", ":")).replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
 
 
-def render_static(bundle: Dict[str, Any]) -> str:
-    html = (STATIC / "results.html").read_text(encoding="utf-8")
+def render_static(bundle: Dict[str, Any], page: str = "results.html") -> str:
+    html = (STATIC / page).read_text(encoding="utf-8")
+
+    def font(m: "re.Match[str]") -> str:
+        # the served page keeps the file; the one-file copy has no policy header, so a data: address works there
+        return 'url("data:font/woff2;base64,' + base64.b64encode((STATIC / m.group(1)).read_bytes()).decode("ascii") + '")'
 
     def css(m: "re.Match[str]") -> str:
-        return "<style>\n" + (STATIC / m.group(1)).read_text(encoding="utf-8") + "\n</style>"
+        return "<style>\n" + re.sub(r'url\("([\w.-]+\.woff2)"\)', font, (STATIC / m.group(1)).read_text(encoding="utf-8")) + "\n</style>"
 
     def js(m: "re.Match[str]") -> str:
         code = (STATIC / m.group(1)).read_text(encoding="utf-8").replace("</script", "<\\/script")
@@ -33,8 +38,8 @@ def render_static(bundle: Dict[str, Any]) -> str:
     return html
 
 
-def write_static(bundle: Dict[str, Any], out: Path) -> Path:
+def write_static(bundle: Dict[str, Any], out: Path, page: str = "results.html") -> Path:
     out = Path(out)
     out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(render_static(bundle), encoding="utf-8")
+    out.write_text(render_static(bundle, page), encoding="utf-8")
     return out

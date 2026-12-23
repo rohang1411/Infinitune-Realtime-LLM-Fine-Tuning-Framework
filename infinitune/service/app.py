@@ -157,6 +157,17 @@ def create_app(root: str | Path, *, token: Optional[str] = None, allowed_hosts: 
             return r
         return FileResponse(STATIC / "results.html", media_type="text/html; charset=utf-8")
 
+    @app.get("/results-next", include_in_schema=False)
+    def results_next_page(token_q: Optional[str] = Query(None, alias="token")):
+        """The redesigned results page, built beside the old one until it replaces it."""
+        if token_q is not None:
+            if not hmac.compare_digest(token_q.encode(), token.encode()):
+                return _err(401, "unauthorized", "wrong token")
+            r = RedirectResponse("/results-next", status_code=303)
+            r.set_cookie(COOKIE, token, httponly=True, samesite="strict", path="/")
+            return r
+        return FileResponse(STATIC / "results2.html", media_type="text/html; charset=utf-8")
+
     @app.get("/static/{name}", include_in_schema=False)
     def static(name: str):
         p = (STATIC / name).resolve()
