@@ -426,6 +426,7 @@ def create_app(root: str | Path, *, token: Optional[str] = None, allowed_hosts: 
 
     # ------------------------------------------------------------------ api: results dashboard
     from infinitune.results import build_bundle, default_roots
+    from infinitune.results.bundle import slim as slim_bundle
     from infinitune.results.rows import RowStore, Unknown
     from infinitune.results.readers import fingerprint as results_fingerprint
     res_uploads = root / "results_uploads"
@@ -449,9 +450,17 @@ def create_app(root: str | Path, *, token: Optional[str] = None, allowed_hosts: 
         return res_state["rows"]
 
     @app.get("/api/results")
-    def results_get():
-        """Every table, fact and source the dashboard draws, rebuilt only when a result file changed (size or modification time)."""
-        return _res_bundle()
+    def results_get(full: bool = Query(False)):
+        """What the dashboard draws, rebuilt only when a result file changed (size or modification time). ``full`` adds every table's rows."""
+        return _res_bundle() if full else slim_bundle(_res_bundle())
+
+    @app.get("/api/results/table")
+    def results_table(name: str = Query(...)):
+        """Every row of one table, for the Data page."""
+        table = _res_bundle()["tables"].get(name)
+        if table is None:
+            return _err(404, "not_found", f"no table called {name!r}")
+        return {"name": name, **table}
 
     @app.get("/api/results/rows")
     def results_rows(test: str = Query(...)):

@@ -1,0 +1,243 @@
+# The "Next tests" page. Source: docs/ImplementationPlan/09_Results_Dashboard/05_next_tests.md.
+# status: ready (built, waiting for a GPU or a machine), to_build, idea. A status only changes on the page when `done_when` matches loaded results:
+# the entry then moves to "Done" and links to `test`. Times are guesses, not measurements. `covers` names the registry's `not_run` entries that this
+# entry already holds, so nothing is listed twice.
+
+- id: N1
+  status: ready
+  question: Does continual updating beat training once, on undamaged data?
+  why: "If it does, we can say continual beat a frozen model by a measured amount in 3 of 3 runs."
+  changes: "If it does not, the project's main idea is not supported on this data, and the Overview says so first."
+  test: stream
+  hardware: L4 GPU
+  time: up to 3.5 hours
+  command: 'CAMPAIGNS = ["gate-stream-clean", "gate-stream-clean-kafka", "cred-baselines"]'
+  done_when: {table: campaign_results, where: {file: clean_stream_result.json, status: ok, quick: false}}
+  covers: ["Continual vs frozen vs yearly on a clean stream, and delivery time over 20+ promotions"]
+
+- id: N2
+  status: ready
+  question: Is our maths scoring right?
+  why: "If our scorer agrees with the standard one, the maths numbers stand."
+  changes: "If not, the scorer is fixed and every maths number is marked withdrawn until it is run again."
+  test: gsm8k
+  hardware: T4 GPU
+  time: 30 minutes
+  command: 'CAMPAIGNS = ["cred-gsm8k"]'
+  done_when: {table: campaign_results, where: {file: gsm8k_calibration_result.json, status: ok, quick: false}}
+
+- id: N3
+  status: ready
+  question: Can we match the published LoRA result on restaurant descriptions?
+  why: "If we can, training and scoring reproduce a published number."
+  changes: "If not, the gain on descriptions stays an internal comparison only."
+  test: e2e
+  hardware: L4 GPU
+  time: 2 to 3 hours
+  command: 'CAMPAIGNS = ["cred-e2e-repro"]'
+  done_when: {table: campaign_results, where: {file: e2e_repro_result.json, status: ok, quick: false}}
+
+- id: N4
+  status: ready
+  question: Where does the safety check start to fail?
+  why: "It gives an acceptance curve on unseen rows and two datasets."
+  changes: "If the curve is poor, the claim narrows to damage of 25% and more."
+  test: gate
+  hardware: T4 GPU
+  time: 2.7 hours
+  command: 'CAMPAIGNS = ["cred-gate-curve"]'
+  done_when: {table: campaign_results, where: {file: gate_curve_result.json, status: ok, quick: false}}
+
+- id: N5
+  status: ready
+  question: How long does an approved update take to reach users?
+  why: "It gives the typical and slow delivery times over 20 or more swaps."
+  changes: "Without it, delivery stays at one swap seen."
+  test: delivery
+  hardware: L4 GPU, in the same session as N1
+  time: 1 hour
+  command: 'CAMPAIGNS = ["gate-stream-clean", "gate-stream-clean-kafka", "cred-baselines"]'
+  depends: N1
+  done_when: {table: campaign_results, where: {file: propagation_result.json, status: ok, quick: false}}
+
+- id: N6
+  status: ready
+  question: Are the instruction answers better?
+  why: "A second model judges which of two answers is better."
+  changes: "The instructions test stays \"Not proven\", or becomes \"No clear change\"."
+  test: alpaca
+  hardware: T4 GPU
+  time: 40 minutes
+  command: 'CAMPAIGNS = ["cred-alpaca-judge"]'
+  done_when: {table: campaign_results, where: {file: alpaca_judge_result.json, status: ok, quick: false}}
+
+- id: N7
+  status: ready
+  question: How fast can it serve, and what does a model swap cost?
+  why: "It gives requests per second within a delay limit, and the slow-down during swaps."
+  changes: "Until then, serving claims stay off the page."
+  hardware: T4 GPU, a fresh session on its own
+  time: 1 hour
+  command: 'CAMPAIGNS = ["loadtest"]'
+  done_when: {table: campaign_results, where: {file: loadtest_result.json, status: ok, quick: false}}
+  covers: ["Serving throughput / latency on a GPU (PEFT, vLLM, llama.cpp, TensorRT-LLM, Triton)"]
+
+- id: N8
+  status: ready
+  question: Does it work with larger models?
+  why: "It trains and scores at 1.5 and 3 billion parameters."
+  changes: "If it fails, the memory use and the failure are recorded."
+  test: gsm8k
+  hardware: L4 GPU
+  time: 1.7 hours
+  command: 'CAMPAIGNS = ["scale"]'
+  depends: N2
+  done_when: {table: finetune_runs, where: {preset: gsm8k-qwen1.5b, quick: false}}
+  covers: ["Qwen2.5-1.5B GSM8K preset"]
+
+- id: N9
+  status: ready
+  question: Does the memory estimate hold on machines we did not tune it on?
+  why: "A median error within 15% would make the estimate usable."
+  changes: "If the error is larger, the estimate is shown with its real error."
+  test: speed
+  hardware: T4 GPU, a Mac and a laptop
+  time: 30 minutes to 1.5 hours per machine
+  command: 'CAMPAIGNS = ["cred-fit-accuracy"]; on a Mac: bash scripts/mac/run_mac_checks.sh; on Windows: powershell -ExecutionPolicy Bypass -File scripts\windows\run_laptop_checks.ps1'
+  done_when: {table: campaign_results, where: {file: fit_accuracy_result.json, status: ok, quick: false}}
+
+- id: B1
+  status: to_build
+  question: Can every configuration be compared with its own default?
+  why: "Rerun the four default presets with seed 42 and saved answers. It completes the data."
+  changes: "The scores should match the old seed 42 runs within 1 point. If not, that is investigated first."
+  hardware: T4 GPU
+  time: about 30 minutes
+
+- id: B2
+  status: to_build
+  question: Are the facts right in the restaurant sentences?
+  why: "Slot error rate on the saved answers: missing, wrong and added facts."
+  changes: "Better only if tuned makes fewer errors than prompted in every run, with the 95% range below zero."
+  test: e2e
+  hardware: CPU
+  time: minutes
+
+- id: B3
+  status: to_build
+  question: Is any test item also in the training data?
+  why: "Search for exact and near duplicates between training and test rows in the four datasets."
+  changes: "If more than 1% overlap, scores without those items are reported too."
+  hardware: CPU
+  time: minutes
+
+- id: B4
+  status: to_build
+  question: Is the change on maths real?
+  why: "Score all 1,319 test questions in place of 300, over three runs, after N2."
+  changes: "The smallest change the test can notice falls from about 7.7 to about 3.7 points."
+  test: gsm8k
+  hardware: T4 GPU
+  time: about four times the present scoring time
+  depends: N2
+  done_when: {table: finetune_runs, where: {task: gsm8k, n: 1319, quick: false}}
+
+- id: B5
+  status: to_build
+  question: Is prompting being treated fairly?
+  why: "Prompt the base model with five random sets of examples per task, and add an instruction-tuned model of similar size."
+  changes: "Fine-tuned is then compared with the best average prompt, not the worst draw."
+  hardware: T4 GPU
+  time: 1 hour
+
+- id: B6
+  status: to_build
+  question: Do the better settings hold up?
+  why: "Two more runs for the settings that looked better on sentiment and on descriptions."
+  changes: "A setting is called better only if its adjusted range excludes zero with three runs."
+  hardware: T4 GPU
+  time: 1.2 hours
+
+- id: I1
+  status: idea
+  question: Does learning new data make it forget old skills?
+  why: "Central to any continual system, and labs always ask."
+  changes: "Score each tuned model on the other three tasks and on general text, before and after."
+
+- id: I2
+  status: idea
+  question: Is continual updating better than retraining from scratch?
+  why: "The yearly policy in N1 pushes the continual adapter; it is not a retrain."
+  changes: "Retrain each year with the same total steps and test on the same months."
+  depends: N1
+
+- id: I3
+  status: idea
+  question: How little training is enough?
+  why: "It turns \"it works\" into advice."
+  changes: "Accuracy against training steps at 50, 100, 300 and 1,000, over three runs."
+
+- id: I4
+  status: idea
+  question: Does the model know when it is unsure?
+  why: "Needed for any real use of a classifier."
+  changes: "Calibration error, and accuracy at each confidence level, on sentiment."
+  test: imdb
+
+- id: I5
+  status: idea
+  question: Does it hold on different text?
+  why: "Sentiment accuracy may not carry over to other kinds of review."
+  changes: "Score the sentiment model on other review sites without training."
+  test: imdb
+
+- id: I6
+  status: idea
+  question: Does the safety check catch other kinds of damage?
+  why: "Only wrong labels have been tried."
+  changes: "Duplicate floods, off-topic text, a hidden trigger phrase, slow drift. Damage only old data can show was checked and is not possible on this data under its written rule."
+  test: gate
+  covers: ["Damage only the anchor can see (test 8)"]
+
+- id: I7
+  status: idea
+  question: What does an update cost?
+  why: "It makes the result useful to a team."
+  changes: "GPU minutes, energy and price per point gained, from saved run data."
+
+- id: I8
+  status: idea
+  question: What happens when parts fail?
+  why: "A production question."
+  changes: "Stop the server, broker and trainer during a run and count lost and wrong answers."
+  test: delivery
+
+- id: I9
+  status: idea
+  question: Do the two unrun confirmation seeds agree with the first?
+  why: "Seed 45 ran; the budget rule stopped seeds 46 and 47."
+  changes: "They could not have changed the verdict."
+  test: stream
+  covers: ["Gate-in-stream confirmation run v2, seeds 46 and 47"]
+
+- id: I10
+  status: idea
+  question: Does 4-bit training work at 3 and 7 billion parameters?
+  why: "The code and presets exist and have never run on a GPU."
+  changes: "It would widen what the speed and memory claims cover."
+  test: speed
+  covers: ["QLoRA / 4-bit training at 3B and 7B"]
+
+- id: I11
+  status: idea
+  question: Do the Apple and alternative trainers work?
+  why: "Apple silicon (MLX) and the GRPO and Unsloth trainers have not been run."
+  changes: "Nothing on this page claims them until they are."
+  covers: ["Apple silicon (MLX) and GRPO / Unsloth trainers"]
+
+- id: I12
+  status: idea
+  question: Do the benchmarks change with autocast on?
+  why: "It is now the default, and the benchmark, ablation and safety check numbers were made without it."
+  changes: "Any number that moves is replaced and marked."
+  covers: ["Fine-tuning benchmarks with autocast on (now the default)"]

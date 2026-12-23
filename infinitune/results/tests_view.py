@@ -12,7 +12,10 @@ from __future__ import annotations
 import math
 import re
 import statistics
-from typing import Any, Dict, List, Optional
+from pathlib import Path
+from typing import Any, Callable, Dict, List, Optional
+
+import yaml
 
 Row = Dict[str, Any]
 Tables = Dict[str, List[Row]]
@@ -437,3 +440,33 @@ def build_tests(tables: Tables, registry: Row, strict: bool = False) -> List[Row
 
 
 __all__ = ["build_tests", "fill", "fmt", "fmt_diff"]
+
+
+# ---------------------------------------------------------------------------------------------------------- next tests
+
+NEXT_PATH = Path(__file__).resolve().parent / "next_tests.yaml"
+NEXT_FIELDS = ("id", "status", "question", "why", "changes", "hardware", "time", "command", "depends", "test", "done_when", "covers")
+
+
+def build_next(tables: Tables, registry: Row, select: Callable[..., List[Row]], warnings: List[str]) -> Row:
+    """``bundle["next"]``: the planned experiments, those whose result has landed marked done, the registry's ``not_run`` items that no entry
+    covers added as ideas, and what the project does not claim."""
+    try:
+        defs = yaml.safe_load(NEXT_PATH.read_text(encoding="utf-8")) or []
+    except (OSError, yaml.YAMLError) as exc:
+        warnings.append(f"next_tests.yaml could not be read: {exc}")
+        defs = []
+    entries: List[Row] = []
+    covered: set = set()
+    for d in defs:
+        e = {k: d[k] for k in NEXT_FIELDS if k in d}
+        covered.update(d.get("covers") or [])
+        when = d.get("done_when") or {}
+        if when.get("table") and select(tables.get(when["table"], []), when.get("where")):
+            e["status"] = "done"
+        entries.append(e)
+    for item in registry.get("not_run") or []:
+        if item.get("what") and item["what"] not in covered:
+            entries.append({"id": "", "status": "idea", "question": item["what"], "why": item.get("note") or "", "changes": ""})
+    return {"entries": entries, "not_claimed": [{k: c.get(k) for k in ("what", "why", "where")} for c in registry.get("not_claimable") or []]}
+

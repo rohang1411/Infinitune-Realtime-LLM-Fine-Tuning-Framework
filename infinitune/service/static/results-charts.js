@@ -177,7 +177,8 @@
       function path(points) { return points.map(function (p, i) { return (i ? "L" : "M") + x(p[0]).toFixed(1) + " " + y(p[1]).toFixed(1); }).join(""); }
       series.forEach(function (q) {
         if (q.raw) svg.appendChild(s("path", { d: path(q.raw), class: "line faint c-" + q.color }));
-        if (q.points.length === 1) svg.appendChild(s("circle", { cx: x(q.points[0][0]), cy: y(q.points[0][1]), r: 4, class: "mark c-" + q.color }));
+        if (spec.points) q.points.forEach(function (p) { svg.appendChild(s("circle", { cx: x(p[0]), cy: y(p[1]), r: 3, class: "mark soft c-" + q.color })); });
+        else if (q.points.length === 1) svg.appendChild(s("circle", { cx: x(q.points[0][0]), cy: y(q.points[0][1]), r: 4, class: "mark c-" + q.color }));
         else svg.appendChild(s("path", { d: path(q.points), class: "line c-" + q.color }));
       });
       /* hover and keyboard: up to 40 columns, each naming the value of every line there */

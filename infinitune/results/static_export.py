@@ -17,7 +17,23 @@ def _safe_json(obj: Any) -> str:
     return json.dumps(obj, default=str, separators=(",", ":")).replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
 
 
+#: in the saved copy of the new page, an unrecognised table bigger than this is left out and named
+GENERIC_CAP_BYTES = 200_000
+
+
+def _saved(bundle: Dict[str, Any]) -> Dict[str, Any]:
+    tables = {}
+    for name, table in bundle["tables"].items():
+        big = table.get("generic") and len(json.dumps(table["rows"], default=str)) > GENERIC_CAP_BYTES
+        tables[name] = {**table, "n_rows": len(table["rows"])}
+        if big:
+            del tables[name]["rows"]
+    return {**{k: v for k, v in bundle.items() if k != "registry"}, "tables": tables}
+
+
 def render_static(bundle: Dict[str, Any], page: str = "results.html") -> str:
+    if page == "results2.html":
+        bundle = _saved(bundle)
     html = (STATIC / page).read_text(encoding="utf-8")
 
     def font(m: "re.Match[str]") -> str:

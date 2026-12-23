@@ -8,7 +8,7 @@
   /* ---------------------------------------------------------------- addresses */
   var PLACES = ["overview", "tests", "next", "data", "dev"];
   var LIST_KEYS = ["c"];
-  var KEYS = ["c", "base", "row", "group", "run", "vs", "q", "tab"];
+  var KEYS = ["c", "base", "row", "group", "run", "vs", "q", "tab", "table"];
 
   function empty(mode) {
     var s = { place: "overview", id: null, mode: mode || "quick" };

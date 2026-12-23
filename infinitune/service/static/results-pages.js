@@ -226,7 +226,7 @@
       h("h3", { class: "fig" }, "What this test cannot show"), h("ul", { class: "points" }, (test.limits.length ? test.limits : ["No limits have been written for this test."]).map(function (l) { return h("li", null, l); })),
       h("h3", { class: "fig" }, "Source files"),
       h("ul", { class: "points" }, files.slice(0, 8).map(function (f) { return h("li", { class: "wrapany" }, f); }), files.length > 8 ? h("li", null, "and " + (files.length - 8) + " more, listed on the Data page") : null),
-      test.kind === "eval" ? h("p", { class: "small" }, "Checks on the scoring itself (a second scorer, cut answers) are on the ", h("a", { href: ITR.link("data", null, { tab: "tables" }) }, "Data"), " page.") : null);
+      test.kind === "eval" ? h("p", { class: "small" }, "Checks on the scoring itself (a second scorer, cut answers) are on the ", h("a", { href: ITR.link("data", "tables", { table: "metric_crosscheck" }) }, "Data"), " page.") : null);
   }
   ITR.addSection({ id: "measured", title: "How this was measured", order: 90, applies: function () { return true; }, draw: measured });
 })();
