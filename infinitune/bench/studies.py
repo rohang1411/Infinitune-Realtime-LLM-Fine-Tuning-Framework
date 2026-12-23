@@ -17,12 +17,13 @@ from infinitune.bench.env import gpu_name
 KINDS = {"gate_cycles": "gate_result.json", "throughput": "throughput_result.json", "serving": "serving_result.json", "loadtest": "loadtest_result.json",
          # credibility tests (infinitune/credibility): each result carries a ``summary_table`` {columns, rows} that the generic section below prints
          "baselines": "baselines_result.json", "gsm8k_calibration": "gsm8k_calibration_result.json", "gate_curve": "gate_curve_result.json", "propagation": "propagation_result.json",
-         "clean_stream": "clean_stream_result.json", "e2e_repro": "e2e_repro_result.json", "fit_accuracy": "fit_accuracy_result.json", "alpaca_judge": "alpaca_judge_result.json"}
+         "clean_stream": "clean_stream_result.json", "e2e_repro": "e2e_repro_result.json", "fit_accuracy": "fit_accuracy_result.json", "alpaca_judge": "alpaca_judge_result.json", "anchor_check": "anchor_check_result.json"}
 CREDIBILITY_TITLES = {"baselines": "Classical baselines (TF-IDF + logistic regression) against the tuned runs", "gsm8k_calibration": "GSM8K scorer calibration against lm-eval-harness",
                       "gate_curve": "Gate operating curve on unseen rows", "propagation": "Adapter propagation latency over many promotions",
                       "clean_stream": "Continual learning on a clean stream: frozen, yearly, continual, gated", "e2e_repro": "E2E reproduction of the LoRA paper",
                       "fit_accuracy": "Fit checker memory estimate against measured peaks (held-out configs)",
-                      "alpaca_judge": "Alpaca tuned vs base, pairwise judge with position swap"}
+                      "alpaca_judge": "Alpaca tuned vs base, pairwise judge with position swap",
+                      "anchor_check": "Test 8 check: can HuffPost support anchor-only damage"}
 _NAMES = set(KINDS.values())
 _EXTRAS = ("report.md", "cycles.jsonl")
 

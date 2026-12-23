@@ -107,7 +107,7 @@ def test_fact_aggregations():
 # The documented results (docs/GateStream_Results.md, docs/Infinitune_Project_Context_v2.md section 0.1): the dashboard must
 # compute the same numbers from the raw files.
 DOCUMENTED = {
-    "ft_imdb_tuned": 0.9177, "ft_imdb_fewshot": 0.5313, "ft_imdb_gain": 0.3863, "ft_e2e_gain": 0.1602, "ft_gsm8k_gain": 0.0211,
+    "ft_imdb_tuned": 0.9177, "ft_imdb_fewshot": 0.5313, "ft_imdb_gain": 0.3863, "ft_imdb_bow16": 0.911, "ft_imdb_bow25": 0.921, "ft_e2e_gain": 0.1602, "ft_gsm8k_gain": 0.0211,
     "drift_2012": 0.798, "drift_2017": 0.465, "drift_recent_2017": 0.727, "speed_asrun": 1.085, "speed_adopted": 0.452,
     "kafka_answers": 2105, "kafka_failed": 0, "trunc_right": 0.8265, "trunc_left": 0.9055, "ft_gsm8k_ci_zero": 3,
 }

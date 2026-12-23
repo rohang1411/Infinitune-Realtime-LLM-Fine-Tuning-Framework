@@ -1,6 +1,6 @@
 # Credibility tests: what was built, the rules written before any run, how to run each one
 
-Status on 2026-12-15 (tests 6 to 10 added 2026-12-17, same status): **all six tests are built and pass their unit tests on tiny models; none of them has been run on a GPU or on the real data. No result below is a finding.** Every
+Status on 2026-12-15 (tests 6 to 10 added 2026-12-17, same status): **all tests are built and pass their unit tests on tiny models. Two CPU parts have run on real data (2026-12-23, results below): the IMDb half of test 2a and step 1 of test 8. Nothing has run on a GPU, so nothing else below is a finding.** Every
 result file records `status: ok | error | not_run`; a test that did not run says NOT RUN, never a number.
 
 Why these tests: `docs/` and the dashboard already show what the system does; a reviewer's first questions are (1) is the headline gain against a weak baseline, (2) is the evaluation
@@ -57,6 +57,19 @@ than 0.20 between consecutive levels; R4 the 50% crossing exists and lies betwee
 2a `infinitune/credibility/baselines.py`: TF-IDF logistic regression (regularisation chosen by cross-validation on training rows only) on the same IMDb rows as the DistilGPT-2 run, and per-year on
 HuffPost trained on 2012 and on 2016 (needs the prepared data: run after `gate-stream` or drop its progress zip in /content). It compares with the ledger's tuned runs by Newcombe interval.
 Nothing is a pass/fail: the point is that "+39 points over prompting" is shown next to a bag-of-words floor.
+
+**Result, IMDb half (MEASURED 2026-12-23, CPU; `reports/studies/`, kind `baselines`).** Same 1,000 reviews as the tuned runs (rows taken from the recorded predictions, fingerprint equal to the ledger's).
+
+| system | accuracy on the 1,000 reviews | accuracy on all 25,000 test reviews |
+|---|---|---|
+| DistilGPT-2 + LoRA, seeds 42 / 43 / 44 | 0.919 / 0.918 / 0.916 | not run |
+| TF-IDF + logistic regression, 16,000 random training rows, three draws | 0.913 / 0.909 / 0.911 | 0.900 / 0.901 / 0.901 |
+| TF-IDF + logistic regression, all 25,000 training rows | 0.921 [0.903, 0.936] | 0.906 [0.902, 0.910] |
+
+Tuned minus baseline is +0.3 to +1.0 points against the 16,000-row fits and -0.2 to -0.5 against the 25,000-row fit. Every interval includes zero. Paired by review for seeds 43 and 44 (seed 42 kept no
+predictions), exact McNemar p is 0.42 to 0.83. So on IMDb the fine-tuned model is **not measurably better than a bag of words**. Limits: the reviews came from fast.ai's copy of the original archive, which does not
+have the Hub's row order, so the 16,000 rows are random draws and not the rows the tuned runs used; `cred-baselines` in Colab repeats it with those exact rows. The HuffPost half is not run: it needs the prepared
+training stream, which the results zips do not contain.
 2b `infinitune/credibility/gsm8k_calibration.py`: 4-shot Qwen2.5-0.5B outputs on all 1,319 test problems scored with the project's extractor, the harness's strict and flexible rules and an oracle,
 plus `lm_eval` itself. Rule: the project scorer within 3 points of the harness's flexible-extract number. The ledger's 0.340 against the Qwen report's 41.6 is the reason.
 
@@ -66,9 +79,9 @@ plus `lm_eval` itself. Rule: the project scorer within 3 points of the harness's
 |---|---|---|---|
 | `scale` | 6 Qwen2.5-1.5B LoRA and Qwen2.5-3B QLoRA on GSM8K | L4 suggested | about 45 + 55 min (guesses) |
 | `cred-fit-accuracy`; `scripts/mac/run_mac_checks.sh`; `scripts/windows/run_laptop_checks.ps1` | 7 fit-checker accuracy on held-out configs, and the Mac runs | Colab GPU, M4 Mac, Windows CPU | about 20 min each |
-| `streaming.prep --plan anchor_only` (CPU check only) | 8 damage only the anchor can see | CPU | minutes |
+| `cred-anchor-check` (step 1, CPU) | 8 damage only the anchor can see | CPU | minutes |
 | `loadtest` (now ends with a swap phase) | 9 serving under load while adapters are loaded and unloaded | GPU with vLLM | adds about 2 min to `loadtest` |
-| `cred-alpaca-judge` | 10 Alpaca answers judged pairwise | GPU for answers, API for the judge | about 15 min + roughly 4 USD of API use |
+| `cred-alpaca-judge` | 10 Alpaca answers judged pairwise | GPU (answers and the open-weight judge) | about 40 min |
 
 **Test 6, larger models** (`infinitune/bench/campaigns.py`, campaign `scale`). The existing presets `gsm8k-qwen1.5b` (LoRA, fp16) and `gsm8k-qwen3b-qlora` (nf4) through the normal benchmark
 runner: same scorer, same 300 test problems, 4-shot base baseline. Nothing is a pass/fail; it answers "does it run and what does it cost at 1.5B and 3B", and whether the GSM8K gain over
@@ -85,7 +98,13 @@ window also saw, so they could not show what the anchor adds. This damage replac
 in the old era, all with one wrong label. Before any GPU time, `prep --plan anchor_only` writes `anchor_visibility` into `prep_manifest.json`: the share of the anchor, fresh and monitor sets
 whose true label is that category. Rule written now: build and run the experiment only if the anchor share is at least 3 times the fresh share and at least 0.10; otherwise the design
 cannot separate the two sets on HuffPost and the test is reported as NOT POSSIBLE ON THIS DATA. The experiment runner (arms A, C, D on the anchor_only streams, new seeds) is not built.
-Check: `python -m infinitune.streaming.prep --raw <News_Category_Dataset_v3.json> --out /tmp/ao --plan anchor_only` (prints the shares).
+Step 1: `cred-anchor-check` in Colab, or `python -m infinitune.credibility.anchor_check --out DIR [--raw News_Category_Dataset_v3.json]`; it writes `anchor_check_result.json` with POSSIBLE or NOT POSSIBLE ON THIS DATA.
+
+**Result (MEASURED 2026-12-23, from the held-out sets saved by the earlier runs, file hashes checked; `reports/studies/`, kind `anchor_check`): NOT POSSIBLE ON THIS DATA.** The rule picks TRAVEL: 0.413 of the
+anchor, 0.169 of the fresh pool, ratio 2.4, below the required 3. The GPU experiment is not built.
+The rule has a flaw that I noticed only after seeing this number: it compares the anchor with the whole fresh POOL (2012 to 2017, old era included), while the gate scores only the newest rows of that pool. At the
+four damaged checks TRAVEL is 8.4%, 8.5%, 3.1% and 2.8% of that window, 4.9 to 15 times less than in the anchor. The verdict is not changed after the fact. A corrected test would need a new rule written down
+first, and new seeds; no model has been trained on this design, so that is still possible. It would show protection of old knowledge only: TRAVEL is 2.5% to 4.2% of the headlines in the next six months.
 
 **Test 9, serving while adapters swap** (`infinitune/serve/swap_load.py`, swap phase of `bench loadtest`). After the QPS sweep, the vLLM backend keeps a steady load at half the highest
 QPS that met the SLO while a new runtime LoRA adapter is loaded every 10 s and the oldest unloaded (120 s). Rules: S1 no failed request; S2 p95 latency during swap windows at most 1.10
@@ -93,11 +112,7 @@ times the steady p95; S3 every load and unload succeeded and at least 5 swaps ha
 
 **Test 10, Alpaca answer quality** (`infinitune/credibility/alpaca_judge.py`). The Alpaca result is a held-out loss, which shows the model learnt the dataset's wording, not that its answers
 are better. Stage `generate` (GPU) reuses or runs `alpaca-qwen0.5b` and writes greedy answers (up to 256 new tokens) from the tuned model and from the base model with the adapter off, for the
-first 200 of the preset's 300 held-out prompts. Stage `judge` asks Claude Opus 5.5 (`claude-opus-5-5`, official `anthropic` SDK, server-side refusal fallback on) twice per prompt, once in each
-order; only a verdict that survives the swap counts as a win. Rules: J1 TUNED BETTER if the 95% Wilson interval of the tuned share of decisive pairs is above 0.5, BASE BETTER if below,
-otherwise NO CLEAR DIFFERENCE; J2 the verdict may be quoted only if at least 70% of prompts get the same verdict in both orders. Without credentials the result is NOT RUN. In Colab the judge
-step runs only if `ANTHROPIC_API_KEY` is in Colab secrets; otherwise judge the zip's `generations.jsonl` on your own machine after `ant auth login`:
-`python -m infinitune.credibility.alpaca_judge judge --generations generations.jsonl --out alpaca_judge`.
+first 200 of the preset's 300 held-out prompts. Stage `judge` asks the judge twice per prompt, once in each order; only a verdict that survives the swap counts as a win. Judge, decided before any run: the open-weight `microsoft/phi-4` (14B, MIT licence, not gated), 4-bit on the Colab GPU, greedy decoding, no API key; it is a different model family from the Qwen models being compared. Optional second judge, reported separately: Claude Opus 5.5 (`claude-opus-5-5`, official `anthropic` SDK, server-side refusal fallback on), which needs Console API credentials (a claude.ai Pro plan does not include them). Rules: J1 TUNED BETTER if the 95% Wilson interval of the tuned share of decisive pairs is above 0.5, BASE BETTER if below, otherwise NO CLEAR DIFFERENCE; J2 the verdict may be quoted only if at least 70% of prompts get the same verdict in both orders. A judge that cannot load or be reached gives NOT RUN. Re-judge saved answers: `python -m infinitune.credibility.alpaca_judge judge --generations generations.jsonl --out alpaca_judge [--backend hf|anthropic]`.
 
 ## What each result may and may not be used to claim
 
@@ -105,12 +120,13 @@ step runs only if `ANTHROPIC_API_KEY` is in Colab secrets; otherwise judge the z
 - Test 5 passing supports "adapters reached the server within Y s at p95 over N promotions, on one GPU with a local broker".
 - Test 3 REPRODUCED supports "the training and decoding path reproduces the paper's BLEU within 2 points with these deviations"; CLOSE and NOT REPRODUCED are reported as they are.
 - Test 4 shows where the gate flips on two sentiment datasets with label-flip damage; it says nothing about other damage types.
+- Test 2a supports "the fine-tuned model matches a TF-IDF classifier on IMDb" and removes any claim that it beats one.
 - Test 2 shows the floor and the scorer's agreement; it supports or removes a claim, it is not a result of its own.
 - Test 6 supports "trained and evaluated at 1.5B (LoRA) and 3B (QLoRA) on one GPU" with the measured memory and time; not a scaling law.
 - Test 7 F1-F3 holding supports "the fit checker's calibrated estimate was within 15% (median) on held-out configs on this device"; one device per run.
 - Test 8 can only be claimed if the visibility rule passes AND the experiment is built and run; until then say nothing about anchor-only damage.
 - Test 9 supports "adapter swaps under load did not fail requests and raised p95 by at most X%" on one GPU with vLLM.
-- Test 10 TUNED BETTER with J2 met supports "a judge model preferred the tuned 0.5B model's answers in X% of decisive pairs (n, interval)"; one judge, one seed.
+- Test 10 TUNED BETTER with J2 met supports "an open-weight judge model (phi-4) preferred the tuned 0.5B model's answers in X% of decisive pairs (n, interval)"; one judge, one seed.
 
 ## Checks done without a GPU (2026-12-15)
 
