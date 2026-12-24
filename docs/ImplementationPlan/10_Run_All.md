@@ -4,7 +4,7 @@
 
 ## What it does
 
-1. **Setup.** Refuses to start without a GPU or on one below 20 GB, installs the pinned packages, and checks out the code version an earlier run used (a continued run never changes code by itself). To pick up a fix, set `USE_LATEST_CODE = True`: finished steps keep their results, only the small checks that failed or had a missing part are repeated, and a step that finished with a part missing runs again for that part.
+1. **Setup.** Refuses to start without a GPU or on one below 20 GB, installs the pinned packages, and checks out the code version an earlier run used (a continued run never changes code by itself, except one saved by code from before the corrections of 2026-12-24, which gets the newest code). To pick up a fix, set `USE_LATEST_CODE = True`: finished steps keep their results, only the small checks that failed or had a missing part are repeated, and a step that finished with a part missing runs again for that part.
 2. **Small checks**, about 40 minutes: a tiny version of eight steps, on the real models and data. `clean_stream` checks itself on the real model before its first long run, and `baselines` takes minutes on the CPU. A step whose check fails is left out, and the others run.
 3. **The steps**, most important first: `clean_stream`, `clean_kafka`, `baselines`, `gsm8k`, `gate_curve`, `e2e_repro`, `scale`, `fit_accuracy`, `alpaca_judge`, `loadtest`. About 12 to 14 GPU hours together (planning estimate).
 4. **A second chance** at the end for steps that failed for a reason that may have passed, such as a download server that was down.
@@ -22,11 +22,14 @@ A step is `DONE` only when its result file says `ok`. An exit code alone is neve
 ## Alarms, and the one stop for reading (2026-12-24)
 
 - **An alarm stops the whole run**, in a small check or in a long step, and nothing after it is started. It means that a number cannot be trusted (`11_Measurement_Guards.md`). It is not retried. The message says what was measured and how to go on.
-- **After the small checks the run stops once.** It prints real outputs of the untuned models with their scores (`READ_ME_FIRST.md`, also in the zip) and a code. Put the code into `SAMPLES_READ` and press `Run all`; the checks are not repeated.
+- **A stop for reading, off by default since 2026-12-24** (Rohan asked for a run that needs one click). With `STOP_TO_READ = True` the run stops once after the small checks, prints real outputs of the untuned models with their scores and waits for the printed code in `SAMPLES_READ`. When it is off, the same outputs are printed and kept in `samples/`, and `SUMMARY.md` says that nobody read them; read them before a number is quoted. The alarms do not depend on it.
 - **Finished steps of older code are checked again from their saved outputs.** If they set off an alarm, the headline is replaced by NOT VALID. This happens to `scale`. Nothing is run again for it.
 - **A step is rehearsed again when the code changed** since its check had a problem, also when the step itself has already run (`loadtest`).
 
-- **`E2E_SEEDS = [42, 43, 44]`** trains the LoRA paper reproduction three times, as the paper did (default: one seed). Choose before the first result is known, not after it.
+- **`E2E_SEEDS = [42, 43, 44]`** (default) trains the LoRA paper reproduction three times, as the paper did. Fixed on 2026-12-24, before the first result on the right data.
+- **`ONLY`** is set to the three tests that are still open, in a fresh run. No progress zip is needed. `[]` runs all ten.
+- **`DISCONNECT_WHEN_DONE = True`** (default) gives the GPU back at the end or after an alarm, but only when the browser or Drive has confirmed the zip made after the last step.
+- **vLLM is pinned to 0.35.0**, the version that installed, started and loaded our adapter on the L4.
 
 ## Failures it recognises
 

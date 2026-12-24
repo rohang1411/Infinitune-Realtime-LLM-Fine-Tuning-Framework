@@ -30,7 +30,7 @@ DEVIATIONS = ["batch size 16 instead of 8 (the same 5 epochs, so half the optimi
               "the fused c_attn projection is adapted (query, key and value) instead of Wq and Wv only",
               "no label smoothing (paper: 0.1) and no weight decay (paper: 0.01)",
               "the runner holds out part of the training pairs as a dev set (at most 2%)",
-              "the last checkpoint of one seed is scored; the paper takes the best epoch of each run on the validation set and averages 3 seeds",
+              "the last checkpoint of each run is scored; the paper takes the best epoch of each run on the validation set, and its number is a mean of 3 seeds",
               "warm-up is 5% of the steps (657) instead of 500; up to 80 new tokens instead of 64; length penalty 0.8 as in the authors' README (the paper's table says 0.9)",
               "BLEU is computed by sacreBLEU with upper and lower case ignored, which equals the official E2E scorer within 0.02 points on eight systems of the 2017 challenge; project ROUGE-L instead of pycocoevalcap's; NIST, METEOR and CIDEr not computed",
               "our own input format ('Meaning representation: ... Description:') instead of the paper code's"]
