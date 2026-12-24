@@ -272,6 +272,8 @@ def test_saved_outputs_are_scored_again_without_touching_the_record(tmp_path):
     first = (tmp_path / L.CORRECTIONS).read_bytes()
     L.rescore(tmp_path, "gsm8k", "why")
     assert (tmp_path / L.CORRECTIONS).read_bytes() == first                                          # running it twice changes nothing
+    L.rescore(tmp_path, "gsm8k", "a later reason, given for runs added since")
+    assert (tmp_path / L.CORRECTIONS).read_bytes() == first                                          # and never rewrites why an earlier correction was made
 
 
 def test_the_notebook_restores_finished_runs_from_a_results_zip_or_an_unpacked_folder(tmp_path):

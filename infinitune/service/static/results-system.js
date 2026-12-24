@@ -226,6 +226,45 @@
     return h("div", null, perStudy(repeatsTable), note("So few repeats per level leave wide ranges."));
   });
 
+  /* ---------------------------------------------------------------- continual updating on an undamaged stream */
+  var DRIFT_LINES = [["A_no_gate", "tuned"], ["D_fresh_only", "prompt"], ["S_frozen", "simple"]];
+  add("drift-time", "Accuracy over time", 10, "clean_stream", function (test) {
+    var all = rows("drift_series");
+    if (!all.length) return none("No clean-stream run is loaded.");
+    var seeds = uniq(all.map(function (r) { return r.seed; })).sort();
+    return h("div", null, note("Each point scores the model in use on news it has not seen."), h("div", { class: "panels" }, seeds.map(function (seed) {
+      var lines = DRIFT_LINES.map(function (l) {
+        var pts = all.filter(function (r) { return r.seed === seed && r.arm === l[0] && ITR.num(r.acc) !== null; }).sort(function (a, b) { return a.step - b.step; });
+        return { name: policyName(test, l[0]).split(":")[0], color: l[1], points: pts.map(function (r) { return [r.step, r.acc]; }) };
+      }).filter(function (q) { return q.points.length; });
+      var steps = uniq([].concat.apply([], lines.map(function (q) { return q.points.map(function (p) { return p[0]; }); }))).sort(function (a, b) { return a - b; });
+      return C.figure({ title: "Run " + seed, legend: lines, draw: C.lines({ series: lines, yFmt: "percent", xName: "Training step", yDomain: [0, 1] }),
+        table: { head: ["Step"].concat(lines.map(function (q) { return q.name; })), rows: steps.map(function (x) {
+          return [x.toLocaleString("en-US")].concat(lines.map(function (q) { var p = q.points.filter(function (pt) { return pt[0] === x; })[0]; return p ? ITR.fmt(p[1], "percent") : ""; }));
+        }) } });
+    })));
+  });
+  add("drift-lead", "How much of the lead is real", 20, "clean_stream", function () {
+    var diffs = rows("drift_diffs").filter(function (r) { return r.pair === "A_no_gate-S_frozen"; }).sort(function (a, b) { return a.seed - b.seed; });
+    if (!diffs.length) return none("No clean-stream run is loaded.");
+    var later = rows("drift_posthoc").filter(function (r) { return r.pair === "A_no_gate-S_frozen"; });
+    var pts = function (v) { return ITR.num(v) === null ? "not computed" : (v * 100).toFixed(1); };
+    return h("div", null, C.table(["Run", "Lead over never updating, points", "Interval in the report", "Interval resampling headlines", "Lead with topics weighted equally"], diffs.map(function (r) {
+      var p = later.filter(function (q) { return q.seed === r.seed && q.prereg === r.prereg; })[0] || {};
+      return [String(r.seed), pts(r.diff), pts(r.lo) + " to " + pts(r.hi), pts(p.lo) + " to " + pts(p.hi), pts(p.diff_categories_equal)];
+    }), null, true), note("The report\u2019s interval treats overlapping test windows as independent, so it is too narrow. The last two columns were computed after the result was seen and change no rule."));
+  });
+  add("drift-predictions", "What we predicted, and what happened", 30, "clean_stream", function (test) {
+    var all = rows("drift_hypotheses").slice().sort(function (a, b) { return a.id < b.id ? -1 : 1; });
+    if (!all.length) return none("No written predictions are loaded.");
+    return h("div", null, note("Written down before the run."), all.map(function (p) {
+      return h("div", { class: "claim" },
+        h("p", { class: "plain" }, p.id + ". " + ((test.text.predictions || {})[p.id] || p.rule)),
+        h("p", { class: "small" }, "Registered wording: ", h("span", { class: "registered" }, p.rule)),
+        h("p", { class: "outcome " + (p.holds ? "yes" : p.holds === false ? "no" : "") }, p.holds ? "Held" : p.holds === false ? "Did not hold" : "Not decided yet"));
+    }));
+  });
+
   /* ---------------------------------------------------------------- live delivery */
   function realRuns() { return rows("live_runs").filter(function (r) { return r.evidence !== "toy"; }); }
   function ofRun(name, run) { return rows(name).filter(function (r) { return r.run === run.run && r.experiment === run.experiment; }); }
@@ -238,6 +277,20 @@
       }));
     }), h("p", { class: "fig" }, toggle(chosen.technical ? "Hide the technical text" : "Show the technical text", chosen.technical, function () { chosen.technical = !chosen.technical; ITR.render(); }, "technical-text")),
       note("Small trial runs on made-up data are not counted."));
+  });
+  add("timing", "How long an update took", 15, "delivery", function () {
+    var t = rows("propagation")[0];
+    if (!t) return none("No timing of update delivery is loaded.");
+    var secs = function (v) { return ITR.num(v) === null ? "not measured" : v.toFixed(1) + " s"; };
+    var counted = realRuns().map(function (r) { return [r.experiment, r.checks_passed, r.checks_total, r.answers, r.approved]; });
+    if (!counted.some(function (r) { return r[3] === t.requests; })) counted.push(["Delivery timing run", t.checks_passed, t.checks_total, t.requests, t.swaps]);
+    var whole = function (v) { return ITR.num(v) === null ? "not counted" : v.toLocaleString("en-US"); };
+    return h("div", null,
+      C.table(["Over " + t.swaps + " swaps", "Time"], [["Half of updates within", secs(t.p50_s)], ["95 in 100 within", secs(t.p95_s)], ["Slowest", secs(t.max_s)],
+        ["Typical time sending the files", secs(t.send_p50_s)], ["Typical time loading them", secs(t.load_p50_s)], ["Limit set before the run, 95 in 100", secs(t.limit_s)]]),
+      h("h3", { class: "fig" }, "Runs counted on this page"),
+      C.table(["Run", "Delivery checks passed", "Requests", "Updates"], counted.map(function (r) { return [r[0], whole(r[1]) + " of " + whole(r[2]), whole(r[3]), whole(r[4])]; })),
+      note("Measured on one machine, so the delay leaves out a real network."));
   });
   var VERSION_COLORS = ["prompt", "tuned", "simple", "c3", "c4"];
   function versionName(v) { return v === "v0_base" ? "Starting model" : "Update from " + String(v).replace("_", " "); }
@@ -313,9 +366,9 @@
     }), note("\u201cSame result\u201d means the trained adapter came out identical. A setting that changes it is measured and not used."));
   });
   add("estimate", "Does the memory estimate hold?", 40, "speed", function () {
-    var all = rows("memory_fit");
+    var all = rows("memory_fit"), test = rows("fit_accuracy")[0];
     if (!all.length) return none("No check of the memory estimate is loaded.");
-    return h("div", null, C.table(["Model", "Setup", "Predicted", "Measured", "Estimate is"], all.map(function (r) {
+    return h("div", null, test ? h("p", null, "On " + ITR.plural(test.settings_tested, "setting") + " it was not fitted to, the estimate was typically off by " + ITR.fmt(test.median_rel_error, "percent") + (test.met ? ", within" : ", more than") + " the error allowed in advance.") : null, C.table(["Model", "Setup", "Predicted", "Measured", "Estimate is"], all.map(function (r) {
       var off = ITR.num(r.ratio) === null ? null : r.ratio - 1;
       return [r.model_label, [r.device, r.variant, r.estimator, r.source].filter(Boolean).join(", "), ITR.fmt(r.predicted_gb, "gb"), ITR.fmt(r.measured_gb, "gb"),
         off === null ? "not measured" : Math.abs(off * 100).toFixed(0) + "% " + (off < 0 ? "too low" : "too high")];

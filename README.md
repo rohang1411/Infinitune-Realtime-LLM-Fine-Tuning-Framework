@@ -1,109 +1,89 @@
 <div align="center">
 
 # InfiniTune
-### Realtime LLM Fine-Tuning Framework
+### Streaming LoRA fine-tuning with a promotion gate, and honest measurements of when it helps
 
-[![Python 3.10-3.12](https://img.shields.io/badge/python-3.10--3.12-blue.svg)](https://www.python.org/downloads/)
+[![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)](https://www.python.org/downloads/)
 [![PyTorch](https://img.shields.io/badge/PyTorch-%23EE4C2C.svg?style=flat&logo=PyTorch&logoColor=white)](https://pytorch.org/)
 [![Kafka](https://img.shields.io/badge/Apache_Kafka-231F20?style=flat&logo=apache-kafka&logoColor=white)](https://kafka.apache.org/)
 [![HuggingFace](https://img.shields.io/badge/HuggingFace-Models-FFD21E)](https://huggingface.co/)
-[![Code style](https://img.shields.io/badge/code%20style-black-000000.svg)](https://github.com/psf/black)
 [![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](https://makeapullrequest.com)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-
-A decoupled streaming LoRA framework using one Kafka broker, one trainer process, and an inference service. The trainer can publish complete adapter snapshots to the inference server without restarting it; latency and model-quality claims require a measured run.
-
-<br>
-
-**See the results:** `python -m infinitune.cli ui --results reports`, then open the printed *Results dashboard* link (or `python -m infinitune.cli results build reports --out infinitune_results.html` for one offline file). Every number on it is computed from the raw files in `reports/`. **Quick** shows what was tested, what worked and what did not; **Advanced** opens each test to every configuration, the answers themselves and how it was measured. To add your own test, see [how to add a test](docs/Dashboard_How_To_Add_A_Test.md).
-
-<br>
-
-**Versioned Adapter Updates** &nbsp;|&nbsp; **Local Laptop Support** &nbsp;|&nbsp; **Live Streaming Data** &nbsp;|&nbsp; **Reproducible Evaluation**
 
 </div>
 
 ---
 
-## Table of Contents
+A trainer learns from a Kafka stream, a promotion gate decides whether each new LoRA adapter is good enough, and the inference server swaps it in without restarting. Around that sit a data layer that checks what you feed it, a memory "fit check" before a download, task-aware evaluation, a registry with rollback, and an OpenAI-compatible server.
 
-1. [What is InfiniTune?](#what-is-infinitune)
-2. [Architecture](#architecture)
-3. [Project Structure](#project-structure)
-4. [Dependencies](#dependencies)
-5. [Kafka Setup](#kafka-setup)
-   - [macOS (KRaft mode)](#macos-kraft-mode--no-zookeeper)
-   - [Windows (KRaft mode)](#windows-kraft-mode--no-zookeeper)
-   - [Windows (Legacy — with Zookeeper)](#windows-legacy--with-zookeeper)
-6. [Running InfiniTune](#running-infinitune)
-7. [Available Configs](#available-configs)
-8. [Checkpoint Saving](#checkpoint-saving)
-9. [Evaluation Modes](#evaluation-modes)
-10. [Output Directory Structure](#output-directory-structure)
+## What has been measured
 
----
+Every number below is computed from the result files in [`reports/`](reports/). Small models, one GPU at a time (Colab T4 and L4). "Runs" means training seeds; intervals cover sampling of the test items only.
 
-## Documentation
+| Question | Answer | Numbers |
+|---|---|---|
+| Does fine-tuning beat prompting on review sentiment (IMDb, DistilGPT-2)? | Yes, but so does a word-count classifier | 91.8% against 53.1% with four examples; TF-IDF + logistic regression 91.1% |
+| Restaurant descriptions (E2E, GPT-2 medium)? | Yes, on word overlap | ROUGE-L 0.516 against 0.356, all 3 runs |
+| Grade-school maths (GSM8K, Qwen2.5-0.5B to 3B)? | No | 36.4% against 34.3% at 0.5B (within chance); worse at 1.5B and 3B |
+| Instruction following (Alpaca, Qwen2.5-0.5B)? | No | lower loss, but a judge model preferred the untuned answer 80 times to 54 |
+| Does continual updating beat never updating on a changing news stream? | Yes, by less than predicted | 75.4% against 67.9% (3 runs); the target was 10 points; with topics weighted equally the lead is 3 to 4 points |
+| Does the gate keep damaged updates out? | On IMDb, yes | 0 of 15 heavily damaged updates promoted, 4 of 5 clean ones |
+| Does the gate help on a drifting stream with damage? | No: the planned design lost | it refused most good updates; all pre-registered predictions failed |
+| Do adapters reach the server safely over Kafka? | Yes, on one machine | 30 swaps, p50 10.2 s, p95 10.4 s, 2,390 answers, none failed |
+| Training speed against the Hugging Face Trainer? | About the same | 104% to 107% of its tokens per second |
+| Can the memory estimate be trusted on a GPU? | Not yet | median error 26% on settings it was not fitted to; sometimes too low |
 
-- Start with the [docs index](docs/README.md) for configuration guides and evaluation walkthroughs.
-- Read the [current evaluation evidence and runbook](docs/Infinitune_Project_Context.md#13-reproducible-evaluation-evidence-ledger-and-external-audit) before citing any metric.
-- For a version-oriented summary of this major release, see [Infinitune v2 Release Notes](docs/releases/infinitune-v2.md).
+Not yet measured: serving throughput (PEFT or vLLM), the gate on a second dataset, and the E2E paper reproduction. What may and may not be claimed is written out in [the project context](docs/Infinitune_Project_Context_v2.md#01-results-so-far-and-what-can-be-claimed-as-of-2026-12-24).
 
-## Reproducible benchmarks
-
-The benchmark runner prepares pinned, checksummed datasets, offers selectable `smoke`/`standard`/`full` suites, and saves raw outputs, progress, stage manifests, and failure tracebacks. First use creates a private Python environment and downloads required packages/models.
-
-For a local web form with validated settings, past-run charts, short measured summaries, and live logs:
-
-```powershell
-.\run_evaluation.ps1 dashboard
-```
-
-The browser opens at `http://127.0.0.1:7860/`. Starting a run opens a visible log terminal on Windows. Actual outputs are saved under `reports/benchmark_runs/`, not under `benchmarks/`. This directory is Git ignored. The previously verified 66-stage local smoke run is in `reports/benchmark_runs/verified_smoke_20261006/`; earlier CLI runs have stage logs and manifests but no unified `console.log`.
-
-```powershell
-.\run_evaluation.ps1 list
-.\run_evaluation.ps1 run --suites integrity classification serving --profile smoke
-```
+## See the results
 
 ```bash
-bash run_evaluation.sh list
-bash run_evaluation.sh run --suites integrity classification serving --profile smoke
+pip install -e .
+infinitune ui --results reports          # then open the printed "Results dashboard" link
+infinitune results build reports --out infinitune_results.html   # one file that works offline
 ```
 
-Kafka-dependent `freshness` and `pipeline` suites require a running broker. Saved adapter comparisons require a local checkpoint or `--checkpoint`; clean clones do not contain the ignored historical checkpoints. Use the [runbook](docs/Infinitune_Project_Context.md#132-evaluation-dashboard-and-command-line-runner) for data provenance, run resumption commands, limitations, and measured local runtime evidence. No Mac, standard-profile, or full-profile runtime has been measured here.
+The dashboard has a two-minute view and a detailed one with every configuration, the saved answers and how each test was measured. [How to add a test](docs/Dashboard_How_To_Add_A_Test.md).
+
+## Quick start
+
+Python 3.11 or newer. Training needs PyTorch.
+
+```bash
+pip install -e ".[train,serve,kafka,dev]"
+infinitune doctor                        # what this machine can do
+infinitune quickstart                    # writes a tiny example and runs the fit check on it
+infinitune check my_config.yaml --data my_data.csv
+infinitune cycle my_config.yaml --eval trusted.jsonl      # train, score, gate, promote
+infinitune serve distilgpt2 -a prod=path/to/adapter_bundle
+infinitune bench run imdb-distilgpt2 --quick              # a smoke check, not a result
+```
+
+To reproduce the GPU results, open the [run-all notebook in Colab](https://colab.research.google.com/github/rohang1411/Infinitune-Realtime-LLM-Fine-Tuning-Framework/blob/main/notebooks/infinitune_run_all_colab.ipynb) and choose Run all ([what it runs](docs/ImplementationPlan/10_Run_All.md)).
+
+## Layout
+
+| Path | What is in it |
+|---|---|
+| `producer.py`, `trainer.py`, `inference.py`, `evaluate.py`, `utils/` | the streaming path: Kafka, training, live adapter swaps |
+| `infinitune/` | CLI and local web app, data layer, fit check, evaluation, gate, registry, serving, benchmarks, results dashboard |
+| `infinitune/credibility/`, `infinitune/streaming/` | the pre-registered experiments and their analysis |
+| `configs/` | configs for the streaming path |
+| `benchmarks/`, `run_evaluation.sh` / `.ps1` | the earlier local evaluation suite ([how to run it](docs/Infinitune_Project_Context.md#132-evaluation-dashboard-and-command-line-runner)) |
+| `reports/` | every saved result, with the original zips |
+| `docs/` | [context and claims](docs/Infinitune_Project_Context_v2.md), [plans and runbooks](docs/ImplementationPlan/), [per-config guides](docs/README.md) |
 
 ---
 
-## What is InfiniTune?
+# The streaming path
 
-InfiniTune separates data publication, LoRA training, and inference so an adapter can be updated from a stream and delivered without restarting the serving process. The benchmark runner measures whether a particular update improves quality and how long delivery takes.
-
-It is built around three decoupled services that communicate over Kafka:
+Three processes talk over Kafka:
 
 | Service | Script | Role |
 |---|---|---|
 | **Producer** | `producer.py` | Streams training samples from a HuggingFace dataset to a Kafka topic |
-| **Trainer** | `trainer.py` | Consumes data from Kafka, fine-tunes with LoRA, saves checkpoints, and pushes updated adapter weights back to Kafka |
-| **Inference Server** | `inference.py` | Loads the base model and LoRA adapter, serves a REST API, and applies complete adapter snapshots under a write lock |
-
-A fourth standalone script handles post-training evaluation:
-
-| Script | Role |
-|---|---|
-| `evaluate.py` | Loads any saved checkpoint and runs the full evaluation suite (quantitative + qualitative) without re-training |
-
-**Key properties:**
-- **Streaming training** — the trainer can update from arriving records; quality changes require fixed-set evaluation
-- **Memory-efficient** — LoRA adapters only train a fraction of model parameters
-- **Config-driven** — all hyperparameters, dataset settings, and evaluation logic defined in a single YAML file
-- **Multi-task** — pre-built configs for IMDb, GSM8K, and Alpaca spanning quantitative and qualitative evaluation
-- **Dual evaluation modes** — inline (during training) and decoupled (after training via `evaluate.py`)
-- **Versioned outputs** — training logs, checkpoints, and evaluation results are all versioned and never overwrite previous runs
-
----
-
-## Architecture
+| **Trainer** | `trainer.py` | Consumes data, fine-tunes with LoRA, saves checkpoints, gates and publishes adapter weights |
+| **Inference server** | `inference.py` | Loads the base model, serves a REST API, and applies complete adapter snapshots under a write lock |
 
 ```mermaid
 flowchart LR
@@ -170,83 +150,6 @@ flowchart LR
 | **3** | Checkpoint Manager | Serialises LoRA adapter weights to disk every N steps and at training end |
 | **4** | Trainer | Publishes updated adapter weights to `lora-weights` Kafka topic |
 | **5** | Inference Server | Reads complete adapter snapshots from Kafka and applies them under a write lock; requests can wait during an update |
-
----
-
-## Project Structure
-
-```
-InfiniTune/
-├── producer.py                       # Data streaming service
-├── trainer.py                        # Training + inline eval + checkpoint saving
-├── inference.py                      # REST API + live LoRA weight updates
-├── evaluate.py                       # Standalone decoupled evaluation script
-│
-├── configs/
-│   ├── imdb_quantitative.yaml        # IMDb binary sentiment classification
-│   ├── gsm8k_quantitative.yaml       # GSM8K math exact-match reasoning
-│   ├── alpaca_qualitative.yaml       # Alpaca instruction following (semantic similarity)
-│   ├── imdb_qualitative.yaml         # IMDb unconditional generation (keyword density)
-│   ├── gsm8k_qualitative.yaml        # GSM8K + structural Chain-of-Thought metrics
-│   └── e2e_qualitative.yaml          # E2E structured generation (slot coverage + consistency)
-│
-├── docs/                             # Per-config testing guides
-│   ├── README.md                     # Guide index + config chooser
-│   ├── imdb_quantitative_guide.md
-│   ├── gsm8k_quantitative_guide.md
-│   ├── alpaca_qualitative_guide.md
-│   ├── imdb_qualitative_guide.md
-│   ├── gsm8k_qualitative_guide.md
-│   └── e2e_qualitative_guide.md
-│
-├── utils/
-│   ├── checkpoint_manager.py         # Versioned LoRA adapter save/load
-│   ├── eval_metrics_train.py         # Quantitative evaluation (Evaluator class)
-│   ├── eval_qualitative.py           # Qualitative evaluation (strategies + orchestrator)
-│   ├── plot_metrics.py               # Standalone evaluation artifact regeneration utility
-│   └── stream_filter.py              # Kafka data quality filtering
-│
-├── output/                           # All generated artefacts (git-ignored)
-│   └── <project>/
-│       ├── checkpoints/              # Saved LoRA adapters
-│       ├── logs/                     # Training metrics CSVs + evaluation artifacts
-│       └── eval_results/             # Decoupled evaluation results
-│
-└── requirements.txt
-```
-
----
-
-## Dependencies
-
-### System Requirements
-
-| Requirement | Version |
-|---|---|
-| Python | 3.9+ |
-| Apache Kafka | 3.3+ (KRaft mode) or 4.x |
-| Java JDK | 11+ (required by Kafka) |
-
-### Python Packages
-
-```bash
-pip install -r requirements.txt
-```
-
-| Package | Purpose |
-|---|---|
-| `torch` | Model training and inference |
-| `transformers` | HuggingFace model/tokenizer loading |
-| `peft` | LoRA adapter implementation |
-| `datasets` | HuggingFace dataset loading |
-| `kafka-python` | Kafka producer/consumer client |
-| `flask` | REST API for the inference server |
-| `accelerate` | Device-aware model loading |
-| `matplotlib` | Training metrics plots |
-| `sentence-transformers` | Semantic similarity evaluation (MiniLM, CPU-only) |
-| `jinja2` | Prompt and response templating |
-
-> **Apple Silicon (M-series):** PyTorch MPS backend is used automatically. All qualitative metrics run on CPU and do not compete for MPS memory. Models load in `fp16` automatically.
 
 ---
 

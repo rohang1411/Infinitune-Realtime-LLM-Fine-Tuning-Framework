@@ -13,11 +13,11 @@ from infinitune.results.bundle import load_registry
 from infinitune.results.tests_view import build_tests, fill, fmt, fmt_diff
 
 REPO = Path(__file__).resolve().parents[1]
-EXPECTED = {"imdb": "matched_by_simple", "e2e": "clear_gain", "gsm8k": "no_clear_change", "alpaca": "proxy_only",
-            "gate": "checks_passed", "stream": "design_not_supported", "delivery": "checks_passed", "speed": "about_equal"}
+EXPECTED = {"imdb": "matched_by_simple", "e2e": "clear_gain", "gsm8k": "no_clear_change", "alpaca": "clear_loss",
+            "gate": "checks_passed", "drift": "below_target", "stream": "design_not_supported", "delivery": "checks_passed", "speed": "about_equal"}
 # docs/ImplementationPlan/09_Results_Dashboard/03_metrics_and_data_spec.md, section 6: tuned and prompted score for seeds 42, 43, 44
 KNOWN = {"imdb": ([.919, .918, .916], [.565, .505, .524]), "e2e": ([.5138, .5167, .5164], [.3153, .3905, .3606]),
-         "gsm8k": ([.3433, .3767, .3733], [.3400, .3567, .3333]), "alpaca": ([1.3702, 1.3815, 1.3759], [1.5512] * 3)}
+         "gsm8k": ([.3433, .3767, .3733], [.3400, .3567, .3333]), "alpaca": ([1.3715, 1.3815, 1.3759], [1.5521, 1.5512, 1.5512])}       # seed 42 was run again by the run-all notebook (2026-12-24); the newer run counts
 BANNED = re.compile(r"\b(gate|arm|incumbent|candidate|adapter|seed|seeds|CI|p-value|McNemar|ROUGE(?!-L, overlap)|tokens?)\b", re.I)
 
 
@@ -40,7 +40,8 @@ def test_the_repository_gives_the_expected_verdicts(bundle, registry):
     tests = by_id(build_tests(tables, bundle["registry"], strict=True))      # strict: a mistyped placeholder raises
     assert {k: tests[k]["verdict"]["key"] for k in EXPECTED} == EXPECTED
     assert tests["gate"]["verdict"]["label"] == "Works on one test run"
-    assert tests["delivery"]["verdict"]["label"] == "All checks passed, one run"
+    assert tests["delivery"]["verdict"]["label"] == "All checks passed"
+    assert tests["alpaca"]["verdict"]["label"] == "Answers judged worse, one run"
     for t in tests.values():
         assert t["summary"] and t["bars"] and t["src"], t["id"]
     assert by_id(bundle["tests"]).keys() == tests.keys() and bundle["schema_version"] == 2
@@ -55,6 +56,9 @@ def test_known_numbers(bundle, task):
     assert [runs[s]["tuned"][0] for s in (42, 43, 44)] == pytest.approx(tuned, abs=.0005)
     assert [runs[s][base][0] for s in (42, 43, 44)] == pytest.approx(prompted, abs=.0005)
     bars = {b["role"]: b["value"] for b in test["bars"]}
+    if test["judged"]:          # the judge's choices decide this test; the loss is still carried run by run above
+        assert bars == {"tuned": pytest.approx(54 / 134), "prompt": pytest.approx(80 / 134)}
+        return
     assert bars["tuned"] == pytest.approx(sum(tuned) / 3, abs=.0005) and bars["prompt"] == pytest.approx(sum(prompted) / 3, abs=.0005)
 
 
@@ -156,9 +160,10 @@ def test_speed_verdict_branches(registry, ratios, expected, label):
 def test_removing_any_table_never_raises(bundle):
     tables = {name: t["rows"] for name, t in bundle["tables"].items()}
     primary = {"finetune_runs": ["imdb", "e2e", "gsm8k", "alpaca"], "gate_levels": ["gate"], "stream_arms": ["stream"], "stream_hypotheses": ["stream"],
-               "live_runs": ["delivery"], "throughput": ["speed"]}
+               "drift_arms": ["drift"], "drift_hypotheses": ["drift"], "live_runs": ["delivery"], "throughput": ["speed"]}
     for name in tables:
-        tests = by_id(build_tests({k: v for k, v in tables.items() if k != name}, bundle["registry"], strict=True))
+        gone = {name, "propagation"} if name == "live_runs" else {name}      # the delivery-timing result is a live run of its own
+        tests = by_id(build_tests({k: v for k, v in tables.items() if k not in gone}, bundle["registry"], strict=True))
         for test_id in primary.get(name, []):
             assert tests[test_id]["verdict"]["key"] == "not_measured", (name, test_id)
     assert {t["verdict"]["key"] for t in build_tests({}, bundle["registry"], strict=True)} == {"not_measured"}
@@ -169,6 +174,62 @@ def test_a_user_registry_adds_and_overrides_tests(tmp_path):
     test = by_id(build_bundle([str(REPO / "reports" / "ledger"), str(tmp_path)])["tests"])
     assert test["speed"]["name"] == "Fixture speed name" and test["speed"]["kind"] == "speed"
     assert test["imdb"]["verdict"]["key"] == "clear_gain"      # no baseline study loaded, so nothing to be matched by
+
+
+def drift_tables(a_over_s=(.06, .08), k1=False, lows=(.05, .07)):
+    arms = [{"prereg": "fixture", "seed": i, "arm": a, "served_acc": v, "_src": 0} for i, d in enumerate(a_over_s)
+            for a, v in (("A_no_gate", .7 + d), ("S_frozen", .7), ("C_two_set", .7), ("D_fresh_only", .69 + d), ("Y_yearly", .71))]
+    diffs = [{"prereg": "fixture", "seed": i, "pair": "A_no_gate-S_frozen", "diff": d, "lo": lo, "_src": 0} for i, (d, lo) in enumerate(zip(a_over_s, lows))]
+    hyps = [{"prereg": "fixture", "id": "K1", "rule": "A - S >= 10 points", "holds": k1, "primary": True, "_src": 0}]
+    return {"drift_arms": arms, "drift_diffs": diffs, "drift_hypotheses": hyps}
+
+
+@pytest.mark.parametrize("kw,expected", [({}, "below_target"), ({"k1": True}, "clear_gain"), ({"lows": (-.01, .07)}, "no_clear_change")])
+def test_clean_stream_verdict_branches(registry, kw, expected):
+    test = by_id(build_tests(drift_tables(**kw), registry, strict=True))["drift"]
+    assert test["verdict"]["key"] == expected
+    assert "Much of the lead is a change of topics." not in [p["title"] for p in test["points"]]      # nothing computed it, so nothing is claimed
+
+
+def test_the_headline_resampled_interval_decides_over_the_narrower_one(registry):
+    """The report's interval treats overlapping windows as independent: when the post-hoc one reaches zero, the lead is not called clear."""
+    tables = drift_tables()
+    tables["drift_posthoc"] = [{"prereg": "fixture", "seed": i, "pair": "A_no_gate-S_frozen", "lo": lo, "hi": .1, "diff_categories_equal": .05,
+                                "old_news_first": .8, "old_news_last": .8, "_src": 0} for i, lo in enumerate((-.001, .06))]
+    assert verdict(registry, tables, "drift")["key"] == "no_clear_change"
+
+
+def judged_row(**kw):
+    return {"preset": "alpaca-qwen0.5b", "seed": 1, "reliable": True, "verdict": "TUNED BETTER", "tuned_wins": 70, "base_wins": 30, "decisive": 100,
+            "inconsistent": 5, "prompts": 120, "lo": .6, "hi": .78, "_src": 0, **kw}
+
+
+@pytest.mark.parametrize("row,expected", [(judged_row(), "clear_gain"), (judged_row(verdict="NO DIFFERENCE"), "no_clear_change"),
+                                          (judged_row(reliable=False), "proxy_only"), (judged_row(seed=9), "proxy_only"), (judged_row(preset="other"), "proxy_only")])
+def test_a_judge_decides_the_instructions_test_only_when_it_is_reliable_and_about_these_runs(registry, row, expected):
+    run = fixture_run(1, 1.2, 1.5, (.2, .4), task="alpaca", preset="alpaca-qwen0.5b")
+    assert verdict(registry, {"finetune_runs": [run], "judged_answers": [row]}, "alpaca")["key"] == expected
+
+
+def test_a_larger_model_is_reported_beside_the_test_and_never_averaged_into_it(registry):
+    small = fixture_run(1, .30, .30, (-.05, .05), task="gsm8k", preset="gsm8k-qwen0.5b")
+    big = fixture_run(1, .60, .70, (-.2, -.05), task="gsm8k", preset="gsm8k-big", ingested_at="2026-12-31", model_label="Big model")
+    test = by_id(build_tests({"finetune_runs": [small, big]}, registry, strict=True))["gsm8k"]
+    assert [round(b["value"], 2) for b in test["bars"]] == [.30, .30] and list(test["runs"]) == [small["entry_id"]]
+    assert any(p["title"] == "Larger models did not gain either." and "Big model scored 70.0% prompted and 60.0% fine-tuned" in p["text"] for p in test["points"])
+    big["delta_fewshot_lo"] = .01                                                                  # it did gain: the sentence would be false, so it goes
+    test = by_id(build_tests({"finetune_runs": [small, big]}, registry, strict=True))["gsm8k"]
+    assert not any("Larger models" in p["title"] for p in test["points"])
+
+
+def test_one_delivery_run_saved_twice_is_counted_once(registry):
+    run = {"run": "live", "served_versions": "v0, step_1", "decisions_compared": 4, "digests_compared": 4, "evidence": "single seed", "passed": True,
+           "checks_passed": 10, "checks_total": 10, "answers": 50, "failed_answers": 0, "approved": 2, "_src": 0}
+    copy = {**run, "run": "seed_1", "answers": None, "failed_answers": None}
+    timing = {"swaps": 30, "p50_s": 10.1, "p95_s": 10.4, "send_p50_s": 8.7, "requests": 50, "failed": 0, "checks_passed": 10, "checks_total": 10, "passed": True, "_src": 0}
+    test = by_id(build_tests({"live_runs": [copy, run], "propagation": [timing]}, registry, strict=True))["delivery"]
+    assert "Of 50 requests" in test["summary"] and "10 of 10" in test["summary"]
+    assert any("Over 30 swaps" in p["text"] and "10.1 seconds" in p["text"] for p in test["points"])
 
 
 # ------------------------------------------------------------------------------------------------ the words

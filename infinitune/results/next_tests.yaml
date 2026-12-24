@@ -8,12 +8,11 @@
   question: Does continual updating beat training once, on undamaged data?
   why: "If it does, we can say continual beat a frozen model by a measured amount in 3 of 3 runs."
   changes: "If it does not, the project's main idea is not supported on this data, and the Overview says so first."
-  test: stream
+  test: drift
   hardware: L4 GPU
   time: up to 3.5 hours
   command: 'CAMPAIGNS = ["gate-stream-clean", "gate-stream-clean-kafka", "cred-baselines"]'
   done_when: {table: campaign_results, where: {file: clean_stream_result.json, status: ok, quick: false}}
-  covers: ["Continual vs frozen vs yearly on a clean stream, and delivery time over 20+ promotions"]
 
 - id: N2
   status: ready
@@ -93,7 +92,6 @@
   command: 'CAMPAIGNS = ["scale"]'
   depends: N2
   done_when: {table: finetune_runs, where: {preset: gsm8k-qwen1.5b, quick: false}}
-  covers: ["Qwen2.5-1.5B GSM8K preset"]
 
 - id: N9
   status: ready
@@ -226,7 +224,7 @@
   why: "The code and presets exist and have never run on a GPU."
   changes: "It would widen what the speed and memory claims cover."
   test: speed
-  covers: ["QLoRA / 4-bit training at 3B and 7B"]
+  covers: ["QLoRA / 4-bit training at 7B"]
 
 - id: I11
   status: idea

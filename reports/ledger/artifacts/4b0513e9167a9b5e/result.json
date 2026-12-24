@@ -1,0 +1,379 @@
+{
+  "status": "ok",
+  "result_version": 2,
+  "preset": "alpaca-qwen0.5b",
+  "title": "Alpaca instruction following, Qwen2.5-0.5B + LoRA",
+  "task": "alpaca",
+  "quick": false,
+  "model": "Qwen/Qwen2.5-0.5B",
+  "seed": 42,
+  "device": "cuda",
+  "est_minutes_t4": "MEASURED 6.0 min on a T4 (first run)",
+  "notes": "Held-out loss / perplexity on 300 unseen examples, base vs tuned (no generation scoring).",
+  "variant": "alpaca-qwen0.5b",
+  "overrides": {},
+  "provenance": {
+    "run_id": null,
+    "code_sha": "26b1557442b5f6b12b61acb2cf2945c79f145477",
+    "config_hash": "38fc5dec81fcf7dc9aefb7e5164ea66473b1c07b7a0208499948fcf759573187",
+    "dataset_sha": "d37ac1862cea61e0",
+    "eval_set_sha": "c0027ab4ff514d68",
+    "model_revision": null,
+    "adapter_sha": null,
+    "hardware": {
+      "os": "Linux",
+      "os_release": "6.6.159+",
+      "machine": "x86_64",
+      "python": "3.13.18",
+      "cpu_count": 12,
+      "ram_gb": 53.0,
+      "torch": "2.14.1+cu130",
+      "cuda": true,
+      "gpu": "NVIDIA L4",
+      "mps": false
+    },
+    "n": 300,
+    "seed": 42,
+    "metric_version": null
+  },
+  "environment": {
+    "python": "3.13.18",
+    "platform": "Linux-6.6.159+-x86_64-with-glibc2.39",
+    "machine": "x86_64",
+    "cpu_count": 12,
+    "colab": true,
+    "colab_gpu_env": "1",
+    "ram_gb": 53.0,
+    "packages": {
+      "torch": "2.14.1+cu130",
+      "transformers": "5.3.0",
+      "peft": "0.18.1",
+      "datasets": "4.8.2",
+      "accelerate": "1.16.0",
+      "huggingface_hub": "1.33.0",
+      "tokenizers": "0.22.2",
+      "safetensors": "0.8.0",
+      "numpy": "2.4.6",
+      "sacrebleu": "2.6.0",
+      "bitsandbytes": "0.51.0",
+      "pydantic": "2.14.4",
+      "typer": "0.29.4",
+      "scipy": "1.16.3",
+      "pandas": "2.2.3"
+    },
+    "gpu": {
+      "cuda_available": true,
+      "torch_cuda": "13.0",
+      "cudnn": 92400,
+      "name": "NVIDIA L4",
+      "compute_capability": "8.9",
+      "total_memory_gb": 23.66,
+      "multi_processor_count": 58,
+      "device_count": 1,
+      "native_bf16": true,
+      "smi_name": "NVIDIA L4",
+      "smi_driver": "580.82.07",
+      "smi_memory_total_mib": "23034",
+      "smi_max_sm_clock_mhz": "2040",
+      "smi_power_limit_w": "72.00"
+    },
+    "torch_flags": {
+      "tf32_matmul": false,
+      "deterministic_algorithms": false
+    },
+    "pip_freeze_sha256": "23624fcb137a67edb845ac36fe826d0f3256dbb49ebb3383a2a67b5d4955b526"
+  },
+  "config": {
+    "preset": {
+      "id": "alpaca-qwen0.5b",
+      "title": "Alpaca instruction following, Qwen2.5-0.5B + LoRA",
+      "task": "alpaca",
+      "model": "Qwen/Qwen2.5-0.5B",
+      "objective": "sft",
+      "max_seq_length": 512,
+      "max_steps": 300,
+      "batch_size": 4,
+      "grad_accum": 4,
+      "learning_rate": 0.0002,
+      "eval_rows": 300,
+      "max_new_tokens": 0,
+      "lora_r": 16,
+      "lora_alpha": 32,
+      "gradient_checkpointing": false,
+      "train_rows": null,
+      "precision": null,
+      "label_masking": true,
+      "lora_dropout": 0.05,
+      "few_shot_k": 0,
+      "few_shot_max_chars": 600,
+      "num_beams": 1,
+      "length_penalty": 1.0,
+      "no_repeat_ngram_size": 0,
+      "eval_split": "validation",
+      "unique_mr": false,
+      "lora_targets": null,
+      "est_minutes_t4": "MEASURED 6.0 min on a T4 (first run)",
+      "notes": "Held-out loss / perplexity on 300 unseen examples, base vs tuned (no generation scoring)."
+    },
+    "resolved": {
+      "schema_version": 2,
+      "project": {
+        "name": "infinitune-run",
+        "output_dir": "./output/run",
+        "checkpoint_dir": null
+      },
+      "model": {
+        "name": "Qwen/Qwen2.5-0.5B",
+        "task_type": "CAUSAL_LM",
+        "precision": "auto",
+        "max_seq_length": 512,
+        "device": null,
+        "revision": null,
+        "trust_remote_code": false
+      },
+      "lora": {
+        "r": 16,
+        "alpha": 32,
+        "dropout": 0.05,
+        "bias": "none",
+        "target_modules": "all-linear"
+      },
+      "dataset": {
+        "name": "inline",
+        "config_name": null,
+        "split": "train",
+        "eval_split": null,
+        "data_files": null,
+        "column_mapping": null,
+        "label_map": null,
+        "shuffle": true,
+        "shuffle_seed": 42,
+        "holdout": null
+      },
+      "preprocessing": {
+        "prompt_template": "{{ input }}",
+        "response_template": " {{ target }}",
+        "hash_column": "input"
+      },
+      "data": {
+        "ingestion": null,
+        "preprocessing": null,
+        "filtering": null
+      },
+      "kafka": {
+        "bootstrap_servers": [
+          "localhost:9092"
+        ],
+        "training_topic": "training-data",
+        "lora_updates_topic": "lora-updates",
+        "integrity": "sha256",
+        "enable_lora_streaming": false,
+        "producer_send_interval": 0.1,
+        "consumer_group_trainer": "trainer-group",
+        "consumer_group_inference": "inference-api-group",
+        "client": null
+      },
+      "training": {
+        "test_mode": true,
+        "batch_size": 4,
+        "gradient_accumulation_steps": 4,
+        "gradient_checkpointing": false,
+        "learning_rate": 0.0002,
+        "max_steps": 300,
+        "logging_steps": 7,
+        "autocast": true,
+        "weight_push_interval": 60.0,
+        "bf16": null,
+        "fp16": null,
+        "lr_scheduler": {
+          "type": "cosine_with_warmup",
+          "warmup_steps": 15,
+          "min_lr_ratio": 0.01,
+          "T_max": 300
+        },
+        "save_checkpoints": {
+          "enabled": true,
+          "save_every_steps": 50,
+          "save_final": true
+        }
+      },
+      "inference": {
+        "host": "localhost",
+        "port": 5000,
+        "max_new_tokens": 64,
+        "do_sample": false,
+        "temperature": 0.7,
+        "top_p": 0.9
+      },
+      "evaluation": {
+        "mode": "auto",
+        "enabled": true,
+        "decoupled": true,
+        "strategy": "class_match",
+        "eval_interval": 75,
+        "eval_pool_size": 4000,
+        "eval_batch_size": "full_pool",
+        "verbose": false,
+        "answer_regex": null,
+        "answer_normalizer": null,
+        "other_label": "other",
+        "plotting": null,
+        "metrics": {
+          "compute_loss": true,
+          "compute_accuracy": true,
+          "compute_exact_match": true,
+          "compute_f1": true,
+          "compute_mcc": true,
+          "compute_kappa": true
+        }
+      },
+      "testing_strategy": null,
+      "objective": {
+        "type": "sft",
+        "response_only_logits": "auto",
+        "label_masking": true,
+        "truncation_side": "left_prompt"
+      },
+      "splits": {
+        "seed": 42,
+        "dev_frac": 0.02,
+        "test_frac": 0.0,
+        "min_eval": 8,
+        "max_eval": 500,
+        "max_bad_row_rate": 0.02
+      },
+      "fit": {
+        "budget_hours": 8.0,
+        "os_reserve_gb": 3.0,
+        "mode": "advise"
+      },
+      "privacy": {
+        "redact": false,
+        "retention_days": null
+      }
+    },
+    "seed": 42,
+    "eval_seed": 42,
+    "scorer_version": 2,
+    "config_hash": "38fc5dec81fcf7dc9aefb7e5164ea66473b1c07b7a0208499948fcf759573187",
+    "overrides": {},
+    "few_shot": {
+      "k": 0
+    },
+    "generation": {
+      "tuned": {},
+      "base": {},
+      "base_fewshot": null
+    }
+  },
+  "steps": {
+    "data": {
+      "train_rows": 4800,
+      "eval_rows": 300,
+      "train_rows_sha": "d37ac1862cea61e0",
+      "eval_rows_sha": "c0027ab4ff514d68"
+    },
+    "fit_check": {
+      "verdict": "RUNS",
+      "predicted_peak_gb": 14.482,
+      "usable_gb": 23.456,
+      "source": "static_estimate",
+      "headline": "This should run on this machine: it needs about 14.5 GB of the 23.5 GB available.",
+      "machine": "Linux 6.6.159+ \u00b7 x86_64 \u00b7 57 GB RAM (23.5 GB usable for training) \u00b7 NVIDIA L4 24 GB"
+    },
+    "train": {
+      "steps": 300,
+      "train_rows": 4704,
+      "first_loss": 1.2749184668064117,
+      "last_loss": 1.2907493263483047,
+      "mean_last10_loss": 1.4092416867613793,
+      "dev_loss": 1.5609114517768223,
+      "train_seconds": 275.01824794999993,
+      "tokens_per_second": 1380.7011092188877,
+      "peak_rss_gb": 2.362,
+      "peak_gpu_gb": 8.625,
+      "precision": "bf16",
+      "device": "cuda",
+      "gradient_checkpointing": false,
+      "trainable_params": 8798208
+    }
+  },
+  "run_id": "20261224-090642-alpaca-qwen0-5b-c047",
+  "evaluation": {
+    "n_eval_rows": 300,
+    "primary_metric": "neg_loss",
+    "tuned": {
+      "heldout_loss": {
+        "status": "ok",
+        "value": 1.3714650297909976,
+        "ci95": [
+          1.2982453733966242,
+          1.444684686185371
+        ],
+        "reason": null
+      },
+      "perplexity": {
+        "status": "ok",
+        "value": 3.941120326786288,
+        "ci95": null,
+        "reason": null
+      }
+    },
+    "base": {
+      "heldout_loss": {
+        "status": "ok",
+        "value": 1.5520668701827527,
+        "ci95": [
+          1.4742741164545101,
+          1.6298596239109953
+        ],
+        "reason": null
+      },
+      "perplexity": {
+        "status": "ok",
+        "value": 4.721218250353092,
+        "ci95": null,
+        "reason": null
+      }
+    },
+    "base_fewshot": null,
+    "paired_comparison": {
+      "delta_tuned_minus_base": 0.18060184039175511,
+      "ci95": [
+        0.15439443460231025,
+        0.21091332323290407
+      ],
+      "n": 300,
+      "higher_is_better": true
+    },
+    "paired_comparison_vs_fewshot": null,
+    "eval_seconds": {
+      "tuned": 21.056021225998848,
+      "base": 10.334081444998446,
+      "base_fewshot": null
+    },
+    "samples": [
+      {
+        "prompt": "Instruction: Describe an example of a time you used influence in a positive way\nResponse:",
+        "completion": " I recently had a team project at work where I had to influence my team members to complete the task in the most efficient way possible. I identified areas where our team could improve, and I constantly communicated and encouraged my teammates to stay focused and on track. I also sought feedback on how we could improve the process. Through my efforts, I managed to motivate my team to complete the project ahead of schedule while also maintaining high quality work. This helped to boost morale and foster collaboration between our team members. Everyone was very satisfied with the resulting outcome."
+      },
+      {
+        "prompt": "Instruction: Classify the following phrase \"I am so cold\":\nInput: I am so cold\nResponse:",
+        "completion": " This phrase is an expression of discomfort."
+      },
+      {
+        "prompt": "Instruction: Examine the differences between an LLC and a C-corporation.\nResponse:",
+        "completion": " An LLC and a C-corporation are two different legal structures used for businesses. \n\nLLCs are a type of pass-through entity, meaning that the owners of the business are taxed on the profits of the business without the business itself being taxed. LLCs also offer pass-through liability protection: the owners of the LLC are not personally liable for the debts and other risks of the business. \n\nC-corporations, on the other hand, are separate legal entities that are taxed on their own profits. Their shareholders are generally taxed separately on any profits they receive from the C-corporation. C-corporations offer greater flexibility when it comes to issuing stock and issuing dividends to shareholders. They also may be eligible for better tax rates. However, they come with double taxation: the corporation and the shareholders are both taxed on their profits."
+      },
+      {
+        "prompt": "Instruction: Make a list of 3 things to do to preserve the environment.\nResponse:",
+        "completion": " - Reduce water and energy usage\n- Recycle waste\n- Plant trees and other plants to build green spaces"
+      },
+      {
+        "prompt": "Instruction: Transform the sentence so that it uses direct quotations.\nInput: The speaker said that education was important.\nResponse:",
+        "completion": " The speaker said, \u201cEducation is important.\u201d"
+      }
+    ]
+  },
+  "wall_seconds": 333.0227646827698
+}

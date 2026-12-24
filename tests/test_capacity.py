@@ -1,6 +1,7 @@
 """Serving capacity estimator: memory arithmetic, the rate at a latency SLO, calibration from a load-test sweep, the CLI, and the whole load-test
 study run on the SIMULATED engine (no model; its numbers test the plumbing, they are not measurements)."""
 
+import functools
 import json
 
 import pytest
@@ -151,8 +152,10 @@ def test_load_study_without_adapters_records_the_failure(tmp_path):
     assert json.loads((tmp_path / "bench" / "loadtest" / "loadtest_result.json").read_text())["status"] == "error"
 
 
-def test_loadtest_cli_against_a_running_server_then_capacity_calibrates_from_its_output(tmp_path):
+def test_loadtest_cli_against_a_running_server_then_capacity_calibrates_from_its_output(tmp_path, monkeypatch):
     from typer.testing import CliRunner
+
+    from infinitune.serve import loadtest as L
     from infinitune.cli import app
     from infinitune.serve import AdapterRouter, create_serving_app
     from infinitune.serve.local_server import BackgroundServer
@@ -161,6 +164,8 @@ def test_loadtest_cli_against_a_running_server_then_capacity_calibrates_from_its
     be = SimBackend(p, adapters=["v1"])
     out = tmp_path / "sweep.json"
     slo = 5000                                  # this checks the CLI hand-over, not speed: the simulated answer takes about 20 ms, but busy CI machines have added more than 700 ms
+    # the same for the load generator's own lag: on a busy CI machine it sent requests 164 ms late, which rightly makes a level "inconclusive" in a real study
+    monkeypatch.setattr(L, "LoadSpec", functools.partial(L.LoadSpec, max_lag_ms=slo))
     try:
         with BackgroundServer(create_serving_app(be, AdapterRouter("v1"))) as srv:
             r = CliRunner().invoke(app, ["loadtest", srv.url, "--model", "v1", "--levels", "4,8,200", "--duration", "1.5", "--warmup", "0.3", "--max-tokens", "8",

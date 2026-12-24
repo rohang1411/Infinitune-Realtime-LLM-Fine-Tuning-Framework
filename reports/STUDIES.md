@@ -122,3 +122,103 @@ Verdict: **NOT POSSIBLE ON THIS DATA**.
 | TRAVEL | 0.413 | 0.169 | 0.164 | 2.4 | NOT POSSIBLE ON THIS DATA |
 
 Full report: `report.md` next to the result file.
+
+## Alpaca tuned vs base, pairwise judge with position swap: 2026-12-24 run-all, first Colab L4 run (code 26b1557); invalid e2e_repro and flawed loadtest left out [4ef74e053954a4b9](studies/4ef74e053954a4b9/alpaca_judge_result.json)
+
+Hardware NVIDIA L4; code `26b1557442b5f6b12b61acb2cf2945c79f145477`; status ok; wall 540 s.
+
+Verdict: **BASE BETTER**.
+
+| prompts | tuned wins | base wins | ties | inconsistent | tuned share of decisive [95% CI] | position consistency | verdict |
+|---|---|---|---|---|---|---|---|
+| 200 | 54 | 80 | 17 | 49 | 0.403 [0.324, 0.488] | 0.76 | BASE BETTER |
+
+Full report: `report.md` next to the result file.
+
+## Classical baselines (TF-IDF + logistic regression) against the tuned runs: 2026-12-24 run-all, first Colab L4 run (code 26b1557); invalid e2e_repro and flawed loadtest left out [d6cd7a533d0beb15](studies/d6cd7a533d0beb15/baselines_result.json)
+
+Hardware NVIDIA L4; code `26b1557442b5f6b12b61acb2cf2945c79f145477`; status ok; wall 548 s.
+
+No automatic verdict; read the table with the report.
+
+| system and test set | n | accuracy | macro-F1 |
+|---|---|---|---|
+| IMDb lr_same_16000_rows on eval_1000 | 1000 | 0.912 | 0.912 |
+| IMDb lr_same_16000_rows on full_test | 25000 | 0.899 | 0.899 |
+| IMDb lr_all_25000_rows on eval_1000 | 1000 | 0.921 | 0.921 |
+| IMDb lr_all_25000_rows on full_test | 25000 | 0.906 | 0.906 |
+| HuffPost P1_trained_on_2012 on 2012 | 600 | 0.738 | 0.644 |
+| HuffPost P1_trained_on_2012 on 2017 | 600 | 0.345 | 0.339 |
+| HuffPost P2_trained_on_2016 on 2012 | 600 | 0.398 | 0.381 |
+| HuffPost P2_trained_on_2016 on 2017 | 600 | 0.600 | 0.487 |
+
+Full report: `report.md` next to the result file.
+
+## Adapter propagation latency over many promotions: 2026-12-24 run-all, first Colab L4 run (code 26b1557); invalid e2e_repro and flawed loadtest left out [2f811bdb52effcba](studies/2f811bdb52effcba/propagation_result.json)
+
+Hardware NVIDIA L4; code `26b1557442b5f6b12b61acb2cf2945c79f145477`; status ok; wall 1 s.
+
+Verdict: **PASS**.
+
+| phase (seconds) | p50 | p95 | max |
+|---|---|---|---|
+| transport | 8.74 | 8.87 | 8.92 |
+| load | 1.39 | 1.68 | 1.89 |
+| end to end | 10.15 | 10.44 | 10.64 |
+
+Full report: `report.md` next to the result file.
+
+## Continual learning on a clean stream: frozen, yearly, continual, gated: 2026-12-24 run-all, first Colab L4 run (code 26b1557); invalid e2e_repro and flawed loadtest left out [26db22aa93c4b313](studies/26db22aa93c4b313/clean_stream_result.json)
+
+Hardware NVIDIA L4; code `26b1557442b5f6b12b61acb2cf2945c79f145477`; status ok; wall 4 s.
+
+Verdict: **K1 DOES NOT HOLD**.
+
+| arm | per seed | mean | promotions per seed |
+|---|---|---|---|
+| A_no_gate | 75.1 / 75.6 / 75.5 | 75.4 | 23 / 23 / 23 |
+| C_two_set | 69.1 / 67.6 / 66.9 | 67.9 | 1 / 1 / 1 |
+| D_fresh_only | 72.6 / 74.0 / 73.5 | 73.4 | 5 / 7 / 8 |
+| S_frozen | 69.1 / 67.6 / 66.9 | 67.9 | 1 / 1 / 1 |
+| Y_yearly | 72.9 / 73.5 / 72.9 | 73.1 | 5 / 5 / 5 |
+
+Full report: `report.md` next to the result file.
+
+## Fit checker memory estimate against measured peaks (held-out configs): 2026-12-24 run-all, first Colab L4 run (code 26b1557); invalid e2e_repro and flawed loadtest left out [894655ef725559d9](studies/894655ef725559d9/fit_accuracy_result.json)
+
+Hardware NVIDIA L4; code `26b1557442b5f6b12b61acb2cf2945c79f145477`; status ok; wall 304 s.
+
+Verdict: **FAIL**.
+
+| set | config | status | predicted GB | calibrated GB | measured GB | error raw | error calibrated |
+|---|---|---|---|---|---|---|---|
+| calibration | gpt2-medium fp16 seq256 mb4 r8 | ok | 3.34 | - | 3.88 | - | - |
+| calibration | Qwen2.5-0.5B bf16 seq256 mb4 r8 | ok | 5.34 | - | 4.72 | - | - |
+| calibration | Qwen2.5-0.5B bf16 seq512 mb2 r16 | ok | 4.11 | - | 3.38 | - | - |
+| calibration | gpt2-medium fp16 seq512 mb8 r16 | ok | 7.36 | - | 11.38 | - | - |
+| held_out | Qwen2.5-0.5B bf16 seq1024 mb4 r16 | ok | 9.58 | 9.81 | 8.00 | 0.198 | 0.226 |
+| held_out | Qwen2.5-0.5B bf16 seq1024 mb8 r32 ckpt | ok | 4.56 | 4.67 | 3.31 | 0.381 | 0.414 |
+| held_out | gpt2-medium fp16 seq768 mb4 r64 | ok | 6.14 | 6.28 | 8.89 | 0.310 | 0.294 |
+| held_out | Qwen2.5-1.5B bf16 seq512 mb2 r16 | ok | 8.65 | 8.86 | 7.58 | 0.141 | 0.168 |
+| held_out | Qwen2.5-1.5B bf16 seq1024 mb4 r16 ckpt | ok | 6.02 | 6.16 | 4.52 | 0.332 | 0.364 |
+| held_out | distilgpt2 fp16 seq512 mb16 r8 | ok | 3.86 | 3.96 | 5.10 | 0.242 | 0.224 |
+| oom | Qwen2.5-3B fp32 seq2048 mb16 r64 | error | 208.59 | - | - | - | - |
+
+Full report: `report.md` next to the result file.
+
+## GSM8K scorer calibration against lm-eval-harness: 2026-12-24 run-all, first Colab L4 run (code 26b1557); invalid e2e_repro and flawed loadtest left out [4b44f87277c2404c](studies/4b44f87277c2404c/gsm8k_calibration_result.json)
+
+Hardware NVIDIA L4; code `26b1557442b5f6b12b61acb2cf2945c79f145477`; status ok; wall 1321 s.
+
+No automatic verdict; read the table with the report.
+
+| scoring | accuracy | n |
+|---|---|---|
+| project | 0.368 | 1319 |
+| strict | 0.362 | 1319 |
+| flexible | 0.368 | 1319 |
+| oracle | 0.446 | 1319 |
+| lm_eval strict-match | 0.345 | 1319 |
+| lm_eval flexible-extract | 0.354 | 1319 |
+
+Full report: `report.md` next to the result file.

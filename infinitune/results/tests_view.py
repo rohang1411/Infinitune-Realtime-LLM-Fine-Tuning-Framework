@@ -120,10 +120,15 @@ def _latest(rows: List[Row]) -> List[Row]:
     return list(best.values())
 
 
-def _eval_runs(tables: Tables, task: str) -> Any:
+def _full_size(tables: Tables, task: str) -> List[Row]:
+    return [r for r in tables.get("finetune_runs", []) if r.get("task") == task and not r.get("quick") and r.get("protocol") == "v2" and _num(r.get("tuned")) is not None]
+
+
+def _eval_runs(tables: Tables, task: str, preset: Optional[str] = None) -> Any:
     """The full-size runs of the newest protocol as ``(comparable, others)``: those scored like the newest default run (same test items,
-    same scorer), and those that were not. A configuration made only of the second kind is shown, but never compared."""
-    rows = [r for r in tables.get("finetune_runs", []) if r.get("task") == task and not r.get("quick") and r.get("protocol") == "v2" and _num(r.get("tuned")) is not None]
+    same scorer), and those that were not. A configuration made only of the second kind is shown, but never compared. ``preset`` keeps
+    a test to one model: runs of a larger model on the same task are a different experiment and must not be averaged in."""
+    rows = [r for r in _full_size(tables, task) if preset is None or r.get("preset") in (None, preset)]
     defaults = [r for r in rows if r.get("config_key") == "default"]
     if not defaults:
         return [], []
@@ -138,10 +143,39 @@ def _triple(r: Row, name: str) -> Optional[List[Optional[float]]]:
     return None if _num(r.get(name)) is None else [r.get(name), r.get(name + "_lo"), r.get(name + "_hi")]
 
 
+def _larger_models(tables: Tables, task: str, preset: Optional[str], kind: str) -> Dict[str, Optional[str]]:
+    """What the other models tried on the same task did. ``larger`` is set only when none of them beat its prompted starting point."""
+    of: Dict[str, List[Row]] = {}
+    for r in _full_size(tables, task):
+        if preset and r.get("preset") not in (None, preset) and r.get("config_key") == "default":
+            of.setdefault(r["preset"], []).append(r)
+    said, gained, used = [], False, []
+    for name in sorted(of):
+        runs = _latest(of[name])
+        before, after = _mean([_num(r.get("base_fewshot")) for r in runs]), _mean([_num(r.get("tuned")) for r in runs])
+        lows = [_num(r.get("delta_fewshot_lo")) for r in runs]
+        if before is None or after is None or any(x is None for x in lows):
+            return {"larger": None, "larger_rows": []}
+        gained = gained or all(x > 0 for x in lows)
+        said.append(f"{runs[0].get('model_label') or name} scored {fmt(before, kind)} prompted and {fmt(after, kind)} fine-tuned")
+        used += runs
+    return {"larger": ". ".join(said) + "." if said and not gained else None, "larger_rows": used}
+
+
+def _judged(defn: Row, tables: Tables, seeds: set) -> Optional[Row]:
+    """A judge model's comparison of the two answers, when the test names one and a reliable result for one of its runs is loaded."""
+    spec = defn.get("judge") or {}
+    where = spec.get("where") or {}
+    rows = [r for r in tables.get(spec.get("table", ""), []) if all(r.get(k) == v for k, v in where.items()) and r.get("reliable") and r.get("seed") in seeds and r.get("decisive")]
+    return rows[-1] if rows else None
+
+
 def build_eval(defn: Row, tables: Tables, references: Row, setting_labels: Dict[str, str]) -> Row:
     metric = defn.get("metric") or {}
     kind = metric.get("format", "dec3")
-    runs, others = _eval_runs(tables, (defn.get("match") or {}).get("task", defn["id"]))
+    match = defn.get("match") or {}
+    task, preset = match.get("task", defn["id"]), match.get("preset")
+    runs, others = _eval_runs(tables, task, preset)
     default = sorted((r for r in runs if r.get("config_key") == "default"), key=lambda r: r.get("seed") or 0)
     if not default:
         return _result(why="no full-size run of the current protocol")
@@ -239,11 +273,27 @@ def build_eval(defn: Row, tables: Tables, references: Row, setting_labels: Dict[
     cited = [references[k] for k in published.get("refs", []) if k in references]
     said = fill(published.get("text", ""), {k: fmt(references[k]["value"], references[k].get("format", "dec3")) for k in published.get("refs", []) if k in references})
     dates = [str(r.get("ingested_at"))[:10] for r in runs if r.get("ingested_at")]
-    return _result(verdict, why, one_run=len(default) == 1, values=values, bars=[b for b in bars if b], rows=everything + simple_rows,
+
+    larger = _larger_models(tables, task, preset, kind)
+    values["larger"] = larger["larger"]
+    bars = [b for b in bars if b]
+    caption = f"{metric.get('label')}, " + (f"average of {len(default)} runs" if many else "one run")
+    one_run = len(default) == 1
+    judged = _judged(defn, tables, seeds)
+    if judged:          # a direct comparison of the answers outranks the indirect measure
+        won, lost, decided = judged["tuned_wins"], judged["base_wins"], judged["decisive"]
+        verdict = {"TUNED BETTER": "clear_gain", "BASE BETTER": "clear_loss"}.get(judged.get("verdict"), "no_clear_change")
+        why = f"a judge model preferred the fine-tuned answer in {won} of {decided} decided comparisons (95% interval of the share {fmt(judged.get('lo'), 'percent')} to {fmt(judged.get('hi'), 'percent')})"
+        values.update({"judge_tuned": str(won), "judge_base": str(lost), "judge_inconsistent": str(judged["inconsistent"]) if judged.get("inconsistent") else None,
+                       "judge_prompts": str(judged["prompts"]), "loss_fell": "1" if tuned is not None and prompted is not None and tuned < prompted else None})
+        bars = [_bar("prompt", "Before training", lost / decided, "percent", [judged], text=_count(lost, decided)),
+                _bar("tuned", "Fine-tuned", won / decided, "percent", [judged], text=_count(won, decided))]
+        caption, one_run = f"How often the judge preferred each answer, of {decided} pairs it decided", True
+    return _result(verdict, why, one_run=one_run, values=values, bars=bars, rows=everything + simple_rows + larger["larger_rows"] + ([judged] if judged else []), judged=bool(judged),
                    n_items=default[0].get("n"), eval_sha=default[0].get("eval_sha"), scorer_version=default[0].get("scorer_version"),
                    configs=configs, runs=run_map, against_simple=against_simple,
                    published={"text": said, "sources": sorted({c["source"] for c in cited})} if said else None, newest_result=max(dates) if dates else None,
-                   caption=f"{metric.get('label')}, " + (f"average of {len(default)} runs" if many else "one run"))
+                   caption=caption)
 
 
 # ---------------------------------------------------------------------------------------------------------- safety check, stream, delivery, speed
@@ -313,8 +363,76 @@ def build_stream(defn: Row, tables: Tables) -> Row:
                    caption=f"{(defn.get('metric') or {}).get('label')}, " + ("one run" if n_runs == 1 else f"{n_runs} runs"))
 
 
+def build_drift(defn: Row, tables: Tables) -> Row:
+    """Continual updating against never updating, on an undamaged stream. The registered predictions decide the verdict."""
+    every = tables.get("drift_arms", [])
+    if not every:
+        return _result(why="no clean-stream result")
+    prereg = max(sorted({str(r.get("prereg")) for r in every}), key=lambda p: len({r.get("seed") for r in every if str(r.get("prereg")) == p}))
+    of = lambda name: [r for r in tables.get(name, []) if str(r.get("prereg")) == prereg]
+    arms, hyps = of("drift_arms"), of("drift_hypotheses")
+    policies = defn.get("policies") or {}
+    updated, frozen, strict, recent = (defn.get(k) for k in ("updated", "frozen", "strict", "recent"))
+    by_arm = {a: [r for r in arms if r.get("arm") == a and _num(r.get("served_acc")) is not None] for a in {r.get("arm") for r in arms}}
+    served = {a: _mean([r["served_acc"] for r in rs]) for a, rs in by_arm.items()}
+    seeds = sorted({r.get("seed") for r in by_arm.get(updated, [])}, key=str)
+    pair = f"{updated}-{frozen}"
+    leads = [r for r in of("drift_diffs") if r.get("pair") == pair and _num(r.get("diff")) is not None]
+    posthoc = [r for r in of("drift_posthoc") if r.get("pair") == pair]
+    if len(posthoc) == len(seeds):          # intervals that resample whole headlines: the report's treat overlapping windows as independent, so they are too narrow
+        lows = [_num(r.get("lo")) for r in posthoc]
+    else:
+        lows = [_num(r.get("lo")) for r in leads]
+    primary = next((h for h in hyps if h.get("primary")), None)
+    held, decided = sum(1 for h in hyps if h.get("holds")), [h for h in hyps if h.get("holds") is not None]
+    if not primary or len(decided) < len(hyps) or served.get(updated) is None or served.get(frozen) is None or len(leads) != len(seeds):
+        verdict, why = "not_measured", "no decided prediction, or a run is missing"
+    elif primary["holds"]:
+        verdict, why = "clear_gain", f"the main prediction held; {held} of {len(hyps)} held"
+    elif all(x is not None and x > 0 for x in lows):
+        verdict, why = "below_target", f"the main prediction failed although the lead is above zero in every run; {held} of {len(hyps)} predictions held"
+    else:
+        verdict, why = "no_clear_change", f"the main prediction failed; {held} of {len(hyps)} held"
+
+    pts = lambda xs, f: fmt_diff(f(xs), "percent") if xs else None
+    gaps = [r["diff"] for r in leads]
+    equal = [r["diff_categories_equal"] for r in posthoc if _num(r.get("diff_categories_equal")) is not None]
+    first, last = _mean([_num(r.get("old_news_first")) for r in posthoc]), _mean([_num(r.get("old_news_last")) for r in posthoc])
+    target = re.search(r">=\s*(\d+) points", str((primary or {}).get("rule") or ""))
+    costs = [-r["diff"] for r in of("drift_diffs") if r.get("pair") == f"{recent}-{updated}" and _num(r.get("diff")) is not None]
+    values = {"updated": fmt(served.get(updated), "percent"), "frozen": fmt(served.get(frozen), "percent"), "strict": fmt(served.get(strict), "percent"),
+              "lead_min": pts(gaps, min), "lead_max": pts(gaps, max), "target": f"{target.group(1)} points" if target else None,
+              "held": str(held), "total": str(len(hyps)) if hyps else None,
+              "equal_min": pts(equal, min), "equal_max": pts(equal, max),
+              "mix_heavy": "1" if equal and gaps and statistics.fmean(equal) < 0.6 * statistics.fmean(gaps) else None,
+              "old_start": fmt(first, "percent"), "old_end": fmt(last, "percent"), "forgets": "1" if first is not None and last is not None and last < first - 0.05 else None,
+              "strict_stuck": "1" if served.get(strict) is not None and served.get(frozen) is not None and abs(served[strict] - served[frozen]) < 1e-9 else None,
+              "recent_cost_min": pts(costs, min) if costs and min(costs) > 0 else None, "recent_cost_max": pts(costs, max) if costs and min(costs) > 0 else None}
+    bars = [_bar({updated: "tuned", frozen: "simple"}.get(a, "prompt"), label, served.get(a), "percent", by_arm.get(a, []), len(by_arm.get(a, []))) for a, label in policies.items()]
+    return _result(verdict, why, one_run=len(seeds) == 1, values=values, bars=[b for b in bars if b], rows=arms + hyps + leads + posthoc,
+                   n_items=next((r.get("n_checks") for r in arms), None),
+                   caption=f"{(defn.get('metric') or {}).get('label')}, " + ("one run" if len(seeds) == 1 else f"{len(seeds)} runs"))
+
+
+def _delivery_runs(tables: Tables) -> Any:
+    """``(runs, timing)``: every live run on real data once, and the delivery-timing result if there is one. The same run can be saved in
+    more than one file (a zip holds the live folder and a copy of it): the versions it served identify it. A timing result whose own run
+    is not among the loaded files counts as a run of its own."""
+    runs: Dict[Any, Row] = {}
+    for i, r in enumerate(r for r in tables.get("live_runs", []) if r.get("evidence") != "toy" and r.get("checks_total")):
+        key = (r.get("served_versions"), r.get("decisions_compared"), r.get("digests_compared")) if r.get("served_versions") else i
+        if key not in runs or runs[key].get("answers") is None:
+            runs[key] = r
+    out = list(runs.values())
+    timing = next(iter(tables.get("propagation", [])), None)
+    if timing and timing.get("checks_total") and not any((r.get("answers"), r.get("failed_answers")) == (timing.get("requests"), timing.get("failed")) for r in out):
+        out.append({"run": "delivery timing", "checks_passed": timing.get("checks_passed"), "checks_total": timing.get("checks_total"), "answers": timing.get("requests"),
+                    "failed_answers": timing.get("failed"), "approved": timing.get("swaps"), "passed": timing.get("passed"), "_src": timing.get("_src")})
+    return out, timing
+
+
 def build_delivery(defn: Row, tables: Tables) -> Row:
-    runs = [r for r in tables.get("live_runs", []) if r.get("evidence") != "toy" and r.get("checks_total")]
+    runs, timing = _delivery_runs(tables)
     if not runs:
         return _result(why="no run on real data")
     checks_k, checks_n = sum(r.get("checks_passed") or 0 for r in runs), sum(r.get("checks_total") or 0 for r in runs)
@@ -324,13 +442,15 @@ def build_delivery(defn: Row, tables: Tables) -> Row:
     ok = all(r.get("passed") for r in runs) and checks_k == checks_n
     compared = sum(r.get("decisions_compared") or 0 for r in runs)
     values = {"answers": fmt(answers, "int"), "answered": fmt(answered, "int"), "checks_passed": str(checks_k), "checks_total": str(checks_n),
-              "one_swap": "1" if sum(r.get("approved") or 0 for r in runs) == 1 else None,
+              "one_swap": "1" if not timing and sum(r.get("approved") or 0 for r in runs) == 1 else None,
+              "swaps": fmt((timing or {}).get("swaps"), "int"),
+              **{k: f"{timing[f]:.1f} seconds" if timing and _num(timing.get(f)) is not None else None for k, f in (("delay_typical", "p50_s"), ("delay_slow", "p95_s"), ("delay_send", "send_p50_s"))},
               "decisions_compared": fmt(compared, "int") if compared else None,
               "decisions_identical": fmt(sum(r.get("decisions_identical") or 0 for r in runs), "int") if compared else None}
     bars = [_bar("tuned", "Requests answered", answered / answers, "percent", runs, len(runs), _count(answered, answers)) if answers else None,
             _bar("tuned", "Checks passed", checks_k / checks_n, "percent", runs, len(runs), _count(checks_k, checks_n))]
     return _result("checks_passed" if ok else "clear_loss", f"{checks_k} of {checks_n} checks passed in {len(runs)} run(s) on real data", one_run=len(runs) == 1,
-                   values=values, bars=[b for b in bars if b], rows=runs, caption=(defn.get("metric") or {}).get("label"))
+                   values=values, bars=[b for b in bars if b], rows=runs + ([timing] if timing else []), caption=(defn.get("metric") or {}).get("label"))
 
 
 def build_speed(defn: Row, tables: Tables) -> Row:
@@ -352,13 +472,17 @@ def build_speed(defn: Row, tables: Tables) -> Row:
     pct = lambda x: f"{x * 100:.0f}%"
     values = {"ratio_min": pct(min(ratios)), "ratio_max": pct(max(ratios)), "n_settings": str(len(rows)), "rounds": str(rounds) if rounds else None,
               "mem_min": pct(min(mem)) if mem else None, "mem_max": pct(max(mem)) if mem else None}
+    fit = next(iter(tables.get("fit_accuracy", [])), None)
+    limit = _num(defn.get("fit_limit"))
+    missed = fit is not None and fit.get("met") is False and _num(fit.get("median_rel_error")) is not None and limit is not None
+    values.update({"fit_error": pct(fit["median_rel_error"]) if missed else None, "fit_limit": pct(limit) if missed else None})
     chart = rows[0]
     ref_rows = [r for r in all_rows if r.get("system") == reference and r.get("study") == chart.get("study") and r.get("preset") == chart.get("preset")]
     names = defn.get("system_labels") or {}
     bars = [_bar("tuned", names.get("system", str(system)), _num(chart.get("tokens_per_s")), "int", [chart]),
             _bar("prompt", names.get("reference", str(reference)), _num(ref_rows[0].get("tokens_per_s")), "int", ref_rows) if ref_rows else None]
     return _result(verdict, f"speed against {reference} is {min(ratios):.2f} to {max(ratios):.2f}; equal means {lo:g} to {hi:g}", values=values,
-                   bars=[b for b in bars if b], rows=rows + ref_rows, caption=f"{(defn.get('metric') or {}).get('label')}, {chart.get('model_label')}")
+                   bars=[b for b in bars if b], rows=rows + ref_rows + ([fit] if missed else []), caption=f"{(defn.get('metric') or {}).get('label')}, {chart.get('model_label')}")
 
 
 # ---------------------------------------------------------------------------------------------------------- build
@@ -394,6 +518,8 @@ def build_tests(tables: Tables, registry: Row, strict: bool = False) -> List[Row
             res = build_gate(d, tables)
         elif kind == "stream":
             res = build_stream(d, tables)
+        elif kind == "clean_stream":
+            res = build_drift(d, tables)
         elif kind == "delivery":
             res = build_delivery(d, tables)
         elif kind == "speed":
@@ -434,7 +560,7 @@ def build_tests(tables: Tables, registry: Row, strict: bool = False) -> List[Row
             "n_items": res.get("n_items"), "eval_sha": res.get("eval_sha"), "scorer_version": res.get("scorer_version"),
             "configs": res.get("configs") or [], "runs": res.get("runs") or {}, "limits": list(d.get("limits") or []),
             "text": d.get("text") or {}, "against_simple": res.get("against_simple") or [], "published": res.get("published"), "not_shown": list(d.get("not_shown") or []),
-            "newest_result": res.get("newest_result"), "src": _srcs(res["rows"]),
+            "newest_result": res.get("newest_result"), "judged": bool(res.get("judged")), "src": _srcs(res["rows"]),
         })
     return out
 

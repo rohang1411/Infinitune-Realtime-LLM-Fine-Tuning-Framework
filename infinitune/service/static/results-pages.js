@@ -5,7 +5,7 @@
   var ITR = window.ITR, h = ITR.h, C = ITR.charts;
 
   var VERDICTS = { clear_gain: ["good", "\u25B2"], matched_by_simple: ["warn", "\u25C6"], no_clear_change: ["flat", "\u25CF"], proxy_only: ["flat", "\u25CF"],
-    clear_loss: ["bad", "\u25BC"], checks_passed: ["good", "\u25B2"], design_not_supported: ["bad", "\u25BC"], about_equal: ["flat", "\u25CF"], not_measured: ["none", "\u25CB"] };
+    clear_loss: ["bad", "\u25BC"], checks_passed: ["good", "\u25B2"], below_target: ["warn", "\u25C6"], design_not_supported: ["bad", "\u25BC"], about_equal: ["flat", "\u25CF"], not_measured: ["none", "\u25CB"] };
   var GROUPS = [["quality", "Does training make the model better?"], ["learning", "Can it keep learning safely?"], ["system", "Does the system hold up?"]];
   var ROLE_COLOR = { tuned: "tuned", prompt: "prompt", simple: "simple" };
 
@@ -46,7 +46,7 @@
     var hw = Object.keys(test.runs || {}).map(function (id) { return test.runs[id].hardware; }).filter(function (v, i, a) { return v && a.indexOf(v) === i; });
     var out = [];
     if (parts.length) out.push("Change by training, " + parts.join(", "));
-    if (test.n_items) out.push(test.n_items.toLocaleString("en-US") + (test.kind === "stream" ? " checks" : " test items"));
+    if (test.n_items) out.push(test.n_items.toLocaleString("en-US") + (test.kind === "stream" || test.kind === "clean_stream" ? " checks" : " test items"));
     if (hw.length) out.push(hw.join(", "));
     return out.join(" \u00b7 ");
   }
@@ -90,7 +90,7 @@
   }
   function head(test, level) {
     return [h(level, null, test.name), h("p", { class: "lede" }, test.summary), h("div", null, ITR.verdict(test)),
-      h("div", { class: "fig" }, h("p", { class: "cap" }, test.caption + (test.n_items && test.kind === "eval" ? ", " + test.n_items.toLocaleString("en-US") + " test items" : "")), ITR.testBars(test, true))];
+      h("div", { class: "fig" }, h("p", { class: "cap" }, test.caption + (test.n_items && test.kind === "eval" && !test.judged ? ", " + test.n_items.toLocaleString("en-US") + " test items" : "")), ITR.testBars(test, true))];
   }
   function meaning(test) {
     if (!test.points.length) return null;
@@ -187,7 +187,7 @@
     if (!test) return h("div", null, picker(null), h("h1", null, "No such test"), h("p", null, "The loaded results have no test called \u201c" + state.id + "\u201d."));
     var page = h("div", { class: "grow" }, picker(test.id));
     if (state.mode !== "advanced") {
-      var quick = [head(test, "h1"), meaning(test), test.kind === "eval" && test.verdict.key !== "not_measured" ? oneExample(test) : null,
+      var quick = [head(test, "h1"), meaning(test), test.kind === "eval" && !test.judged && test.verdict.key !== "not_measured" ? oneExample(test) : null,
         h("section", null, h("a", { class: "link", href: ITR.link("tests", test.id, { mode: "advanced" }) },
           test.kind === "eval" ? "See configurations, all answers and how this was measured" : "See the details and how this was measured"))];
       quick.forEach(function add(n) { if (Array.isArray(n)) n.forEach(add); else if (n) page.appendChild(n); });
@@ -220,7 +220,7 @@
       if (parts.length) rows.push(["Default settings", parts.join(", ")]);
       rows.push(["Runs", runs.length + " of the default settings, seeds " + uniq(function (r) { return r.seed; }).join(", ")]);
     }
-    if (test.n_items) rows.push([test.kind === "stream" ? "Checks per run" : "Test items", test.n_items.toLocaleString("en-US") + (test.eval_sha ? ", the same items in every run (" + test.eval_sha + ")" : "")]);
+    if (test.n_items) rows.push([test.kind === "stream" || test.kind === "clean_stream" ? "Checks per run" : "Test items", test.n_items.toLocaleString("en-US") + (test.eval_sha ? ", the same items in every run (" + test.eval_sha + ")" : "")]);
     var hw = uniq(function (r) { return r.hardware; }), mins = uniq(function (r) { return r.minutes; }), gb = uniq(function (r) { return r.peak_gpu_gb; }), code = uniq(function (r) { return r.code; });
     if (hw.length) rows.push(["Hardware", hw.join(", ")]);
     if (mins.length) rows.push(["Time per run", ITR.fmt(Math.min.apply(null, mins), "min") + (mins.length > 1 ? " to " + ITR.fmt(Math.max.apply(null, mins), "min") : "")]);

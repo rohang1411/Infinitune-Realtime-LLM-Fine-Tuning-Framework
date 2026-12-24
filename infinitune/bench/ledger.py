@@ -162,10 +162,15 @@ def rescore(ledger_dir: Path, task: str, reason: str) -> List[Dict[str, Any]]:
     donors: List[Tuple[Dict[str, Any], Dict[str, str], Dict[str, Any]]] = []
     version = T.scorer_version(task)
 
+    earlier = {c["entry_id"]: c for c in _lines(ledger_dir / CORRECTIONS) if c.get("task") == task}
+
     def note(e: Dict[str, Any], fields: Dict[str, Any], how: str) -> None:
         changed = {k: v for k, v in fields.items() if v != e.get(k)}
         if changed:
-            out.append({"entry_id": e["entry_id"], "task": task, "scorer_version": version, "reason": reason, "how": how, "fields": changed})
+            # A correction that comes out the same as before keeps the reason it was first made for: a later call for new runs must not rewrite it.
+            old = earlier.get(e["entry_id"])
+            why = old["reason"] if old and (old["fields"], old["scorer_version"]) == (changed, version) else reason
+            out.append({"entry_id": e["entry_id"], "task": task, "scorer_version": version, "reason": why, "how": how, "fields": changed})
 
     without = []
     for e in entries:

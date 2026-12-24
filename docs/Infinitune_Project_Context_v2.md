@@ -14,13 +14,13 @@
 
 v1 was a streaming LoRA fine-tuning demo (Kafka → trainer → live inference server) whose headline numbers were partly produced by code that did not run a model. v2 keeps that idea but wraps it in a **control plane**: a data layer that accepts messy input and says what it found, one chat-template/label-mask engine shared by training, evaluation and serving, a typed config, a run store with an event stream, a task-aware evaluation framework with a statistical promotion gate, a hardware **fit checker** that says *Runs / Tight / Won't run* before a download, a local web service and CLI, adapter export with integrity and compatibility checks, a feedback store, and an OpenAI-compatible serving layer with micro-batching and canary routing. Every number the system writes carries provenance, and a CI lint bans the patterns that fabricated results in v1.
 
-**Where it stands (2026-12-11):** training, evaluation and the promotion gate have run on a Colab Tesla T4 (results and what may be claimed: §0.1). Not yet run or not built: serving on real vLLM or llama.cpp, the load test, QLoRA/nf4, Apple-silicon, GRPO and MLX/Unsloth trainers; GGUF conversion is only planned unless llama.cpp is installed. See §12.
+**Where it stands (2026-12-24):** training, evaluation and the promotion gate have run on Colab T4 and L4 GPUs, the Kafka path has run end to end with 30 live adapter swaps, and two of the credibility tests answered "no" (results and what may be claimed: §0.1). Still open on a GPU: the gate operating curve, the E2E reproduction and the load test (one run-all notebook). Not built: GRPO and MLX/Unsloth trainers on real hardware; GGUF conversion is only planned unless llama.cpp is installed. See §12.
 
 ---
 
-## 0.1 Results so far, and what can be claimed (as of 2026-12-12)
+## 0.1 Results so far, and what can be claimed (as of 2026-12-24)
 
-All GPU numbers come from one free Colab Tesla T4, except the gate-in-the-stream work (HuffPost, December 2026), which ran on a Colab L4. Sources: `reports/RESULTS.md` (benchmarks), `reports/STUDIES.md` (gate and speed studies), `reports/ledger/` and `reports/raw/` (original files with config, data fingerprints and environment).
+The 0.5B-and-smaller benchmarks, the gate and the speed studies ran on one free Colab Tesla T4; the HuffPost stream work and the run-all notebook (2026-12-24: larger models, credibility tests, delivery timing) ran on a Colab L4. Sources: `reports/RESULTS.md` (benchmarks), `reports/STUDIES.md` (gate and speed studies), `reports/ledger/` and `reports/raw/` (original files with config, data fingerprints and environment).
 
 **All of these results are on one page:** the Results dashboard (`infinitune ui`, then `/results`, or a single offline file from `infinitune results build reports --out results.html`; §4.17). It computes every number below from the raw files in `reports/` each time it loads, so it and this section must agree; a test (`tests/test_results_dashboard.py`) checks 26 of the headline numbers against the values written here and in `docs/GateStream_Results.md`.
 
@@ -37,6 +37,19 @@ All GPU numbers come from one free Colab Tesla T4, except the gate-in-the-stream
 | Tested codebase | 695 tests passed on 2026-12-10 (52 skipped, 4 failing only because the model hub was blocked in that container, §8.1); CI on Linux, macOS and Windows | A passing suite shows the code does what the tests check |
 | Found an evaluation bug that moved a headline number | right-truncation dropped the task cue: the same adapter scores 0.8265 that way and 0.9055 with left truncation (4,000 rows, §1.4) | |
 
+### Added by the first run-all run (MEASURED, Colab L4, 2026-12-24, code `26b1557`)
+
+Results in `reports/studies/`; the zip as downloaded is in `reports/raw/`. Two of its steps are left out of the record because they were wrong: `e2e_repro` read a cleaned corpus instead of the paper's original, and `loadtest` made 9 requests and under-counted output tokens. Both run again.
+
+- **Continual updating on a clean stream (HuffPost 2014 to 2017, Qwen2.5-0.5B + LoRA, seeds 51/52/53, 21 checks each).** Average accuracy of the served model: updated at every check 75.4%, updated only when better on recent news 73.4%, updated about once a year 73.1%, never updated 67.9%, two-set gate 67.9% (it promoted nothing after the first model). **The primary pre-registered hypothesis failed:** the lead over never updating is +6.1 / +7.9 / +8.6 points against the 10 required. K2 (recent-only gate within 2 points of no gate) failed (-2.6 / -1.5 / -2.0); K3 (better than yearly by 2) held. Checks made after seeing the result (`clean_stream_posthoc.py`, no rule changed): resampling whole headlines, the 95% intervals are [5.0, 7.2], [6.8, 9.1], [7.4, 9.7] (the report's intervals treat overlapping windows as independent and are too narrow); with every news category weighted equally the lead is only 2.6 / 3.0 / 3.8 points; accuracy on 2012-2013 news fell from about 85% to about 70%.
+- **Delivery over Kafka (one run, one machine):** 30 adapter swaps, publish to applied p50 10.2 s and p95 10.4 s (limit 15 s), of which 8.7 s is sending the 35 MB adapter; 2,390 answers, none failed; 10 of 10 delivery checks passed and 150 of 150 gate decisions matched the in-process run. Localhost, under 1 request per second: not a load test.
+- **Instruction answers, judged (phi-4, both orders, 200 held-out instructions, seed 42 adapter): the fine-tuned answers were judged worse.** Base preferred 80, tuned 54, 17 ties, 49 changed with the order; tuned share of decided pairs 0.40 [0.32, 0.49]; position consistency 0.76. One judge, one training run, no human check.
+- **GSM8K scorer:** agrees with the standard harness (project 36.8% against lm-eval 35.4% flexible, n=1,319), but the model maker's published 41.6% is not reproduced (our 4-example prompt is weaker).
+- **Memory estimator on held-out configurations: failed its 15% target** (median relative error 26%). It under-estimated GPT-2 medium in fp16 (7.4 GB against 11.4 GB measured) and over-estimated Qwen. All 10 "runs" answers were right.
+- **A classifier baseline for the drift:** TF-IDF + logistic regression trained on 2012 headlines falls from 73.8% on 2012 to 34.5% on 2017; trained on 2016 it gets 60.0% on 2017.
+
+Say it like this: "continual updating beat a frozen model by 6 to 9 points on a real news stream, short of the 10 I predicted in advance, and much of that lead is topic mix". Do not say the clean-stream test succeeded, and do not call the result real-time: each update covered about two months of news.
+
 ### Gate in the live stream (added 2026-12-12; status in `docs/GateStream_Results.md`)
 
 - **MEASURED, toy model and synthetic data only:** a real Kafka broker with the repository's own producer, trainer (gate inside) and inference server, and a client asking throughout: 10 of 10 delivery checks passed (every served version was the base or an approved one, no refused version reached the topic or a client, server adapter digest equals the registry digest), and the run agreed with the in-process run of the same seed on all 120 gate decisions and all 124 candidate adapters. This proves the plumbing. It says nothing about HuffPost, Qwen or how much accuracy the gate protects.
@@ -47,7 +60,7 @@ All GPU numbers come from one free Colab Tesla T4, except the gate-in-the-stream
 
 ### Mention only with the caveat attached
 
-- Alpaca (Qwen2.5-0.5B): held-out loss 1.376 (mean of 3 seeds) against 1.551 untuned. Zero-shot comparison only, and loss is not answer quality. **Not a headline:** lower loss shows the model learnt the dataset's wording, not that its answers are better. Test 10 (`cred-alpaca-judge`, a pairwise judge with the answer order swapped, §4.18) decides whether anything about answer quality can be said; until it has run, quote Alpaca only as "the pipeline also runs instruction tuning".
+- Alpaca (Qwen2.5-0.5B): held-out loss 1.376 (mean of 3 seeds) against 1.551 untuned, **but a judge model preferred the untuned answers** (80 to 54, above). Lower loss shows the model learnt the dataset's wording, not that its answers are better. Quote Alpaca only as "the pipeline also runs instruction tuning, and my judge test showed lower loss did not mean better answers".
 - Response-only output layer: 19% less peak memory and 31% more tokens/s, measured once, on CPU, DistilGPT-2, invented data (§6). It did not engage in the T4 speed comparison.
 
 ### Do not claim
@@ -57,8 +70,8 @@ All GPU numbers come from one free Colab Tesla T4, except the gate-in-the-stream
 - **"+29", "+48" or "+59.5 points on GSM8K".** These compared with an untuned score of 5-9% that was a scoring mistake: the untuned model gives its answer in words and then invents another question, and the scorer read a number from the invented one. Corrected on 2026-12-24 (scorer version 3, `reports/ledger/corrections.jsonl`); tuned and 4-shot scores did not change.
 - **Fine-tuning a language model is better than a simple classifier on IMDb.** It is not measurably better (test 2a, above).
 - IMDb "0% to 92%" (the base never answers in the expected format) or the 0.929 learning-rate variant (picked on the test rows).
-- Any serving speed, latency or QPS figure; vLLM, llama.cpp, TensorRT-LLM or Triton performance; QLoRA or 7B training; Apple-silicon support. None has run on real hardware.
-- An accurate memory estimator on GPUs: on the T4 it over-estimated peak memory by 1.5 to 2.9 times.
+- Any serving speed or QPS figure; vLLM, llama.cpp, TensorRT-LLM or Triton performance; 7B training; Apple-silicon support. None has a valid run on real hardware (the one PEFT load test was flawed). The only latency that may be quoted is the Kafka delivery time above, with "on one machine".
+- An accurate memory estimator on GPUs: the static estimate was 1.5 to 2.9 times too high on the first T4 runs, and after calibration it still missed held-out configurations by a median 26%, sometimes too low.
 - Any v1 headline number, any Kafka/streaming performance figure, or production use.
 
 ### Material for behavioural stories (facts, with where to check them)
@@ -420,7 +433,7 @@ Status: TESTED on CPU with invented or tiny data (`tests/test_bench.py`, 10 test
 
 **What it is.** Six tests built after a critical read of the results (Claude Doc "Infinitune: current results and pending tests"): (1) continual vs frozen vs yearly vs gated on a clean HuffPost stream (`clean_stream.py`, `experiment.py` design `clean`, a `schedule` policy type in `streaming/controller.py`, pre-registration `docs/ImplementationPlan/PREREG-clean-stream.md`), (2) TF-IDF baselines (`baselines.py`) and a GSM8K scorer calibration against lm-eval-harness (`gsm8k_calibration.py`), (3) a reproduction attempt of the LoRA paper's E2E number (`e2e_repro.py`, preset `e2e-lora-paper`, beam search, unique-MR multi-reference scoring), (4) the gate operating curve on unseen rows and a second dataset (`gate_curve.py`, preset `yelp-distilgpt2`), (5) adapter propagation latency over 20+ promotions (`propagation.py`, the Kafka stage's publishing policy is now a setting). Rules and run steps: `docs/ImplementationPlan/07_Credibility_Tests.md`. Each result carries a `summary_table`; `bench ingest` adds it to STUDIES.md.
 
-**Checks.** TESTED on tiny models: `tests/test_credibility_*.py`; the clean design plus propagation ran through a real KRaft broker on a toy model (`docs/evidence/toy_clean_kafka_smoke/`, toy numbers, not findings). **NOT RUN on a GPU or on the real data: all six tests.** No number from them exists yet.
+**Checks.** TESTED on tiny models: `tests/test_credibility_*.py`; the clean design plus propagation ran through a real KRaft broker on a toy model (`docs/evidence/toy_clean_kafka_smoke/`, toy numbers, not findings). **Status 2026-12-24:** tests 1, 2 and 5 have run on real data (results in §0.1); test 3's first run was invalid (wrong corpus) and test 4 has not run. Both are in the run-all notebook (`ImplementationPlan/10_Run_All.md`).
 
 **Added 2026-12-17 (tests 6 to 10 and two fixes; built and unit-tested, NOT RUN on a GPU or real data unless a line says otherwise).**
 - Test 6, larger models: campaign `scale` (`gsm8k-qwen1.5b` LoRA, `gsm8k-qwen3b-qlora`), with the notebook preflight checking both presets.
@@ -518,6 +531,7 @@ Read this narrowly: one run per cell, one small model (distilgpt2, 50k vocabular
 | T4 benchmarks | 4 tasks x 3 seeds and 12 ablations (`reports/RESULTS.md`) |
 | T4 promotion-gate study | 3 runs; margin 0.03 confirmed on a second seed (`reports/STUDIES.md`, §4.16) |
 | T4 training-speed study | 2 runs: without autocast 10% slower on Qwen2.5-0.5B; with autocast (now the default) on par on both models (§4.16) |
+| Run-all run on an L4 (2026-12-24) | 9 of 10 steps ended; two left out of the record as wrong; the rest in §0.1. Measurement audit and the alarms that now stop such runs: `ImplementationPlan/11_Measurement_Guards.md` |
 | Quickstart (`infinitune quickstart`) | Ran end-to-end on this machine in a scratch folder (not committed) |
 
 ### 8.1 Test totals
@@ -574,21 +588,21 @@ Run on 2026-12-10 (Python 3.13, CPU, after the load-test, capacity, TensorRT-LLM
 ## 12. NOT RUN / NOT IMPLEMENTED (complete list)
 
 **Never run on real hardware or services**
-- Apple-silicon/MPS/MLX runs, and any GPU other than one Colab T4 (gradient checkpointing was NOT enabled in the T4 runs, so that path is still untested on a GPU; bf16 and nf4 memory/speed are formulas, not measurements).
-- The fixed-QPS load test and capacity calibration on any GPU (`bench loadtest`; tested with a simulated engine only). No serving QPS, latency or QPS-per-GPU figure exists.
+- Apple-silicon/MPS/MLX runs, and any GPU other than Colab T4 and L4.
+- A valid fixed-QPS load test and capacity calibration on any GPU (`bench loadtest`). One PEFT half ran on 2026-12-24 with too few requests to count; the vLLM half and serving under adapter swaps have never finished. No serving QPS or QPS-per-GPU figure exists.
 - Capacity estimator accuracy on real hardware (tested against the simulator only).
 - TensorRT-LLM (`trtllm-serve`) and Triton (fake servers only; needs a Docker-capable NVIDIA machine).
 - Whisper transcription in `data ingest-media` (FFmpeg extraction ran on a generated clip; transcription used a stub).
-- Kafka paths (producer, trainer, inference) with the v2 packages; all SDE-1…6 suites.
-- Training runs on models larger than GPT-2 medium / Qwen2.5-0.5B (the 1.5B, 3B and 7B presets have not run); a full response-only vs full-logits training comparison on a GPU.
+- The v2 `infinitune serve` path fed from Kafka (the Kafka runs use the v1 producer, trainer and inference server with the gate inside); all SDE-1…6 suites.
+- The 7B preset (1.5B LoRA and 3B QLoRA have one seed each, 2026-12-24); a full response-only vs full-logits training comparison on a GPU.
 - The v1-era `benchmarks/` ablation, drift (ADWIN) and prequential-streaming suites (the code is real; no run was made). The benchmark-preset ablations are a different thing and have run (§4.16).
 - Hub push (dry-run only; never executed).
 - Real vLLM and llama.cpp servers (backends tested against a fake HTTP server only); real llama.cpp GGUF conversion (stub converters only).
 - The gate-cycle study has been run on the T4 and confirmed on a second seed (§4.16), on one model and dataset only; the training-speed study has two T4 runs on two small models; the serving and load-test studies have run on CPU with tiny models and fake engines only, and their T4 numbers do not exist yet.
-- A real LLM-judge call (the Alpaca pairwise judge of test 10 exists and is tested with a fake judge; it has never called the API), `lm-eval-harness` (wired in test 2b, not run), code execution for pass@k, or any shipped anchor set (the metrics aggregate caller-supplied results).
-- Tests 6, 7, 9 and 10 of §4.18 (larger models, fit-checker accuracy and the Mac runs, serving while adapters swap, Alpaca judge): built and unit-tested, never run on real data or a GPU. Test 8 (anchor-only damage) stopped at step 1: NOT POSSIBLE ON THIS DATA by its rule, so its GPU experiment is not built.
+- The optional Claude judge of test 10 (the open-weight judge ran); code execution for pass@k; any shipped anchor set (the metrics aggregate caller-supplied results).
+- Of tests 6 to 10 (§4.18): the Mac and Windows fit-checker runs (test 7, the GPU half ran) and serving while adapters swap (test 9). Test 8 (anchor-only damage) stopped at step 1: NOT POSSIBLE ON THIS DATA by its rule, so its GPU experiment is not built.
 
-- Five of the six credibility tests of §4.18 (all but the IMDb TF-IDF baseline, measured 2026-12-23; its HuffPost half is still not run): clean-stream continual learning, GSM8K calibration with lm-eval-harness, E2E paper reproduction, gate operating curve on Yelp and unseen IMDb rows, propagation latency over 20+ promotions: built and unit-tested, never run on real data or a GPU.
+- Of tests 1 to 5 (§4.18): the gate operating curve on Yelp and unseen IMDb rows (test 4), and the E2E paper reproduction on the original data (test 3).
 
 **Not implemented**
 - Classification-*head* objective (classification is done as constrained label generation); GRPO / online RL; base-model migration.
@@ -607,12 +621,11 @@ Run on 2026-12-10 (Python 3.13, CPU, after the load-test, capacity, TensorRT-LLM
 
 ## 13. Suggested next steps (in order)
 
-0. Finish the open T4 studies: `serving`, then `qlora`. Only numbers listed in §0.1 or `reports/` belong on a resume, with model, dataset, n, interval, baseline and hardware.
-1. Run the suite on a GPU machine; fix whatever breaks. (CI runs on every push on Linux, macOS and Windows.)
-1a. Run the `loadtest` campaign on a Colab T4 (PEFT and vLLM): it gives the first real maximum-QPS-at-SLO figures and calibrates the capacity estimator. Then repeat on a second GPU type to check the calibrated estimator out of sample.
-1b. On a Docker-capable NVIDIA machine, stand up `trtllm-serve` (or Triton with the TensorRT-LLM backend), fix the request fields if needed, and run `infinitune loadtest` against it.
-2. **Measure** peak memory and tokens/s on a larger model, one NVIDIA GPU (bf16 and nf4) and one Mac, with a held-out set of configs not used to tune the estimator; update the advisor's claims with those numbers.
-3. Re-run the v1 evaluator end to end on run10 with the truncation fix (`utils/eval_metrics_train.py`, `utils/eval_qualitative.py`) to confirm the fixed online evaluator reproduces the re-score, and re-check any other v1 metric that used right truncation.
-4. Repeat the gate study on a second model and dataset, with the margin fixed in advance and test rows not used to choose it.
-5. Stand up real vLLM and llama.cpp servers, run the backend tests against them, and **measure** throughput and swap latency; re-run the SDE suites.
-6. Run the Alpaca judge (test 10) once with real credentials; ship an anchor set. (Kafka offsets in checkpoints: done 2026-12-17.)
+0. Run the run-all notebook (`ImplementationPlan/10_Run_All.md`): gate operating curve, E2E reproduction on the original data, load test with PEFT and vLLM. Read the samples in the returned zip before quoting anything. Only numbers listed in §0.1 or `reports/` belong on a resume, with model, dataset, n, interval, baseline and hardware.
+1. Compare continual updating with the cheap alternatives on the same stream and save per-category scores: the frozen model with recent examples in its prompt or a topic-mix correction, a full yearly retrain, a rolling TF-IDF classifier, and continual updating with replay. Without this, the lead over a frozen model does not show that updating is the best way to stay current. Rules to be written and fixed before the run.
+2. Redesign the gate ("refuse only when shown worse", a larger fresh set, subtle damage) and pre-register it: the current one refuses most equal-quality updates.
+3. A sudden-change scenario, where the minutes between data and a served update matter; until then "real-time" is not supported.
+4. Serving at 7B with vLLM adapter swaps under load and with processes killed mid-swap; then a second GPU type for the capacity estimate.
+5. A forgetting suite, a second dataset and more seeds for the larger models.
+6. Fix the memory estimator for the fp16 under-estimate and re-test on configurations not used for the fix.
+7. Stand up `trtllm-serve` or Triton on a Docker-capable NVIDIA machine; ship an anchor set.
