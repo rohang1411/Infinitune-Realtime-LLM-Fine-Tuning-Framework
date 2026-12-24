@@ -64,6 +64,7 @@ def _gate_store_keep(store: Path) -> List[Path]:
     return keep
 
 
+VANISHED = ".vanished"                            # stands for a checkpoint that was there and could not be listed
 STREAM_USERS = {"clean_stream", "clean_kafka", "baselines"}     # the steps that read the prepared HuffPost streams; when all are finished the streams are left out
 
 
@@ -84,9 +85,11 @@ def _walk(base: Path, finished: bool, out: List[Path]) -> None:
                 continue
             if n == "checkpoints":
                 got: List[Path] = []
+                seen = False
                 for attempt in range(0 if finished else 20):          # the trainer may replace the checkpoint while it is being listed: then list the one that replaced it
                     got = []
                     dirs = _checkpoint_dirs(p)
+                    seen = seen or bool(dirs)
                     for d in dirs:
                         _walk(d, finished, got)
                     if got and all(d.is_dir() for d in dirs):
@@ -94,6 +97,8 @@ def _walk(base: Path, finished: bool, out: List[Path]) -> None:
                     if not dirs and attempt >= 4:                     # nothing whole in five looks: there is none yet. One look is not enough, the old one can go before the new one is listed
                         break
                     time.sleep(0.01)
+                if seen and not got:                                  # there was a checkpoint, and every look lost it to the next one: never leave it out in silence
+                    got = [p / VANISHED]                              # does not exist, so make() writes the zip again
                 out += got
             elif n == "gate_store":
                 for store in ([] if finished else sorted(p.iterdir())):

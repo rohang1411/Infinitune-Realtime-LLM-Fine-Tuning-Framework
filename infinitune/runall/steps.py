@@ -366,7 +366,8 @@ def _need_first_seed(ctx: Ctx) -> Optional[str]:
 
 
 def all_steps() -> List[Step]:
-    """In order of value, so whatever a shortened session finished is what matters most. ``clean_stream`` prepares the data two others need; ``loadtest`` is last because it installs vLLM."""
+    """In order of value, so whatever a shortened session finished is what matters most. ``clean_stream`` prepares the data two others need. ``loadtest`` comes before the two tests that train for
+    hours: an alarm ends the whole run, those two are where one is most likely, and this way an alarm there does not cost the load test too."""
     return [
         Step("clean_stream", "Does continual training beat a frozen model on real drifting news? (3 seeds)", 3.0, 7.0, _clean("gate-stream-clean"), _judge_clean, warnings=_warn_clean, headline=_head_clean,
              reports=("work/results/report.md",)),
@@ -377,6 +378,8 @@ def all_steps() -> List[Step]:
              reports=_reports()),
         Step("gsm8k", "Our GSM8K scorer against the standard evaluation harness", 1.8, 4.0, _gsm8k, _credibility("gsm8k_calibration_result.json", gaps=("lm_eval",)), check_min=5, stall_min=180, warnings=_warn_gsm8k,
              headline=_head_gsm8k, reports=_reports()),
+        Step("loadtest", "Requests per second at a latency limit, PEFT against vLLM, and adapter swaps under load", 1.2, 4.0, _loadtest, _judge_loadtest, check_min=12,
+             warnings=lambda c, b: look_twice(read_json(_loadtest_file(b))), reports=("bench/loadtest/report.md",)),
         Step("gate_curve", "How much label damage the promotion gate lets through (IMDb and Yelp)", 2.5, 8.0, _gate_curve, _judge_gate_curve, check_min=4,
              warnings=lambda c, b: look_twice(read_json(b / "gate_curve_result.json")), headline=_head_gate_curve, reports=_reports()),
         Step("e2e_repro", "Reproduce the LoRA paper's E2E result (BLEU 70.4)", 2.3, 8.0, _e2e, _judge_e2e, check_min=3, warnings=lambda c, b: look_twice(read_json(b / "e2e_repro_result.json")),
@@ -388,6 +391,4 @@ def all_steps() -> List[Step]:
              headline=lambda c, b: str((read_json(b / "fit_accuracy_result.json") or {}).get("verdict") or ""), reports=_reports()),
         Step("alpaca_judge", "Alpaca answers, tuned against untuned, judged by phi-4 (no API key)", 0.9, 4.0, _alpaca, _credibility("alpaca_judge_result.json"), check_min=8, warnings=_warn_alpaca,
              headline=lambda c, b: str((read_json(b / "alpaca_judge_result.json") or {}).get("verdict") or ""), reports=_reports()),
-        Step("loadtest", "Requests per second at a latency limit, PEFT against vLLM, and adapter swaps under load", 1.2, 4.0, _loadtest, _judge_loadtest, check_min=12,
-             warnings=lambda c, b: look_twice(read_json(_loadtest_file(b))), reports=("bench/loadtest/report.md",)),
     ]
