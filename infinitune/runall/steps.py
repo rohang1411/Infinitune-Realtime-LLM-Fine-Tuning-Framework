@@ -311,9 +311,10 @@ def _warn_scale(ctx: Ctx, base: Path) -> List[str]:
 def _head_scale(ctx: Ctx, base: Path) -> str:
     out = []
     for p in SCALE:
-        pc = (((read_json(_scale_file(base, p)) or {}).get("evaluation") or {}).get("paired_comparison") or {})
-        if pc.get("delta_tuned_minus_base") is not None:
-            out.append(f"{p} tuned minus base {100 * pc['delta_tuned_minus_base']:+.1f} points")
+        ev = (read_json(_scale_file(base, p)) or {}).get("evaluation") or {}
+        d = [(ev.get(k) or {}).get("delta_tuned_minus_base") for k in ("paired_comparison_vs_fewshot", "paired_comparison")]
+        if any(x is not None for x in d):                     # the prompted model first: it is the fair comparison
+            out.append(f"{p} tuned minus " + ", ".join(f"{name} {100 * x:+.1f}" for name, x in zip(("untuned with examples", "untuned without"), d) if x is not None) + " points")
     return "; ".join(out)
 
 

@@ -242,6 +242,13 @@ def test_runs_carry_their_configuration_and_whether_answers_were_saved(repo_bund
     assert not any(r["has_rows"] for r in full if r["seed"] == 42 and r["config_key"] == "default")
 
 
+def test_the_untuned_maths_scores_shown_are_the_corrected_ones(repo_bundle):
+    """The recorded 5.3% came from a scorer that read numbers out of a question the model invented after its answer; ledger/corrections.jsonl holds the scores from the same saved outputs."""
+    runs = [r for r in repo_bundle["tables"]["finetune_runs"]["rows"] if r["preset"] == "gsm8k-qwen0.5b" and not r["quick"]]
+    assert len(runs) == 4 and all(r["base"] == pytest.approx(107 / 300) for r in runs)
+    assert all(r["delta_base"] is None or abs(r["delta_base"]) < 0.03 for r in runs)
+
+
 def test_the_package_ships_the_results_registry():
     import tomllib
     data = tomllib.loads((REPO / "pyproject.toml").read_text(encoding="utf-8"))["tool"]["setuptools"]["package-data"]["infinitune"]

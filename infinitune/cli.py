@@ -821,9 +821,15 @@ def bench_ingest(path: Path = typer.Argument(..., help="A results zip from Colab
 
 
 @bench_app.command("ledger")
-def bench_ledger(ledger_dir: Path = typer.Option(Path("reports/ledger")), results_md: Path = typer.Option(Path("reports/RESULTS.md"))):
+def bench_ledger(ledger_dir: Path = typer.Option(Path("reports/ledger")), results_md: Path = typer.Option(Path("reports/RESULTS.md")),
+                 rescore: str = typer.Option("", help="Task whose saved outputs are scored again with the current scorer, e.g. gsm8k; the changes go to corrections.jsonl"),
+                 reason: str = typer.Option("", help="Why (required with --rescore; printed in RESULTS.md)")):
     """Regenerate reports/RESULTS.md from the ledger."""
     from infinitune.bench import ledger
+    if rescore:
+        if not reason:
+            raise typer.BadParameter("--rescore needs --reason")
+        _say(f"{len(ledger.rescore(ledger_dir, rescore, reason))} runs corrected -> {Path(ledger_dir) / ledger.CORRECTIONS}")
     _say(f"{ledger.regenerate(ledger_dir, results_md)} entries -> {results_md}")
 
 

@@ -1,7 +1,7 @@
 # Benchmark results
 
 Generated from `reports/ledger/runs.jsonl` by `infinitune bench ledger`; do not edit by hand. Every history row links to the original result file kept in the ledger.
-Numbers come from the result files as recorded. One run per row; intervals are 95% over evaluation-sample noise only (not training variance) unless a row says otherwise.
+Numbers come from the result files as recorded, except in runs listed under Corrections. One run per row; intervals are 95% over evaluation-sample noise only (not training variance) unless a row says otherwise.
 For loss metrics (Alpaca) the paired difference is on the negated loss, so a positive value means the tuned model is better. QUICK rows are 30-step smoke runs, not results.
 
 ## Latest full-size result per preset (default settings, seed 42)
@@ -10,7 +10,7 @@ For loss metrics (Alpaca) the paired difference is on the negated loss, so a pos
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | alpaca-qwen0.5b | Tesla T4 | 300 | heldout_loss | 1.3702 [1.2970, 1.4434] | 1.5512 | - | +0.1811 [+0.1547, +0.2115] | - | 6.2 | 9.654 | Colab T4 session A: core campaign (protocol v2: few-shot baseline, cut outputs, full config) |
 | e2e-gpt2-medium | Tesla T4 | 400 | rouge_l | 0.5138 [0.4989, 0.5287] | 0.2334 | 0.3153 [0.3056, 0.3250] | +0.2803 [+0.2637, +0.2962] | +0.1985 [+0.1820, +0.2143] | 9.3 | 5.716 | Colab T4 session A: core campaign (protocol v2: few-shot baseline, cut outputs, full config) |
-| gsm8k-qwen0.5b | Tesla T4 | 300 | numeric_answer_accuracy | 0.3433 [0.2919, 0.3987] | 0.0533 | 0.3400 [0.2887, 0.3953] | +0.2900 [+0.2367, +0.3433] | +0.0033 [-0.0500, +0.0567] | 21.4 | 9.654 | Colab T4 session A: core campaign (protocol v2: few-shot baseline, cut outputs, full config) |
+| gsm8k-qwen0.5b | Tesla T4 | 300 | numeric_answer_accuracy | 0.3433 [0.2919, 0.3987] | 0.3567 | 0.3400 [0.2887, 0.3953] | - | +0.0033 [-0.0500, +0.0567] | 21.4 | 9.654 | Colab T4 session A: core campaign (protocol v2: few-shot baseline, cut outputs, full config) |
 | imdb-distilgpt2 | Tesla T4 | 1000 | accuracy | 0.9190 [0.9004, 0.9344] | 0.0000 | 0.5650 [0.5341, 0.5954] | +0.9190 [+0.9020, +0.9360] | +0.3540 [+0.3190, +0.3900] | 6.9 | 1.959 | Colab T4 session A: core campaign (protocol v2: few-shot baseline, cut outputs, full config) |
 
 ## Seed summary (same settings, different training seed; the evaluation rows are identical in every run)
@@ -70,10 +70,10 @@ For loss metrics (Alpaca) the paired difference is on the negated loss, so a pos
 
 | entry | ingested | kind | status | hardware | variant | settings | tuned | base | base+examples | change in tuned | tok/s | wall min | code | what differed | label |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| [71b013d718771c85](ledger/artifacts/71b013d718771c85/result.json) | 2026-12-05 | full | ok | Tesla T4 | gsm8k-qwen0.5b | - | 0.3500 | 0.0133 | - | - | 2012 | 18.6 | `0952b5c` | first run | First Colab T4 run #colab-t4 #first-run |
-| [6bf0eab93099ed74](ledger/artifacts/6bf0eab93099ed74/result.json) | 2026-12-06 | full | ok | Tesla T4 | gsm8k-qwen0.5b | r=16 lr=0.0002 bs=4x4 steps=400 len=512 fp16 | 0.3433 | 0.0533 | 0.3400 | -0.0067 | 2012 | 21.4 | `56b16db` | the earlier entry did not record its settings, so only the code can be compared; code 0952b5c -> 56b16db; gpu: None -> Tesla T4; torch: None -> 2.14.1+cu130; transformers: None -> 5.3.0; peft: None -> 0.18.1; datasets: None -> 4.8.2 | Colab T4 session A: core campaign (protocol v2: few-shot baseline, cut outputs, full config) #colab-t4 #core #protocol-v2 |
-| [0ec24718cbfcaf3f](ledger/artifacts/0ec24718cbfcaf3f/result.json) | 2026-12-06 | full | ok | Tesla T4 | gsm8k-qwen0.5b__seed43 | r=16 lr=0.0002 bs=4x4 steps=400 len=512 fp16 | 0.3767 | 0.0533 | 0.3567 | - | 2011 | 21.4 | `522e1dc` | first run | Colab T4 session B: seeds campaign, seeds 43 and 44 (protocol v2) #colab-t4 #seeds #protocol-v2 |
-| [021f915f291d3f41](ledger/artifacts/021f915f291d3f41/result.json) | 2026-12-06 | full | ok | Tesla T4 | gsm8k-qwen0.5b__seed44 | r=16 lr=0.0002 bs=4x4 steps=400 len=512 fp16 | 0.3733 | 0.0533 | 0.3333 | - | 2016 | 21.0 | `522e1dc` | first run | Colab T4 session B: seeds campaign, seeds 43 and 44 (protocol v2) #colab-t4 #seeds #protocol-v2 |
+| [71b013d718771c85](ledger/artifacts/71b013d718771c85/result.json) | 2026-12-05 | full | ok | Tesla T4 | gsm8k-qwen0.5b | - | 0.3500 | 0.3567 | - | - | 2012 | 18.6 | `0952b5c` | first run | First Colab T4 run #colab-t4 #first-run |
+| [6bf0eab93099ed74](ledger/artifacts/6bf0eab93099ed74/result.json) | 2026-12-06 | full | ok | Tesla T4 | gsm8k-qwen0.5b | r=16 lr=0.0002 bs=4x4 steps=400 len=512 fp16 | 0.3433 | 0.3567 | 0.3400 | -0.0067 | 2012 | 21.4 | `56b16db` | the earlier entry did not record its settings, so only the code can be compared; code 0952b5c -> 56b16db; gpu: None -> Tesla T4; torch: None -> 2.14.1+cu130; transformers: None -> 5.3.0; peft: None -> 0.18.1; datasets: None -> 4.8.2 | Colab T4 session A: core campaign (protocol v2: few-shot baseline, cut outputs, full config) #colab-t4 #core #protocol-v2 |
+| [0ec24718cbfcaf3f](ledger/artifacts/0ec24718cbfcaf3f/result.json) | 2026-12-06 | full | ok | Tesla T4 | gsm8k-qwen0.5b__seed43 | r=16 lr=0.0002 bs=4x4 steps=400 len=512 fp16 | 0.3767 | 0.3567 | 0.3567 | - | 2011 | 21.4 | `522e1dc` | first run | Colab T4 session B: seeds campaign, seeds 43 and 44 (protocol v2) #colab-t4 #seeds #protocol-v2 |
+| [021f915f291d3f41](ledger/artifacts/021f915f291d3f41/result.json) | 2026-12-06 | full | ok | Tesla T4 | gsm8k-qwen0.5b__seed44 | r=16 lr=0.0002 bs=4x4 steps=400 len=512 fp16 | 0.3733 | 0.3567 | 0.3333 | - | 2016 | 21.0 | `522e1dc` | first run | Colab T4 session B: seeds campaign, seeds 43 and 44 (protocol v2) #colab-t4 #seeds #protocol-v2 |
 
 ### imdb-distilgpt2
 
@@ -105,4 +105,13 @@ For loss metrics (Alpaca) the paired difference is on the negated loss, so a pos
 | [8231b9931699dd0d](ledger/artifacts/8231b9931699dd0d/result.json) | 2026-12-11 | QUICK (smoke, not a result) | ok | Tesla T4 | imdb-distilgpt2_quick | r=16 lr=0.0003 bs=4x1 steps=30 len=512 fp16 | 0.5500 | 0.0000 | 0.6250 | +0.0000 | 8917 | 0.7 | `a9e10dd` | code 67f262d -> a9e10dd | Colab T4 session H: gate confirmation, margin 0.03 fixed in advance, seed 43, 5 cycles per level #colab-t4 #gate #studies #confirmation |
 | [35c207c2cd8e92ae](ledger/artifacts/35c207c2cd8e92ae/result.json) | 2026-12-11 | QUICK (smoke, not a result) | ok | Tesla T4 | imdb-distilgpt2_quick | r=16 lr=0.0003 bs=4x1 steps=30 len=512 fp16 | 0.5500 | 0.0000 | 0.6250 | +0.0000 | 10820 | 0.6 | `83fb923` | code a9e10dd -> 83fb923 | Colab T4 session I: training speed and memory vs plain HF Trainer (60 steps, 2 alternating rounds) #colab-t4 #throughput #studies |
 | [21b59320df723836](ledger/artifacts/21b59320df723836/result.json) | 2026-12-12 | QUICK (smoke, not a result) | ok | Tesla T4 | imdb-distilgpt2_quick | r=16 lr=0.0003 bs=4x1 steps=30 len=512 fp16 | 0.5500 | 0.0000 | 0.6250 | +0.0000 | 12075 | 0.5 | `bee3738` | code 83fb923 -> bee3738 | Colab T4 session J: training speed with a third system, the executor with autocast on #colab-t4 #throughput #studies #autocast |
+
+## Corrections (the recorded files are unchanged; see `ledger/corrections.jsonl`)
+
+GSM8K: the untuned model often states its answer ("The answer is 52.") and then invents a next question; scorer version 2 took a number from the invented question and scored such answers as wrong. Version 3 takes the stated answer. Tuned and prompted scores are unaffected.
+
+- `71b013d718771c85` (gsm8k-qwen0.5b): this run kept only 5 answers; all of its untuned ones equal those of run 0ec24718cbfcaf3f, whose untuned score is used.
+- `6bf0eab93099ed74` (gsm8k-qwen0.5b): this run kept only 5 answers; all of its untuned ones equal those of run 0ec24718cbfcaf3f, whose untuned score is used.
+- `0ec24718cbfcaf3f` (gsm8k-qwen0.5b__seed43): scored again from the saved outputs of every question.
+- `021f915f291d3f41` (gsm8k-qwen0.5b__seed44): scored again from the saved outputs of every question.
 

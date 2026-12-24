@@ -12,7 +12,7 @@ def test_harness_rules_match_their_definitions():
 
 
 def test_oracle_is_an_upper_bound_of_the_project_scorer_and_counts_misses():
-    outs = ["Tom has 3 apples. 3 + 4 = 7 #### 7", "the answer is 12 but then 99", "#### 5\n\nQuestion: x\nAnswer: 12 #### 12"]
+    outs = ["Tom has 3 apples. 3 + 4 = 7 #### 7", "it comes to 12 but then 99", "#### 5\n\nQuestion: x\nAnswer: 12 #### 12"]
     golds = ["7", "12", "12"]
     s = G.score_outputs(outs, golds)
     assert s["all"]["project"]["k"] == 1 and s["all"]["oracle"]["k"] == 2          # row 2: the gold number is in the text but is not the last one

@@ -57,7 +57,7 @@ def harness_flexible(text: str) -> str:
 
 
 def project_extract(text: str) -> str:
-    """The project's scorer: cut at the next invented question, then '####' number or the last number."""
+    """The project's scorer: cut at the next invented question, then the '####' number, a stated answer ("The answer is 52"), or the last number."""
     return _norm(T.gsm8k_extract(T.clean_output("gsm8k", text)))
 
 

@@ -177,6 +177,8 @@ def test_scale_and_loadtest_report_each_part(ctx):
     v = judge(ctx, "scale")
     assert v.state == S.GAPS and "qlora: CUDA out of memory" in v.note
     assert any("exactly the same" in w for w in STEPS["scale"].warnings(ctx, ctx.base("scale")))
+    put(S._scale_file(ctx.base("scale"), S.SCALE[0]), status="ok", evaluation={"paired_comparison": {"delta_tuned_minus_base": 0.48}, "paired_comparison_vs_fewshot": {"delta_tuned_minus_base": -0.037}})
+    assert "untuned with examples -3.7, untuned without +48.0 points" in STEPS["scale"].headline(ctx, ctx.base("scale"))          # the fair comparison comes first
     f = S._loadtest_file(ctx.base("loadtest"))
     put(f, status="ok", engines=[{"engine": "peft", "status": "ok", "swap": {"status": "ok"}}, {"engine": "vllm", "status": "not_run", "reason": "no vLLM"}])
     v = judge(ctx, "loadtest")

@@ -14,6 +14,11 @@ from infinitune.bench.presets import Preset
 from infinitune.eval.metrics import compute_metric
 
 SCORER_VERSION = 2          # 2: outputs are cut at a run-on next-example marker before scoring (see clean_output); 1: no cutting
+TASK_SCORER_VERSION = {"gsm8k": 3}          # 3: an answer that is stated counts before later numbers, and '[Question]' ends the text (see gsm8k_extract)
+
+
+def scorer_version(task: str) -> int:
+    return TASK_SCORER_VERSION.get(task, SCORER_VERSION)
 SEED = 42
 
 
@@ -28,16 +33,24 @@ def gsm8k_gold(answer: str) -> str:
     return tail.replace(",", "")
 
 
+_NEXT_QUESTION = re.compile(r"\n\s*(?:\[\s*Question\s*\]|Question\s*:)", re.I)
+_STATED_ANSWER = re.compile(r"\banswer\s*(?:is|:|=)\s*[^\d\n.-]{0,20}(-?\d[\d,]*(?:\.\d+)?)", re.I)
+
+
 def gsm8k_extract(text: str) -> str:
-    """The model's final answer: the number after '####' if present, else the last number in the text; '' when there is none.
-    An untuned base model does not stop after answering: it goes on to invent the next 'Question: ...' and its answer, which would otherwise be
-    scored as this question's answer. So the text is cut at the first sign of a new question (this only ever affects models that run on)."""
-    text = text.split("\nQuestion:")[0].split("\n\n\n")[0]
-    seg = text.split("####")[-1] if "####" in text else text
-    nums = _NUM.findall(seg if "####" in text else text)
-    if not nums:
-        return ""
-    return (nums[0] if "####" in text else nums[-1]).replace(",", "")
+    """The model's final answer: the number after '####' if present, else the first number the text states as the answer ("The answer is 52"), else the last number; '' when there is none.
+    An untuned base model does not stop after answering: it goes on to invent the next question, as 'Question: ...' or '[Question]...', and its numbers would otherwise be scored as this
+    question's answer. So the text is cut at the first sign of a new question, and an answer that is stated counts before any later number. Until version 3 only 'Question:' was cut and the last
+    number was taken, which scored correct answers of untuned Qwen2.5 models as wrong (5-9% instead of 36-67%)."""
+    text = _NEXT_QUESTION.split(text)[0].split("\n\n\n")[0]
+    if "####" in text:
+        nums = _NUM.findall(text.split("####")[-1])
+        return nums[0].replace(",", "") if nums else ""
+    stated = _STATED_ANSWER.search(text)
+    if stated:
+        return stated.group(1).replace(",", "")
+    nums = _NUM.findall(text)
+    return nums[-1].replace(",", "") if nums else ""
 
 
 def parse_mr(mr: str) -> List[Tuple[str, str]]:
