@@ -86,12 +86,12 @@ def test_the_page_is_a_valid_notebook_with_safe_defaults():
     assert nb["nbformat"] == 4 and nb["metadata"]["colab"]["gpuType"] == "L4" and all(not c.get("outputs") for c in nb["cells"])
     ns = {}
     exec(CELLS["settings"], ns)
-    assert ns["SAVE_TO_DRIVE"] is False and ns["USE_LATEST_CODE"] is False and ns["ALLOW_GPU_CHANGE"] is False and ns["ONLY"] == [] and ns["SKIP"] == [] and ns["REPO_BRANCH"] == "main"
+    assert ns["SAVE_TO_DRIVE"] is False and ns["USE_LATEST_CODE"] is False and ns["ALLOW_GPU_CHANGE"] is False and ns["ONLY"] == [] and ns["SKIP"] == [] and ns["REPO_BRANCH"] == "main" and ns["SAMPLES_READ"] == "" and ns["ACCEPTED_ALARMS"] == {}
     assert Z.PREFIX in CELLS["setup"] and Z.MANIFEST in CELLS["setup"]
     for s in S.all_steps():
         assert f'"{s.id}"' in CELLS["settings"]
     for text in (inspect.getsource(M), CELLS["intro"]):                         # every setting a message tells the reader to change exists
-        for name in ("CONTINUE_OLD_RUN", "ALLOW_GPU_CHANGE", "USE_LATEST_CODE", "SAVE_TO_DRIVE"):
+        for name in ("CONTINUE_OLD_RUN", "ALLOW_GPU_CHANGE", "USE_LATEST_CODE", "SAVE_TO_DRIVE", "SAMPLES_READ", "ACCEPTED_ALARMS"):
             assert name not in text or name in ns
 
 
@@ -106,7 +106,9 @@ def test_a_first_run_installs_once_and_hands_everything_over(colab):
     assert set(call) <= names, "the notebook passes something the runner does not know"
     assert Path(repo) == colab.content / "infinitune_code" and call["root"] == colab.content / "infinitune_run" and call["drive"] is None
     assert call["env"]["HF_HOME"].endswith("hf_cache") and call["env"]["INFINITUNE_CHECKPOINT_EVERY_S"] == "240" and call["env"]["CUDA_VISIBLE_DEVICES"]
-    colab.run()
+    assert "samples_read" not in call and "accepted_alarms" not in call         # a run that continues with older code gets nothing it does not know
+    ns = colab.run(SAMPLES_READ="abc123", ACCEPTED_ALARMS={"x/y": "read them"})
+    assert ns["run_all"].CALLS[-1]["samples_read"] == "abc123" and ns["run_all"].CALLS[-1]["accepted_alarms"] == {"x/y": "read them"}
     assert colab.pips() == 2                                                    # Run all again: nothing is installed twice
 
 

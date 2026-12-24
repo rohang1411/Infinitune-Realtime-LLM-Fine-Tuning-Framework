@@ -4,7 +4,7 @@ import dataclasses
 import pytest
 
 from infinitune.bench import PRESETS, build_config, get_preset, quick_variant
-from infinitune.bench import tasks as T
+from infinitune.bench import guards as GD, tasks as T
 from infinitune.bench.generate import generate_texts
 from infinitune.config import resolve
 from infinitune.credibility import e2e_repro as ER
@@ -103,6 +103,7 @@ def test_the_original_data_is_read_checked_and_retried(monkeypatch):
     monkeypatch.setattr(urllib.request, "urlopen", urlopen)
     monkeypatch.setattr("time.sleep", lambda s: None)
     monkeypatch.setitem(T.E2E_ORIGINAL, "test", ("testset_w_refs.csv", hashlib.sha256(data).hexdigest()))
+    monkeypatch.setitem(GD.DATASET_ROWS, ("E2E original", "test"), 3)
     rows = T._e2e_original("test")
     assert len(calls) == 2 and calls[1].endswith("/testset_w_refs.csv") and len(rows) == 3
     ev = T.e2e_unique_mr_rows(rows)
@@ -145,9 +146,9 @@ def test_verdict_rules(bleu, label):
 def _bench(bleu, seed=42, status="ok"):
     return {"status": status, "seed": seed, "reason": None if status == "ok" else "boom", "steps": {"train": {"steps": 13144}},
             "config": {"generation": {"tuned": {"decoding": "beam search, 10 beams"}}},
-            "evaluation": {"n_eval_rows": 630, "tuned": {"bleu_multi_ref_sacrebleu": {"value": bleu}, "bleu_single_ref": {"value": 31.0}, "rouge_l_best_of_refs": {"value": 0.7}, "rouge_l": {"value": 0.5},
+            "evaluation": {"n_eval_rows": 630, "tuned": {"bleu_multi_ref_official": {"value": bleu}, "bleu_single_ref": {"value": 31.0}, "rouge_l_best_of_refs": {"value": 0.7}, "rouge_l": {"value": 0.5},
                                                            "chrf": {"value": 0.6}, "slot_value_present_rate": {"value": 0.9}},
-                           "base": {"bleu_multi_ref_sacrebleu": {"value": 2.0}, "rouge_l_best_of_refs": {"value": 0.2}}}}
+                           "base": {"bleu_multi_ref_official": {"value": 2.0}, "rouge_l_best_of_refs": {"value": 0.2}}}}
 
 
 def test_the_report_states_the_gap_the_deviations_and_that_one_seed_is_one_seed():

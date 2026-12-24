@@ -1,7 +1,7 @@
 """The progress zip: everything needed to continue on another machine, and at the same time the file to send back.
 
 Layout of the run folder (always the same absolute path, because the gate registry stores absolute paths):
-``state.json``, ``SUMMARY.md``, ``logs/``, ``checks/`` (logs of the small checks only) and ``steps/<step id>/`` with whatever the experiment writes.
+``state.json``, ``SUMMARY.md``, ``READ_ME_FIRST.md`` and ``samples/`` (real outputs a person reads before the long runs), ``logs/``, ``checks/`` (logs of the small checks only) and ``steps/<step id>/`` with whatever the experiment writes.
 
 What is left out: anything that can be rebuilt or downloaded, checkpoints that a newer one replaces, and all model state of steps that are finished. A zip is written under another name
 and renamed, so a file called ``infinitune_progress_*.zip`` is complete unless its download was cut; that is checked (CRC of every member) before anything is restored from it.
@@ -113,9 +113,10 @@ def _walk(base: Path, finished: bool, out: List[Path]) -> None:
 def select(root: Path, finished: Collection[str]) -> List[Path]:
     """Files of the zip. ``run_state.pt`` comes first: it is written after the logs of the check it belongs to, so logs read later always reach at least as far."""
     root = Path(root)
-    files: List[Path] = [p for p in (root / "state.json", root / "SUMMARY.md") if p.is_file()]
-    if (root / "logs").is_dir():
-        _walk(root / "logs", False, files)
+    files: List[Path] = [p for p in (root / "state.json", root / "SUMMARY.md", root / "READ_ME_FIRST.md") if p.is_file()]
+    for part in ("logs", "samples"):
+        if (root / part).is_dir():
+            _walk(root / part, False, files)
     if (root / "steps").is_dir():
         for d in sorted((root / "steps").iterdir()):
             _walk(d, d.name in finished or OLD_REVISION in d.name, files)

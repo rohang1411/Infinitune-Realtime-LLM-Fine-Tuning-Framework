@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
+import gc
 import hashlib
 import json
 import shutil
@@ -11,7 +12,7 @@ import time
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
-from infinitune.bench import tasks as T
+from infinitune.bench import guards as GD, tasks as T
 from infinitune.bench.generate import generate_texts
 from infinitune.bench.presets import Preset, apply_overrides, build_config, get_preset, quick_variant
 from infinitune.fsio import atomic_write_text, read_json
@@ -114,10 +115,13 @@ def _samples(rows, ev_tuned, ev_base, ev_fs=None, k: int = 5) -> List[Dict[str, 
 
 def run_preset(preset_id: str, *, root: Path, quick: bool = False, device: Optional[str] = None, precision: Optional[str] = None, seed: int = T.SEED,
                force: bool = False, gen_batch: Optional[int] = None, loaders: Optional[Dict[str, Callable]] = None, model_override=None, tokenizer_override=None,
-               overrides: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+               overrides: Optional[Dict[str, Any]] = None, guards: Optional[bool] = None) -> Dict[str, Any]:
     """Returns the result dict that was written to ``<root>/bench/<variant>/result.json``. A finished result (of the current result version) is reused unless
     ``force``; an interrupted training run is resumed from its newest checkpoint. ``seed`` changes the training rows and training randomness only; the
-    evaluation rows are fixed. ``overrides`` (e.g. {"lora_r": 4}) is an ablation: it is recorded in the result and in the directory name."""
+    evaluation rows are fixed. ``overrides`` (e.g. {"lora_r": 4}) is an ablation: it is recorded in the result and in the directory name.
+
+    The untuned model is scored before anything is trained, and an alarm (``bench/guards.py``) ends the run there with status ``alarm``. ``guards``: None switches the alarms on for real
+    data and models and off when a test injects its own."""
     import torch
     from infinitune.config import resolve
     from infinitune.store import RunStore
@@ -149,9 +153,20 @@ def run_preset(preset_id: str, *, root: Path, quick: bool = False, device: Optio
                               "provenance": Provenance.capture(seed=seed, config_hash=config_hash).to_dict(), "environment": environment,
                               "config": {"preset": dataclasses.asdict(p), "resolved": cfg, "seed": seed, "eval_seed": T.SEED, "scorer_version": T.scorer_version(p.task),
                                          "config_hash": config_hash, "overrides": overrides}, "steps": {}}
+    guarded = guards if guards is not None else (loaders is None and model_override is None)
+    watch: Dict[str, Any] = {"version": GD.GUARDS_VERSION, "on": guarded, "alarms": []}
+    result["guards"] = watch
+
+    def check(alarms: List[GD.Alarm]) -> None:
+        if guarded:
+            GD.stop_on(alarms, watch)
 
     def fail(step: str, exc: BaseException) -> Dict[str, Any]:
         import traceback
+        if isinstance(exc, GD.MeasurementStop):
+            result["status"] = GD.STATUS_ALARM
+            known = {a["code"] for a in watch["alarms"]}
+            watch["alarms"] += [dataclasses.asdict(a) for a in exc.alarms if a.code not in known]
         result["reason"] = f"{step}: {type(exc).__name__}: {exc}"
         result["traceback"] = "".join(traceback.format_exception(type(exc), exc, exc.__traceback__))[-6000:]      # full trace kept in result.json
         print(result["traceback"], file=sys.stderr, flush=True)                                                      # and printed, so the Colab cell/log shows the exact line
@@ -161,6 +176,8 @@ def run_preset(preset_id: str, *, root: Path, quick: bool = False, device: Optio
         return result
 
     try:
+        if guarded and p.task in ("gsm8k", "e2e"):
+            watch["known_answers"] = GD.known_answers(p.task)
         _say(f"{p.id}: loading data ({p.rows_needed} train rows, {p.eval_rows} eval rows)")
         train_records, eval_rows = T.load_task(p, seed, loaders)
         prefix, fs_meta = T.fewshot_prefix(p, train_records)
@@ -168,6 +185,9 @@ def run_preset(preset_id: str, *, root: Path, quick: bool = False, device: Optio
                                    "eval_rows_sha": T.rows_fingerprint(eval_rows)}
         result["config"]["few_shot"] = fs_meta
         result["provenance"].update({"dataset_sha": result["steps"]["data"]["train_rows_sha"], "eval_set_sha": result["steps"]["data"]["eval_rows_sha"], "n": len(eval_rows)})
+        check(GD.check_eval_rows(p.task, p.eval_split, len(eval_rows), T.SEED, result["steps"]["data"]["eval_rows_sha"]))
+        if p.id in GD.PAPER_OF and not quick:
+            check(GD.same_data_as(GD.PAPER_OF[p.id], train_pairs=len(train_records), test_inputs=len(eval_rows), refs_per_input=sum(len(r["refs"]) for r in eval_rows) / max(1, len(eval_rows))))
     except Exception as exc:                                        # noqa: BLE001
         return fail("data", exc)
 
@@ -179,6 +199,53 @@ def run_preset(preset_id: str, *, root: Path, quick: bool = False, device: Optio
                                         "source": adv["source"], "headline": adv["headline"], "machine": adv["machine"]}
     except Exception as exc:                                        # noqa: BLE001 - the fit check is informative here, not a gate
         result["steps"]["fit_check"] = {"status": STATUS_ERROR, "reason": f"{type(exc).__name__}: {exc}"}
+
+    mdl = cfg["model"]
+    cache = out_dir / "gen_cache"                                   # finished batches of answers, so a killed evaluation continues where it was
+    gb = gen_batch or (16 if dev == "cuda" else 8)
+
+    def load_model():
+        from transformers import AutoTokenizer
+        from infinitune.train.executor import _dtype
+        dtype, prec = _dtype(mdl["precision"], dev)
+        t = tokenizer_override or AutoTokenizer.from_pretrained(mdl["name"], revision=mdl.get("revision"))
+        if t.pad_token_id is None:
+            t.pad_token = t.eos_token
+        if model_override is not None:
+            import copy
+            base = copy.deepcopy(model_override)
+        else:
+            from infinitune.train.loading import load_base
+            base = load_base(mdl["name"], mdl.get("revision"), dtype, prec, dev)
+        return (base if prec == "nf4" else base.to(dev)), t
+
+    def alarms_of(system: str, ev: Dict[str, Any], tok) -> List[GD.Alarm]:
+        raws = ev["raw_outputs"]
+        limit = [len(tok.encode(o, add_special_tokens=False)) >= p.max_new_tokens - 1 for o in raws] if raws is not None else None
+        return GD.review(p.task, system, eval_rows, raws, ev["per_row"], metrics=ev["metrics"], hit_limit=limit)
+
+    higher = p.task != "alpaca"
+    try:                                                            # the untuned model first: when its score cannot be right, nothing is trained
+        net, tok = load_model()
+        ev_base, ev_fs = _evaluate(net, tok, p, cfg, eval_rows, dev, "base", gb, cache_dir=cache), None
+        if prefix and p.task != "alpaca":                           # the fair baseline: the same untuned model, shown k worked examples
+            ev_fs = _evaluate(net, tok, p, cfg, eval_rows, dev, f"base with {fs_meta['k']} examples", gb, prefix=prefix, cache_dir=cache)
+        del net
+        gc.collect()
+        if dev == "cuda":
+            torch.cuda.empty_cache()                                # training gets the whole GPU, and its memory peak is measured from here
+        mean = lambda ev: sum(ev["per_row"]) / max(1, len(ev["per_row"])) if ev else None          # noqa: E731
+        result["baseline"] = {"base": ev_base["metrics"], "base_fewshot": (ev_fs or {}).get("metrics"), "scored_before_training": True}
+        if ev_base["raw_outputs"] is not None:
+            GD.write_samples(out_dir / GD.SAMPLES, f"{variant}, untuned model", eval_rows, {"untuned": ev_base, **({f"untuned with {fs_meta['k']} examples": ev_fs} if ev_fs else {})})
+        found = alarms_of("base", ev_base, tok) + (alarms_of("base_fewshot", ev_fs, tok) if ev_fs else [])
+        found += GD.compare_systems(p.task, None, mean(ev_base), mean(ev_fs))
+        if ev_fs and p.task == "gsm8k":
+            watch["published"], more = GD.against_published(p.task, p.model, fs_meta["k"], mean(ev_fs), len(eval_rows))
+            found += more
+        check(found)
+    except Exception as exc:                                        # noqa: BLE001
+        return fail("untuned model, before training", exc)
 
     store = RunStore(Path(root) / "runs")
     try:
@@ -234,37 +301,18 @@ def run_preset(preset_id: str, *, root: Path, quick: bool = False, device: Optio
 
     try:
         from peft import PeftModel
-        from transformers import AutoModelForCausalLM, AutoTokenizer
-        from infinitune.train.executor import _dtype
-        mdl = cfg["model"]
-        dtype, prec = _dtype(mdl["precision"], dev)
-        tok = tokenizer_override or AutoTokenizer.from_pretrained(mdl["name"], revision=mdl.get("revision"))
-        if tok.pad_token_id is None:
-            tok.pad_token = tok.eos_token
-        if model_override is not None:
-            import copy
-            base = copy.deepcopy(model_override)
-        else:
-            from infinitune.train.loading import load_base
-            base = load_base(mdl["name"], mdl.get("revision"), dtype, prec, dev)
-        if prec != "nf4":
-            base = base.to(dev)
+        base, tok = load_model()
         net = PeftModel.from_pretrained(base, str(store.path(rid) / "checkpoints" / "final"), is_trainable=False)
-        gb = gen_batch or (16 if dev == "cuda" else 8)
-        cache = out_dir / "gen_cache"                               # finished batches of answers, so a killed evaluation continues where it was
         wid = f"{rid}:" + hashlib.sha256((store.path(rid) / "checkpoints" / "final" / "adapter_model.safetensors").read_bytes()).hexdigest()
         ev_tuned = _evaluate(net, tok, p, cfg, eval_rows, dev, "tuned", gb, cache_dir=cache, weights_id=wid)
-        ev_fs = None
-        with net.disable_adapter():
-            ev_base = _evaluate(net, tok, p, cfg, eval_rows, dev, "base", gb, cache_dir=cache)
-            if prefix and p.task != "alpaca":                       # the fair baseline: the same untuned model, shown k worked examples
-                ev_fs = _evaluate(net, tok, p, cfg, eval_rows, dev, f"base with {fs_meta['k']} examples", gb, prefix=prefix, cache_dir=cache)
-        higher = ev_tuned["primary_metric"] != "heldout_loss"
+        off = (ev_base["metrics"].get("off_format_rate") or {}).get("value") or 0.0
+        not_a_result = GD.NOT_A_RESULT.get((p.task, "base")) if off > GD.MAX_OFF_FORMAT else None          # such a base is shown and never compared with
         result["config"]["generation"] = {"tuned": ev_tuned["generation"], "base": ev_base["generation"], "base_fewshot": (ev_fs or {}).get("generation")}
         result["evaluation"] = {
             "n_eval_rows": len(eval_rows), "primary_metric": ev_tuned["primary_metric"],
             "tuned": ev_tuned["metrics"], "base": ev_base["metrics"], "base_fewshot": (ev_fs or {}).get("metrics"),
-            "paired_comparison": _paired(ev_base["per_row"], ev_tuned["per_row"], higher),
+            "paired_comparison": None if not_a_result else _paired(ev_base["per_row"], ev_tuned["per_row"], higher),
+            "base_not_a_result": not_a_result,
             "paired_comparison_vs_fewshot": _paired(ev_fs["per_row"], ev_tuned["per_row"], higher) if ev_fs else None,
             "eval_seconds": {"tuned": ev_tuned["seconds"], "base": ev_base["seconds"], "base_fewshot": (ev_fs or {}).get("seconds")},
             "samples": _samples(eval_rows, ev_tuned, ev_base, ev_fs),
@@ -281,6 +329,10 @@ def run_preset(preset_id: str, *, root: Path, quick: bool = False, device: Optio
                     fh.write(json.dumps(rec, ensure_ascii=False, default=str) + "\n")
         except OSError as exc:                                      # a copy for later analysis; never fail a finished evaluation over it
             _say(f"could not write predictions.jsonl: {exc}")
+        if ev_tuned["raw_outputs"] is not None:
+            GD.write_samples(out_dir / "SAMPLES_TUNED.md", f"{variant}, tuned model", eval_rows, {"tuned": ev_tuned})
+        if not quick:                                               # a smoke run trains for a few steps; its tuned model may well be broken
+            check(alarms_of("tuned", ev_tuned, tok) + GD.compare_systems(p.task, mean(ev_tuned), mean(ev_base), mean(ev_fs), metrics_tuned=ev_tuned["metrics"], original_e2e=p.eval_split.startswith("original:")))
         result["status"] = STATUS_OK
     except Exception as exc:                                        # noqa: BLE001
         store.close()
@@ -326,6 +378,12 @@ def render_report(r: Dict[str, Any]) -> str:
         if pc:
             lines += ["", f"Paired difference on `{ev['primary_metric']}` (tuned - {label}): {pc['delta_tuned_minus_base']:+.4f}, 95% CI [{pc['ci95'][0]:+.4f}, {pc['ci95'][1]:+.4f}], n={pc['n']}"
                       + (f", exact McNemar p={pc['mcnemar_exact_p_two_sided']:.3g}" if "mcnemar_exact_p_two_sided" in pc else "")]
+    if ev.get("base_not_a_result"):
+        lines += ["", f"The column 'base (no adapter, no examples)' is NOT A RESULT: {ev['base_not_a_result']}. No difference is computed from it."]
+    gu = r.get("guards") or {}
+    lines += ["", f"Untuned model with {k} examples: {gu['published']['ours']}% here, {gu['published']['published']}% published ({gu['published']['source']})."] if (gu.get("published") or {}).get("compared") else []
+    for a in gu.get("alarms") or []:
+        lines += ["", f"**ALARM {a['code']}**, accepted by hand because: {a.get('accepted_because')}. {a['text']}"]
     lines += ["", f"Training: {tr['steps']} steps, loss {tr['first_loss']:.3f} -> {tr['last_loss']:.3f}, {tr['tokens_per_second']:.0f} tokens/s, {tr['train_seconds'] / 60:.1f} min, "
               f"precision {tr['precision']}, peak GPU {tr.get('peak_gpu_gb')} GB, peak RSS {tr.get('peak_rss_gb')} GB.",
               f"Config: LoRA r={cfgp.get('lora_r')} alpha={cfgp.get('lora_alpha')} dropout={cfgp.get('lora_dropout')}, lr {cfgp.get('learning_rate')}, batch {cfgp.get('batch_size')} x accumulation {cfgp.get('grad_accum')}, "

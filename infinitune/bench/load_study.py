@@ -2,7 +2,8 @@
 GPU that meets a p95 latency SLO. Compared with the capacity estimator's prediction, before and after calibrating it on the light-load levels.
 
 Engines:
-  * ``peft``: ``infinitune serve`` with the in-process PEFT reference engine (static micro-batches), one LoRA adapter.
+  * ``peft``: ``infinitune serve`` with the in-process PEFT reference engine, one LoRA adapter. The load is streamed, and this engine answers streamed requests ONE AT A TIME (its
+    micro-batches serve only requests that are not streamed), so its numbers say nothing about batched PEFT serving.
   * ``vllm``: a real vLLM server (separate virtual environment) with the same adapter, measured twice: through ``infinitune serve --backend vllm``
     (what a client of this project sees) and directly against vLLM (so the API layer's own cost is visible).
   * ``simulated``: the simulated continuous-batching engine (``serve/sim_backend.py``) behind the same API. It runs no model; it exists so the
@@ -24,10 +25,13 @@ from typing import Any, Callable, Dict, List, Optional, Sequence
 from infinitune.bench import tasks as T
 from infinitune.fsio import atomic_write_text, read_json
 from infinitune.bench.env import gpu_name
+from infinitune.bench.guards import STATUS_ALARM, Alarm, MeasurementStop, stop_on
 from infinitune.provenance import Provenance
 
 LOADTEST_RESULT_VERSION = 1
 ENGINES = ("peft", "vllm")
+MIN_REQUESTS = 100                      # measured requests per level; the first run judged a level by 9 requests, whose "p95" was simply the slowest one
+START_AT = 1.0
 DEFAULT_LEVELS = (0.25, 0.5, 1, 2, 4, 8, 16, 32, 64)
 
 
@@ -62,16 +66,25 @@ def _prime(spec, n: int) -> List[float]:
 def _sweep(url: str, ctx: Dict[str, Any], model: str, label: str) -> Dict[str, Any]:
     from infinitune.serve.loadtest import SLO, LoadSpec, render_markdown, sweep
     spec = LoadSpec(url=url, prompts=ctx["prompts"], model=model, duration_s=ctx["duration_s"], warmup_s=ctx["warmup_s"], max_tokens=ctx["max_tokens"],
-                    stream=True, ignore_eos=True, seed=ctx["seed"], timeout_s=ctx["timeout_s"])
+                    stream=True, ignore_eos=True, seed=ctx["seed"], timeout_s=ctx["timeout_s"], min_requests=int(ctx.get("min_requests", 0)))
     slo = SLO(p95_latency_ms=ctx["slo_p95_ms"], max_error_rate=ctx["max_error_rate"], p95_ttft_ms=ctx.get("slo_ttft_p95_ms"))
 
     def show(r: Dict[str, Any]) -> None:
         _say(f"{label} {r['qps']:g} req/s: achieved {r['achieved_qps']:.2f}, p95 {r['latency_ms']['p95']} ms, TTFT p95 {(r.get('ttft_ms') or {}).get('p95')} ms, "
              f"errors {r['error_rate']} -> {r['slo']['verdict']}")
+        made = r.get("mean_completion_tokens")
+        if made is not None and r.get("tokens_counted_as") == "reported by the server" and abs(made - spec.max_tokens) > 0.02 * spec.max_tokens:
+            stop_on([Alarm("loadtest/output_length", f"{label}: the answers have {made:.1f} tokens on average although every request asks for exactly {spec.max_tokens}. The latencies are for other work than planned")])
     primed = _prime(spec, int(ctx.get("prime_requests", 0)))
     if primed:
         _say(f"{label}: {len(primed)} unmeasured warm-up requests took {primed} s")
-    res = sweep(spec, ctx["levels"], slo, refine_steps=ctx["refine_steps"], gpus=ctx["gpus"], cooldown_s=ctx["cooldown_s"], on_level=show)
+    alone = min(primed[1:]) * 1000 if len(primed) > 1 else None        # one request on an idle, warm server
+    if alone is not None and alone > slo.p95_latency_ms:
+        why = f"one request on the idle server already takes {alone:.0f} ms, more than the limit of {slo.p95_latency_ms:.0f} ms, so no request rate can meet it. No load was sent"
+        _say(f"{label}: {why}")
+        return {"spec": spec.to_dict(), "slo": slo.to_dict(), "levels": [], "gpus": ctx["gpus"], "max_qps_at_slo": None, "max_qps_per_gpu_at_slo": None, "first_failing_qps": None, "saturated": None,
+                "infeasible": why, "unloaded_latency_ms": round(alone, 1), "markdown": f"## {label}\n\nNOT POSSIBLE AT THIS LIMIT: {why}.\n", "warm_up_request_s": primed}
+    res = sweep(spec, ctx["levels"], slo, refine_steps=ctx["refine_steps"], gpus=ctx["gpus"], cooldown_s=ctx["cooldown_s"], on_level=show, start_at=ctx.get("start_at"))
     res["markdown"] = render_markdown(res, title=label)
     res["warm_up_request_s"] = primed
     return res
@@ -156,8 +169,8 @@ def _run_peft(ctx: Dict[str, Any]) -> Dict[str, Any]:
     with ServerProcess(_serve_cmd(ctx, port), log, health_url=f"http://127.0.0.1:{port}/healthz", startup_timeout=900.0):
         sw = _sweep(f"http://127.0.0.1:{port}", ctx, "v1", "PEFT engine via infinitune serve")
     return {"device": ctx["device"], "paths": {"via_infinitune": sw}, "log": str(log),
-            "capacity": {"status": "not_applicable", "reason": "the estimator models continuous-batching engines; the PEFT reference engine runs static micro-batches"},
-            "note": "Reference engine: one generate() call per micro-batch, so a new request waits for the running batch to finish."}
+            "capacity": {"status": "not_applicable", "reason": "the estimator models continuous-batching engines; the PEFT reference engine answers streamed requests one at a time"},
+            "note": "Reference engine. The load is streamed, and this engine answers streamed requests one at a time, so a new request waits for all earlier ones. Compared with vLLM this shows sequential against batched serving, not two engines doing the same."}
 
 
 def _run_vllm(ctx: Dict[str, Any]) -> Dict[str, Any]:
@@ -241,6 +254,8 @@ def _record(engine: str, fn: Callable[[], Dict[str, Any]]) -> Dict[str, Any]:
         r.setdefault("status", "ok")
     except _NotRun as exc:
         r = {"status": "not_run", "reason": str(exc)}
+    except MeasurementStop as exc:
+        r = {"status": STATUS_ALARM, "reason": str(exc)}
     except Exception as exc:                                         # noqa: BLE001 - an engine failing is a result; the others still run
         import traceback
         r = {"status": "error", "reason": f"{type(exc).__name__}: {exc}"[:1500], "traceback": "".join(traceback.format_exception(type(exc), exc, exc.__traceback__))[-3000:]}
@@ -284,7 +299,7 @@ def run_load_study(root: Path, *, engines: Sequence[str] = ENGINES, levels: Sequ
     cfg = {"engines": list(engines), "levels": list(levels), "slo_p95_ms": slo_p95_ms, "slo_ttft_p95_ms": slo_ttft_p95_ms, "max_error_rate": max_error_rate,
            "duration_s": duration_s, "warmup_s": warmup_s, "max_tokens": max_tokens, "refine_steps": refine_steps, "adapter_steps": steps, "gpus": n_gpus,
            "max_inflight": max_inflight, "peft_max_batch": peft_max_batch, "vllm_gpu_util": vllm_gpu_util, "arrival": "poisson", "stream": True, "ignore_eos": True,
-           "swap_every_s": swap_every_s, "swap_duration_s": swap_duration_s, "swap_qps": swap_qps, "prime_requests": 3}
+           "swap_every_s": swap_every_s, "swap_duration_s": swap_duration_s, "swap_qps": swap_qps, "prime_requests": 3, "min_requests": 0 if quick else MIN_REQUESTS, "start_at": None if quick else START_AT}
     t0 = time.time()
     res: Dict[str, Any] = {"status": "error", "kind": "loadtest", "loadtest_result_version": LOADTEST_RESULT_VERSION, "name": name, "quick": quick, "seed": seed,
                            "device": dev, "environment": env, "config": cfg, "engines": []}
@@ -328,6 +343,8 @@ def run_load_study(root: Path, *, engines: Sequence[str] = ENGINES, levels: Sequ
         e = res["engines"][-1]
         _say(f"{eng}: {e['status']} {e.get('reason') or ''}"[:300])
         _write(out_dir, res, t0)                                     # after every engine, so a disconnect keeps what finished
+        if e["status"] == STATUS_ALARM:
+            break
     res["status"] = "ok" if any(e["status"] == "ok" for e in res["engines"]) else "error"
     _write(out_dir, res, t0)
     return res
@@ -368,7 +385,7 @@ def summary_rows(res: Dict[str, Any]) -> List[Dict[str, Any]]:
         for path, sw in (e.get("paths") or {}).items():
             at = sw.get("at_max") or {}
             rows.append({"engine": e["engine"], "path": path, "status": "ok", "simulated": bool(e.get("simulated")), "device": e.get("device"),
-                         "max_qps_at_slo": sw.get("max_qps_at_slo"), "max_qps_per_gpu_at_slo": sw.get("max_qps_per_gpu_at_slo"), "saturated": sw.get("saturated"),
+                         "max_qps_at_slo": sw.get("max_qps_at_slo"), "max_qps_per_gpu_at_slo": sw.get("max_qps_per_gpu_at_slo"), "saturated": sw.get("saturated"), "infeasible": sw.get("infeasible"),
                          "p95_ms_at_max": (at.get("latency_ms") or {}).get("p95"), "ttft_p95_ms_at_max": (at.get("ttft_ms") or {}).get("p95"),
                          "tokens_per_second_at_max": at.get("tokens_per_second"), "levels": len(sw.get("levels") or [])})
     return rows
@@ -378,9 +395,10 @@ def render_report(res: Dict[str, Any]) -> str:
     cfg = res["config"]
     f = lambda x, d=1: "-" if x is None else f"{x:.{d}f}"          # noqa: E731
     hw = gpu_name(res.get("environment")) or "CPU"
-    L = [f"# Load test: maximum request rate at a p95 latency SLO ({res['status']}{', QUICK smoke run: not a result' if res.get('quick') else ''})", "",
+    missing = [e["engine"] for e in res.get("engines", []) if e.get("status") != "ok"]
+    L = [f"# Load test: maximum request rate at a p95 latency SLO ({res['status']}{', INCOMPLETE: ' + ', '.join(missing) + ' did not run' if missing else ''}{', QUICK smoke run: not a result' if res.get('quick') else ''})", "",
          f"Base model {(res.get('adapters') or {}).get('base_model', '-')} with one LoRA adapter. Hardware: {hw}; {cfg['gpus']} GPU(s). Open-loop Poisson arrivals, "
-         f"{cfg['duration_s']:.0f} s per level, {cfg['max_tokens']} output tokens per request (ignore_eos), streaming. SLO: p95 end-to-end latency <= {cfg['slo_p95_ms']:.0f} ms"
+         f"{'at least ' if cfg.get('min_requests') else ''}{cfg['duration_s']:.0f} s per level, {cfg['max_tokens']} output tokens per request (ignore_eos), streaming. SLO: p95 end-to-end latency <= {cfg['slo_p95_ms']:.0f} ms"
          + (f" and p95 TTFT <= {cfg['slo_ttft_p95_ms']:.0f} ms" if cfg.get("slo_ttft_p95_ms") else "") + f", errors (429, failures, timeouts) <= {cfg['max_error_rate']:.0%}."
          + (f" Each server first answered {cfg['prime_requests']} unmeasured warm-up requests." if cfg.get("prime_requests") else ""), ""]
     if res.get("reason"):
@@ -391,7 +409,7 @@ def render_report(res: Dict[str, Any]) -> str:
             L.append(f"| {r['engine']} | - | {r['status']}: {str(r.get('reason'))[:100]} | | | | | | |")
             continue
         L.append(f"| {r['engine']}{' (SIMULATED)' if r['simulated'] else ''} | {r['path']} | ok | {f(r['max_qps_at_slo'], 2)} | {f(r['max_qps_per_gpu_at_slo'], 2)} | "
-                 f"{f(r['p95_ms_at_max'], 0)} | {f(r['ttft_p95_ms_at_max'], 0)} | {f(r['tokens_per_second_at_max'], 0)} | {'yes' if r['saturated'] else 'no (lower bound)'} |")
+                 f"{f(r['p95_ms_at_max'], 0)} | {f(r['ttft_p95_ms_at_max'], 0)} | {f(r['tokens_per_second_at_max'], 0)} | {'no rate can meet the limit' if r.get('infeasible') else 'yes' if r['saturated'] else 'no (lower bound)'} |")
     for e in res.get("engines", []):
         if e.get("status") != "ok":
             continue

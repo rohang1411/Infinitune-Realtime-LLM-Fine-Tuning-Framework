@@ -45,6 +45,7 @@ class LoadSpec:
     timeout_s: float = 60.0
     api_key: Optional[str] = None
     chat: bool = False                        # /v1/chat/completions instead of /v1/completions
+    min_requests: int = 0                     # a level lasts long enough to measure about this many requests (a p95 of 9 requests is just the slowest one)
     max_lag_ms: float = 50.0                  # p99 client send lag above this makes a level inconclusive
 
     def to_dict(self) -> Dict[str, Any]:
@@ -74,6 +75,7 @@ class RequestRecord:
     outcome: str = "pending"                  # ok | rejected | http_error | timeout | conn_error
     status: Optional[int] = None
     tokens: int = 0                           # usage.completion_tokens when the server reports it, else streamed text chunks
+    tokens_reported: bool = False             # the server said how many tokens it made; False: pieces of the stream were counted, and one piece can hold several tokens
     error: Optional[str] = None
     model: Optional[str] = None               # the model/adapter name the request asked for (set when it varies during a run)
     served_model: Optional[str] = None        # the ``model`` field of the answer, when the server reports one
@@ -162,7 +164,7 @@ async def _one(client, spec: LoadSpec, rec: RequestRecord, prompt: str, t0: floa
                 if failed:
                     rec.outcome, rec.error = "http_error", failed
                     return
-                rec.tokens = int((usage or {}).get("completion_tokens") or chunks)
+                rec.tokens, rec.tokens_reported = int((usage or {}).get("completion_tokens") or chunks), bool((usage or {}).get("completion_tokens"))
                 rec.outcome = "ok"
         else:
             r = await client.post(spec.url.rstrip("/") + path, json=_body(spec, prompt, model), headers=headers)
@@ -174,6 +176,7 @@ async def _one(client, spec: LoadSpec, rec: RequestRecord, prompt: str, t0: floa
                 return
             body = r.json() or {}
             rec.tokens = int((body.get("usage") or {}).get("completion_tokens") or 0)
+            rec.tokens_reported = rec.tokens > 0
             rec.served_model = str(body["model"]) if body.get("model") else None
             rec.outcome = "ok"
     except httpx.ConnectTimeout as exc:                    # never connected (Windows retries a refused connect for ~2 s): not a slow server
@@ -245,6 +248,7 @@ def summarize(recs: Sequence[RequestRecord], spec: LoadSpec, slo: Optional[SLO] 
         "ttft_ms": {"p50": _r(pct(ttft, .5)), "p95": _r(pct(ttft, .95)), "p99": _r(pct(ttft, .99)), "n": len(ttft)} if spec.stream else None,
         "tokens_per_second": round(toks / span, 2) if span else 0.0,
         "mean_completion_tokens": round(sum(r.tokens for r in ok) / len(ok), 2) if ok else None,
+        "tokens_counted_as": "reported by the server" if ok and all(r.tokens_reported for r in ok) else "pieces of the stream (too low: a piece can hold several tokens)",
         "client_lag_ms": {"p50": _r(pct(lag, .5)), "p99": _r(pct(lag, .99))},
         "first_errors": sorted({r.error for r in m if r.error})[:3],
     }
@@ -291,19 +295,20 @@ def run_level(spec: LoadSpec, slo: Optional[SLO] = None, *, transport=None, keep
 
 
 def sweep(base: LoadSpec, levels: Sequence[float], slo: SLO, *, refine_steps: int = 2, gpus: int = 1, cooldown_s: float = 1.0,
-          on_level: Optional[Callable[[Dict[str, Any]], None]] = None, runner: Optional[Callable[[LoadSpec, SLO], Dict[str, Any]]] = None) -> Dict[str, Any]:
+          on_level: Optional[Callable[[Dict[str, Any]], None]] = None, runner: Optional[Callable[[LoadSpec, SLO], Dict[str, Any]]] = None, start_at: Optional[float] = None) -> Dict[str, Any]:
     """Ascending levels until one fails the SLO, then ``refine_steps`` bisection steps between the last pass and the first fail.
 
     ``max_qps_at_slo`` is the highest PASSING offered rate (None if none passed). If every level passed, the server was not saturated and the
     figure is only a lower bound (``saturated: false``). An inconclusive level neither passes nor fails; the sweep stops there because higher
-    rates would lag even more.
+    rates would lag even more. ``start_at``: begin at the first level that is at least this high, and go down only if that one fails; low levels last long, because each must see
+    ``min_requests`` requests.
     """
     run = runner or (lambda spec, s: run_level(spec, s))
     rows: List[Dict[str, Any]] = []
     best, first_fail, stop_reason = None, None, None
 
     def go(q: float) -> str:
-        r = run(replace(base, qps=q, seed=base.seed + len(rows)), slo)
+        r = run(replace(base, qps=q, seed=base.seed + len(rows), duration_s=max(base.duration_s, base.warmup_s + base.min_requests / q)), slo)
         r["qps"] = q
         rows.append(r)
         if on_level:
@@ -312,13 +317,25 @@ def sweep(base: LoadSpec, levels: Sequence[float], slo: SLO, *, refine_steps: in
             time.sleep(cooldown_s)
         return r["slo"]["verdict"]
 
-    for q in sorted(levels):
+    up = sorted(levels)
+    first = next((i for i, q in enumerate(up) if start_at is not None and q >= start_at), 0)
+    for q in up[first:]:
         v = go(q)
         if v == "pass":
             best = q
         else:
             first_fail, stop_reason = q, v
             break
+    if best is None and stop_reason == "fail":
+        for q in reversed(up[:first]):
+            v = go(q)
+            if v == "pass":
+                best = q
+                break
+            if v != "fail":
+                stop_reason = v
+                break
+            first_fail = q
     if first_fail is not None and stop_reason == "fail" and best is not None:
         lo, hi = best, first_fail
         for _ in range(refine_steps):
@@ -346,7 +363,7 @@ def render_markdown(res: Dict[str, Any], title: str = "Load test") -> str:
     f = lambda x, d=0: "-" if x is None else f"{x:.{d}f}"          # noqa: E731
     spec, slo = res["spec"], res["slo"]
     L = [f"## {title}", "",
-         f"Open-loop {spec['arrival']} arrivals, {spec['duration_s']:.0f} s per level ({spec['warmup_s']:.0f} s warm-up not counted), {spec['max_tokens']} output tokens"
+         f"Open-loop {spec['arrival']} arrivals, {'at least ' if spec.get('min_requests') else ''}{spec['duration_s']:.0f} s per level{', longer at low rates so that about ' + str(spec['min_requests']) + ' requests are measured' if spec.get('min_requests') else ''} ({spec['warmup_s']:.0f} s warm-up not counted), {spec['max_tokens']} output tokens"
          f"{' (ignore_eos)' if spec.get('ignore_eos') else ''}, {'streaming' if spec['stream'] else 'non-streaming'}, {spec['prompts']['n']} prompts "
          f"(mean {spec['prompts']['mean_words']} words). SLO: p95 latency <= {slo['p95_latency_ms']:.0f} ms, errors <= {slo['max_error_rate']:.1%}"
          + (f", p95 TTFT <= {slo['p95_ttft_ms']:.0f} ms" if slo.get("p95_ttft_ms") else "") + ". Latency is measured from the scheduled send time.", "",
@@ -358,6 +375,8 @@ def render_markdown(res: Dict[str, Any], title: str = "Load test") -> str:
         L.append(f"| {r['qps']:g} | {f(r['achieved_qps'], 2)} | {f(r['latency_ms']['p50'])} | {f(r['latency_ms']['p95'])} | {f(r['latency_ms']['p99'])} | {f(t.get('p50'))} | "
                  f"{f(t.get('p95'))} | {f(r['tokens_per_second'], 0)} | {c['rejected']} | {c['http_error'] + c['conn_error']} | {c['timeout']} | "
                  f"{r['slo']['verdict']}{': ' + '; '.join(r['slo']['reasons']) if r['slo']['reasons'] else ''} |")
+    if any("pieces" in str(r.get("tokens_counted_as")) for r in res["levels"]):
+        L += ["", "The server did not report token counts, so tok/s counts pieces of the stream and is too low."]
     best = res.get("max_qps_at_slo")
     if best is None:
         L += ["", "No level met the SLO."]

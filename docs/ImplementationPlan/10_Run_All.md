@@ -19,6 +19,13 @@ A step is `DONE` only when its result file says `ok`. An exit code alone is neve
 - The browser tab must stay open for the downloads. The alternative is `SAVE_TO_DRIVE = True`.
 - `google.colab.files.download` sends files over a channel that Colab's kernel answers only between cells, so during one long cell nothing would arrive (read in Colab's published source, not tested in Colab). The runner sends the file in acknowledged pieces over the channel that works during a cell. It knows that the browser received every byte; it cannot see whether browser settings blocked the final save.
 
+## Alarms, and the one stop for reading (2026-12-24)
+
+- **An alarm stops the whole run**, in a small check or in a long step, and nothing after it is started. It means that a number cannot be trusted (`11_Measurement_Guards.md`). It is not retried. The message says what was measured and how to go on.
+- **After the small checks the run stops once.** It prints real outputs of the untuned models with their scores (`READ_ME_FIRST.md`, also in the zip) and a code. Put the code into `SAMPLES_READ` and press `Run all`; the checks are not repeated.
+- **Finished steps of older code are checked again from their saved outputs.** If they set off an alarm, the headline is replaced by NOT VALID. This happens to `scale`. Nothing is run again for it.
+- **A step is rehearsed again when the code changed** since its check had a problem, also when the step itself has already run (`loadtest`).
+
 ## Failures it recognises
 
 | cause | what happens |

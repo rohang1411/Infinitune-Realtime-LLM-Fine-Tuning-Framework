@@ -4,9 +4,15 @@ The first gate studies (reports/STUDIES.md) used coarse damage (0, 10, 25, 50 pe
 and to confirm it. They show the gate refuses heavy damage. They do not show where the decision flips, which is the number a reviewer asks for.
 
 Design, fixed here before any run:
-  * margin 0.03, alpha 0.05, paired bootstrap, 1,000 trusted rows drawn with a NEW evaluation seed with every review that was ever in an earlier trusted set removed (IMDb), and Yelp polarity (never used);
+  * margin 0.03, alpha 0.05, paired bootstrap, 2,000 trusted rows drawn with a NEW evaluation seed with every review that was ever in an earlier trusted set removed (IMDb), and Yelp polarity (never used);
   * damage: 0, 2, 5, 10, 15, 25 and 40 percent of training labels flipped; 10 cycles per level, each on its own disjoint chunk of training rows within a level; new training seed 7;
   * measured per level: promote rate with a Wilson interval, mean accuracy change against the incumbent, and the interpolated damage at which the promote rate crosses 50%.
+
+Changed on 2026-12-24, before the study had produced any result: 2,000 trusted rows instead of 1,000. In the earlier gate studies an undamaged update scored 0.9 points lower than the first model on average
+(standard deviation 1.0 between updates). With 1,000 rows a gate with margin 0.03 then refuses such an update often enough that R1 would fail by chance in about one of five studies; with 2,000 rows it almost never does.
+The margin, the damage levels, the number of cycles and the rules are unchanged. Also added: the study stops if the first model is not clearly a working sentiment model.
+
+What the result will not show: every cycle of a dataset is compared with the same first model on the same trusted rows, so the cycles are not independent and the Wilson intervals are too narrow.
 
 Pass rules (declared now; each is reported as met or not, never adjusted afterwards):
   R1 the clean promote rate is at least 0.80 on both datasets;
@@ -28,6 +34,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence
 
 from infinitune.bench import gate_cycles as G
+from infinitune.bench.guards import STATUS_ALARM, MeasurementStop
 from infinitune.credibility.common import fmt, md_table, new_result, write_result
 
 KIND = "gate_curve"
@@ -35,7 +42,8 @@ FILENAME = "gate_curve_result.json"
 MARGIN = 0.03
 SEED = 7
 EVAL_SEED = 2026
-N_EVAL = 1000
+N_EVAL = 2000                           # 1,000 until 2026-12-24; raised before any result existed, see the docstring
+MIN_FIRST_SCORE = 0.75                  # the first model of earlier studies scored 0.88 and 0.87 on IMDb
 REPS = 10
 CURVE_LEVELS = (G.Level("clean", "clean"), G.Level("flip2", "flip", 0.02), G.Level("flip5", "flip", 0.05), G.Level("flip10", "flip", 0.10), G.Level("flip15", "flip", 0.15),
                 G.Level("flip25", "flip", 0.25), G.Level("flip40", "flip", 0.40))
@@ -111,12 +119,16 @@ def render(res: Dict[str, Any]) -> str:
         for k, v in res["rules"].items():
             L.append(f"- {k}: " + "; ".join(f"{ds}: {'met' if p['met'] else 'NOT met'} ({p['value']})" for ds, p in v["per_dataset"].items()))
         L.append("")
+    if res.get("curves"):
+        L += ["Every cycle of a dataset is compared with the same first model on the same trusted rows, so the cycles are not independent and the intervals above are narrower than the truth.", ""]
+    if res.get("error"):
+        L += [f"STOPPED: {res['error']}", ""]
     if res.get("not_run"):
         L += ["## Not run", ""] + [f"- {k}: {v}" for k, v in res["not_run"].items()] + [""]
     return "\n".join(L)
 
 
-def _one_dataset(res: Dict[str, Any], ds: str, t0: float, *, runner, reps: int, steps: int, n_eval: int, device, precision, budget_minutes, loaders, tokenizer, model) -> None:
+def _one_dataset(res: Dict[str, Any], ds: str, t0: float, *, runner, reps: int, steps: int, n_eval: int, device, precision, budget_minutes, loaders, tokenizer, model, quick=False) -> None:
     preset = DATASET_PRESETS[ds]
     left = None if budget_minutes is None else max(0.0, budget_minutes - (time.time() - t0) / 60)
     if left is not None and left <= 0:
@@ -125,7 +137,7 @@ def _one_dataset(res: Dict[str, Any], ds: str, t0: float, *, runner, reps: int, 
     excl = previous_trusted_rows(loaders) if ds == "imdb" else None
     r = runner(Path(res["_out_dir"]) / "cycles", device=device, precision=precision, seed=SEED, reps=reps, levels=CURVE_LEVELS, steps=steps, n_eval=n_eval, margin=MARGIN, quick=False,
                budget_minutes=left, loaders=loaders, tokenizer=tokenizer, model=model, name=f"curve_{ds}", preset_id=preset, eval_seed=EVAL_SEED, exclude_eval_rows=excl,
-               max_pool_rows=24000 if ds == "imdb" else 110000)
+               max_pool_rows=24000 if ds == "imdb" else 110000, min_first_score=None if quick else MIN_FIRST_SCORE)
     res["runs"][ds] = {"status": r["status"], "file": f"cycles/bench/curve_{ds}/gate_result.json", "pool_reused": (r.get("config") or {}).get("pool_reused"),
                        "eval_rows_removed_as_seen_before": (r.get("config") or {}).get("eval_rows_removed_as_seen_before"), "v1_promoted": (r.get("v1") or {}).get("promoted")}
     if r.get("summary"):
@@ -150,7 +162,9 @@ def run(out_dir: Path, *, datasets: Sequence[str] = ("imdb", "yelp"), reps: int 
         for ds in datasets:
             try:
                 _one_dataset(res, ds, t0, runner=runner, reps=reps, steps=steps, n_eval=n_eval, device=device, precision=precision, budget_minutes=budget_minutes, loaders=loaders,
-                             tokenizer=tokenizer, model=model)
+                             tokenizer=tokenizer, model=model, quick=quick)
+            except MeasurementStop:
+                raise
             except Exception as exc:                                 # noqa: BLE001 - one dataset failing must not stop the next one; the reason is recorded, never a number
                 res["not_run"][ds] = f"{type(exc).__name__}: {exc}"
                 res["runs"][ds] = {"status": "error", "error": f"{type(exc).__name__}: {exc}"}
@@ -163,6 +177,8 @@ def run(out_dir: Path, *, datasets: Sequence[str] = ("imdb", "yelp"), reps: int 
             rows += [[f"{ds} {100 * r['flipped']:.0f}% flipped", r["cycles"], r["promoted"], fmt(r["promote_rate"], 2)] for r in cv]
         res["summary_table"] = {"columns": ["dataset and damage", "cycles", "promoted", "promote rate"], "rows": rows}
         status = "ok" if complete else ("incomplete" if res["curves"] else "not_run")
+    except MeasurementStop as exc:                                   # the other dataset is not started either
+        res["error"], status = str(exc), STATUS_ALARM
     except Exception as exc:                                         # noqa: BLE001
         res["error"] = f"{type(exc).__name__}: {exc}"
         status = "error"

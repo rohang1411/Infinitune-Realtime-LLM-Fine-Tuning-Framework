@@ -20,6 +20,7 @@ import zipfile
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
+from infinitune.bench.guards import MAX_OFF_FORMAT
 from infinitune.fsio import atomic_write_text, read_json
 
 LEDGER_VERSION = 1
@@ -272,17 +273,25 @@ def render_results_md(entries: List[Dict[str, Any]]) -> str:
     L += ["## Latest full-size result per preset (default settings, seed 42)", "",
           "| preset | hardware | n | primary metric | tuned | base (zero-shot) | base (k examples) | tuned - base [95% CI] | tuned - base+examples [95% CI] | wall min | peak GPU GB | label |",
           "|---|---|---|---|---|---|---|---|---|---|---|---|"]
+    withheld = False
     for pid in presets:
         ok = [e for e in full if e["preset"] == pid and e["status"] == "ok" and not e.get("overrides") and (e.get("config") or {}).get("seed", e.get("seed")) in (42, None)]
         if not ok:
             continue
         e = ok[-1]; pm = primary_name(e); pc = e["paired_comparison"] or {}; pf = e.get("paired_vs_fewshot") or {}
         fs = e.get("metrics_base_fewshot")
-        d = f"{pc['delta_tuned_minus_base']:+.4f} [{pc['ci95'][0]:+.4f}, {pc['ci95'][1]:+.4f}]" if pc.get("ci95") else "-"
+        no_base = (_v(e["metrics_base"], "off_format_rate") or 0.0) > MAX_OFF_FORMAT
+        withheld = withheld or no_base
+        d = "-" if no_base else f"{pc['delta_tuned_minus_base']:+.4f} [{pc['ci95'][0]:+.4f}, {pc['ci95'][1]:+.4f}]" if pc.get("ci95") else "-"
         df = f"{pf['delta_tuned_minus_base']:+.4f} [{pf['ci95'][0]:+.4f}, {pf['ci95'][1]:+.4f}]" if pf.get("ci95") else "-"
-        L.append(f"| {pid} | {_hw(e)} | {e['n_eval_rows']} | {pm} | {_fmt(_v(e['metrics_tuned'], pm))}{_ci(e['metrics_tuned'], pm)} | {_fmt(_v(e['metrics_base'], pm))} | "
+        L.append(f"| {pid} | {_hw(e)} | {e['n_eval_rows']} | {pm} | {_fmt(_v(e['metrics_tuned'], pm))}{_ci(e['metrics_tuned'], pm)} | {'not a result (1)' if no_base else _fmt(_v(e['metrics_base'], pm))} | "
                  f"{_fmt(_v(fs, pm)) if fs else '-'}{_ci(fs, pm) if fs else ''} | {d} | {df} | {(e['wall_seconds'] or 0) / 60:.1f} | "
                  f"{e['train'].get('peak_gpu_gb') if e['train'].get('peak_gpu_gb') is not None else '-'} | {e['label']} |")
+
+    if withheld:
+        L += ["", "(1) The untuned model without examples does not write a label word at all, so its accuracy of 0 counts formatting and not sentiment. No difference is computed from it. With 2 examples it does write labels, "
+              "but it gives the same label to nearly every review in seeds 43 and 44, so that column is a weak baseline too. The fair baseline is TF-IDF with logistic regression on the same reviews, which is "
+              "as good as the tuned model (docs/ImplementationPlan/07_Credibility_Tests.md, test 2a)."]
 
     # seed summary: several full, ok runs of the same preset, hardware and settings that differ only in the seed
     groups: Dict[Tuple, List[Dict[str, Any]]] = {}

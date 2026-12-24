@@ -10,9 +10,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
+from infinitune.bench.guards import recheck_saved
 from infinitune.fsio import read_json
 
 DONE, GAPS, FAILED, BUDGET = "done", "done_with_gaps", "failed", "stopped_at_ceiling"
+ALARM = "alarm"                                               # the measurement cannot be trusted (infinitune/bench/guards.py): the whole run stops, nothing is retried
 
 
 @dataclass
@@ -67,6 +69,7 @@ class Step:
     resumable: bool = True
     warnings: Callable[[Ctx, Path], List[str]] = lambda ctx, base: []
     headline: Callable[[Ctx, Path], str] = lambda ctx, base: ""
+    recheck: Callable[[Ctx, Path], List[str]] = lambda ctx, base: []      # alarms in the saved outputs of a finished step that ran before the alarms existed
     reports: Tuple[str, ...] = ()                             # relative to the step's folder; glob patterns
     revision: int = 1                                         # raised when a defect in the test itself makes older results of this step invalid: they are set aside and it runs again
     revision_why: str = ""
@@ -308,6 +311,10 @@ def _warn_scale(ctx: Ctx, base: Path) -> List[str]:
     return [f"{p}: {w}" for p in SCALE for w in _bench_warn(read_json(_scale_file(base, p)))]
 
 
+def _recheck_scale(ctx: Ctx, base: Path) -> List[str]:
+    return [f"{p}: {a}" for p in SCALE for a in recheck_saved(_scale_file(base, p))]
+
+
 def _head_scale(ctx: Ctx, base: Path) -> str:
     out = []
     for p in SCALE:
@@ -367,12 +374,12 @@ def all_steps() -> List[Step]:
              reports=_reports()),
         Step("gsm8k", "Our GSM8K scorer against the standard evaluation harness", 1.8, 4.0, _gsm8k, _credibility("gsm8k_calibration_result.json", gaps=("lm_eval",)), check_min=5, stall_min=180, warnings=_warn_gsm8k,
              headline=_head_gsm8k, reports=_reports()),
-        Step("gate_curve", "How much label damage the promotion gate lets through (IMDb and Yelp)", 2.0, 8.0, _gate_curve, _judge_gate_curve, check_min=4,
+        Step("gate_curve", "How much label damage the promotion gate lets through (IMDb and Yelp)", 2.5, 8.0, _gate_curve, _judge_gate_curve, check_min=4,
              warnings=lambda c, b: look_twice(read_json(b / "gate_curve_result.json")), headline=_head_gate_curve, reports=_reports()),
         Step("e2e_repro", "Reproduce the LoRA paper's E2E result (BLEU 70.4)", 1.0, 8.0, _e2e, _judge_e2e, check_min=3, warnings=lambda c, b: look_twice(read_json(b / "e2e_repro_result.json")),
              headline=lambda c, b: str((read_json(b / "e2e_repro_result.json") or {}).get("verdict") or ""), reports=_reports(), revision=2,
              revision_why="the first version trained and scored on a cleaned copy of the E2E dataset, not on the original data of the LoRA paper, so its score could not be compared with the paper's"),
-        Step("scale", "Larger models on GSM8K: Qwen 1.5B LoRA and 3B 4-bit QLoRA", 1.8, 8.0, _scale, _judge_scale, check_min=6, warnings=_warn_scale, headline=_head_scale,
+        Step("scale", "Larger models on GSM8K: Qwen 1.5B LoRA and 3B 4-bit QLoRA", 1.8, 8.0, _scale, _judge_scale, check_min=6, warnings=_warn_scale, headline=_head_scale, recheck=_recheck_scale,
              reports=tuple(f"bench/{p}/report.md" for p in SCALE)),
         Step("fit_accuracy", "Is the memory estimate right on this GPU?", 0.4, 2.0, _fit, _judge_fit, check_min=2, warnings=_warn_fit,
              headline=lambda c, b: str((read_json(b / "fit_accuracy_result.json") or {}).get("verdict") or ""), reports=_reports()),

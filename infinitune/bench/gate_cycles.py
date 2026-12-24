@@ -32,6 +32,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from infinitune.bench import tasks as T
 from infinitune.bench.env import gpu_name
+from infinitune.bench.guards import Alarm, stop_on
 from infinitune.bench.presets import build_config, get_preset
 from infinitune.eval.stats import wilson_interval
 from infinitune.fsio import append_jsonl, atomic_write_text, load_jsonl
@@ -167,11 +168,12 @@ def _first_model(reg_path: Path):
 def run_gate_cycles(root: Path, *, device: Optional[str] = None, precision: Optional[str] = None, seed: int = T.SEED, reps: int = 3, levels: Sequence[Level] = LEVELS,
                     steps: int = CYCLE_STEPS, n_eval: int = N_EVAL, margin: float = 0.0, quick: bool = False, budget_minutes: Optional[float] = None, loaders: Optional[Dict[str, Callable]] = None,
                     tokenizer=None, model=None, name: Optional[str] = None, preset_id: str = PRESET, eval_seed: int = T.SEED, exclude_eval_rows: Optional[Sequence[Dict[str, Any]]] = None,
-                    max_pool_rows: int = 24000) -> Dict[str, Any]:
+                    max_pool_rows: int = 24000, min_first_score: Optional[float] = None) -> Dict[str, Any]:
     """Run the plan above; resumable (a finished cycle is read back from ``cycles.jsonl``). Returns the dict written to ``gate_result.json``.
     ``preset_id`` picks the dataset and model (imdb-distilgpt2 or yelp-distilgpt2). ``eval_seed`` and ``exclude_eval_rows`` choose trusted rows that were not used before (the operating-curve
     study draws 1,000 rows with another seed and removes any review that was ever in an earlier trusted set); ``max_pool_rows`` caps how many training rows are loaded (cycles reuse a chunk
-    of the pool only after it is used up; the result records ``pool_reused``)."""
+    of the pool only after it is used up; the result records ``pool_reused``). ``min_first_score``: stop unless the first model is surely better than this (lower end of its 95% interval).
+    Beating the untuned model proves nothing here, because the untuned model never writes a label word and scores 0."""
     from infinitune.bench.env import capture_environment
     from infinitune.config import resolve
     from infinitune.eval.gate import GateConfig, ModelRegistry
@@ -184,7 +186,7 @@ def run_gate_cycles(root: Path, *, device: Optional[str] = None, precision: Opti
     base_p = get_preset(preset_id)
     n_chunks = 1 + len(levels) * reps
     rows_per_cycle = steps * CYCLE_BATCH
-    n_ask = n_eval + (60 if exclude_eval_rows else 0)               # a few extra, so removing earlier rows still leaves n_eval
+    n_ask = n_eval + (max(60, n_eval // 10) if exclude_eval_rows else 0)            # extra rows, so removing earlier ones still leaves n_eval (2,000 of 25,000 reviews meet about 40 of 500 earlier ones)
     p = replace(base_p, max_steps=steps, batch_size=CYCLE_BATCH, grad_accum=1, eval_rows=n_ask, train_rows=min(rows_per_cycle * n_chunks, max_pool_rows), few_shot_k=0)
     name = name or f"gate_{preset_id}" + (f"__margin{margin}" if margin else "") + (f"__seed{seed}" if seed != 42 else "") + ("_quick" if quick else "")      # another seed must not resume from these cycles
     out_dir = Path(root) / "bench" / name
@@ -268,6 +270,12 @@ def run_gate_cycles(root: Path, *, device: Optional[str] = None, precision: Opti
                 res["reason"] = f"the first model was not promoted ({r.reason}); the later cycles need an incumbent, so none was run"
                 return save("error")
         res["v1"] = done["v1"]
+        if min_first_score is not None:
+            v, n = done["v1"]["candidate_score"], done["v1"]["n"] or len(trusted)
+            low = wilson_interval(int(round(v * n)), n)[0]
+            if low < min_first_score:
+                stop_on([Alarm("gate/first_model", f"the first model scores {v:.3f} on {n} trusted rows (lower end of the 95% interval {low:.3f}); a working sentiment model must be above {min_first_score:.2f}. "
+                                                   "Every later decision would compare with a broken incumbent")], res.setdefault("guards", {}))
         snapshot = registry.to_dict()
         order = 0
         for lv in levels:
