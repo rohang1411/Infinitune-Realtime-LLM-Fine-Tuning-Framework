@@ -73,3 +73,13 @@ finds a result of an older revision, it moves the folder to `steps/<step>.rev1` 
 are not touched. The revision is only raised for a defect in the test itself, never because of an unwelcome number.
 
 `gsm8k` was stopped once by the 90-minute silence limit although it was working: the evaluation harness printed nothing for that long. It continued from its saved answers. The limit for this step is now 3 hours.
+
+## Reading the results
+
+Read `SUMMARY.md` in the newest zip first: one line per step, then "Needs a look". The zip can also be opened as it is on the results page (`infinitune ui --results <zip>`, or drop it on Data, Files):
+
+- `gate_curve` becomes the headline of "Blocking bad updates", judged by its four rules. The earlier one-dataset studies stay in the details.
+- `e2e_repro` gets its own card, "Reproducing a published result". The "Restaurant descriptions" card is a different experiment (cleaned copy of the data) and does not change.
+- `loadtest` gets its own card, "Serving many requests at once": requests per second within the 2-second limit, and the swap rules.
+
+A card appears only for a finished full-size result. A small check never changes a card. To keep a run, ingest it (`infinitune bench ingest <zip> --label "..."`) and update the documented numbers from what it says.
