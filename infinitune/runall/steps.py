@@ -325,9 +325,12 @@ def _head_scale(ctx: Ctx, base: Path) -> str:
     return "; ".join(out)
 
 
+VLLM = "vllm==0.35.0"          # the version that installed, started and loaded our adapter on the L4 on 2026-12-24; a newer one may drop the server module we start
+
+
 def _loadtest(ctx: Ctx, base: Path, check: bool) -> List[Phase]:
     py = ctx.env_dir / "vllm" / "bin" / "python"
-    return [Phase("install vLLM", _install(ctx, py, "vllm", "vllm"), optional=True, timeout_h=1.0),
+    return [Phase("install vLLM", _install(ctx, py, VLLM, "vllm"), optional=True, timeout_h=1.0),
             Phase("run", ctx.mod("infinitune.cli", "bench", "loadtest", "--root", base, "--slo-p95-ms", 2000, "--vllm-python", py) + (["--quick"] if check else []))]
 
 
@@ -376,7 +379,7 @@ def all_steps() -> List[Step]:
              headline=_head_gsm8k, reports=_reports()),
         Step("gate_curve", "How much label damage the promotion gate lets through (IMDb and Yelp)", 2.5, 8.0, _gate_curve, _judge_gate_curve, check_min=4,
              warnings=lambda c, b: look_twice(read_json(b / "gate_curve_result.json")), headline=_head_gate_curve, reports=_reports()),
-        Step("e2e_repro", "Reproduce the LoRA paper's E2E result (BLEU 70.4)", 1.0, 8.0, _e2e, _judge_e2e, check_min=3, warnings=lambda c, b: look_twice(read_json(b / "e2e_repro_result.json")),
+        Step("e2e_repro", "Reproduce the LoRA paper's E2E result (BLEU 70.4)", 2.3, 8.0, _e2e, _judge_e2e, check_min=3, warnings=lambda c, b: look_twice(read_json(b / "e2e_repro_result.json")),
              headline=lambda c, b: str((read_json(b / "e2e_repro_result.json") or {}).get("verdict") or ""), reports=_reports(), revision=2,
              revision_why="the first version trained and scored on a cleaned copy of the E2E dataset, not on the original data of the LoRA paper, so its score could not be compared with the paper's"),
         Step("scale", "Larger models on GSM8K: Qwen 1.5B LoRA and 3B 4-bit QLoRA", 1.8, 8.0, _scale, _judge_scale, check_min=6, warnings=_warn_scale, headline=_head_scale, recheck=_recheck_scale,

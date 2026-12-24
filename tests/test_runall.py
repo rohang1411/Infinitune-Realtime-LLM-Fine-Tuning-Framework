@@ -244,6 +244,39 @@ def test_long_runs_wait_until_the_outputs_were_read(tmp_path):
     assert make(tmp_path, s).run()["ended"] == "finished"
 
 
+def test_without_the_stop_for_reading_the_run_goes_on_and_says_that_nobody_read_the_outputs(tmp_path):
+    def ph(ctx, base, check):
+        body = "import pathlib, sys; b = pathlib.Path(sys.argv[1]); p = b / 'bench' / 'x_quick'; p.mkdir(parents=True, exist_ok=True); (p / 'SAMPLES.md').write_text('the model wrote: 52'); (b / 'r_result.json').write_text('{\"status\": \"ok\"}')"
+        return [S.Phase("run", [sys.executable, "-c", body, str(base)])]
+    ra = make(tmp_path, [step("a", ph, check_min=1), ok_step("b")], stop_to_read=False)
+    st = ra.run()
+    text = (tmp_path / "run/SUMMARY.md").read_text()
+    assert status(st) == {"a": "done", "b": "done"} and st["ended"] == "finished" and "the model wrote: 52" in "\n".join(ra.said)
+    assert "nobody read these outputs" in text and "a__x_quick.md" in text and (tmp_path / "run/samples/a__x_quick.md").is_file()
+
+
+@pytest.mark.parametrize("ended,answers,gone", [("finished", [True], 1), ("STOPPED: an alarm went off in a", [True], 1), ("finished", [False, False, True], 1), ("finished", [False] * 11, 0),
+                                                ("PAUSED. Press Run all", [True], 0), ("STOPPED by a bug in the run-all code", [True], 0)])
+def test_the_gpu_is_given_back_only_when_the_last_file_has_arrived(tmp_path, monkeypatch, ended, answers, gone):
+    import types
+    calls, answers = [], list(answers)
+    colab = types.ModuleType("google.colab"); colab.runtime = types.SimpleNamespace(unassign=lambda: calls.append(1))
+    monkeypatch.setitem(sys.modules, "google", types.ModuleType("google")); monkeypatch.setitem(sys.modules, "google.colab", colab)
+    monkeypatch.setattr(M.time, "sleep", lambda s: None)
+
+    def run(self):
+        self.confirmed = time.time() - 60                                    # an earlier file arrived; that alone is not enough
+        self.final_sent = answers.pop(0)
+        return {"ended": ended}
+
+    def save(self, **kw):
+        if answers.pop(0):
+            self.confirmed = time.time() + 1
+    monkeypatch.setattr(M.RunAll, "run", run); monkeypatch.setattr(M.RunAll, "save", save)
+    M.start(str(REPO), root=tmp_path / "run", saves=tmp_path / "saves", search=[], disconnect_when_done=True)
+    assert len(calls) == gone
+
+
 def test_a_finished_result_of_older_code_is_checked_again_and_loses_its_headline(tmp_path):
     assert make(tmp_path, [ok_step("a", headline=lambda c, b: "+48 points"), ok_step("b")]).run()["steps"]["a"]["headline"] == "+48 points"
     st = make(tmp_path, [ok_step("a", recheck=lambda c, b: [f"gsm8k-qwen1.5b: {ALARM}"]), ok_step("b"), ok_step("c")]).run()

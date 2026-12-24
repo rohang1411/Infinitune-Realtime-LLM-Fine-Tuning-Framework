@@ -81,12 +81,13 @@ class RunAll:
     def __init__(self, ctx: S.Ctx, steps: Sequence[S.Step], *, saves: Path, search: Sequence[Path], drive: Optional[Path] = None, send: Optional[Callable[[Path], bool]] = browser.send,
                  save_every_s: float = 300.0, download_every_s: float = 600.0, session_h: Optional[float] = None, allow_gpu_change: bool = False, run_checks: bool = True, retry_partial: bool = False,
                  must_resume: bool = False, gpu: Callable[[], Optional[str]] = gpu_name, need_gpu: bool = True, commit: Optional[str] = None, env: Optional[Dict[str, str]] = None,
-                 tick_s: float = 30.0, backoff_s: Sequence[float] = BACKOFF_S, hang_quiet_s: float = 1200.0, samples_read: str = "", accepted_alarms: Optional[Dict[str, str]] = None, say: Callable[[str], None] = lambda m: print(m, flush=True)) -> None:
+                 tick_s: float = 30.0, backoff_s: Sequence[float] = BACKOFF_S, hang_quiet_s: float = 1200.0, samples_read: str = "", stop_to_read: bool = True, accepted_alarms: Optional[Dict[str, str]] = None, say: Callable[[str], None] = lambda m: print(m, flush=True)) -> None:
         self.ctx, self.steps, self.saves, self.search, self.drive, self.send = ctx, list(steps), Path(saves), [Path(p) for p in search], drive, send
         self.save_every_s, self.download_every_s, self.allow_gpu_change, self.run_checks_first = save_every_s, download_every_s, allow_gpu_change, run_checks
         self.retry_partial, self.must_resume, self.gpu, self.need_gpu, self.env = retry_partial, must_resume, gpu, need_gpu, env
         self.commit = commit or git_commit(ctx.repo)
         self.tick_s, self.backoff_s, self.hang_quiet_s, self.say = tick_s, tuple(backoff_s), hang_quiet_s, say
+        self.stop_to_read = stop_to_read
         self.samples_read, self.accepted = samples_read.strip().lower(), {str(k): str(v).strip() for k, v in (accepted_alarms or {}).items()}
         if any(not v for v in self.accepted.values()):
             raise RunAllStop("every entry of ACCEPTED_ALARMS needs the reason why that number can be trusted after all. Nothing was started.")
@@ -99,6 +100,7 @@ class RunAll:
         self.last_beat = time.time()
         self.confirmed: Optional[float] = None               # when a copy last left this machine (browser confirmed, or written to Drive)
         self.confirmed_mark = ""
+        self.final_sent = False                              # the zip made after the last step is confirmed off this machine, not only an earlier one
         self.warned_no_copy = False
         self.now = ""                                         # what is running, for the heartbeat
         self.current: Optional[tuple] = None                  # (record, seconds of earlier attempts, start) of the step that is running
@@ -363,6 +365,11 @@ class RunAll:
             seen.update({n: samples_code([t]) for n, t in new.items()})
             self.event(f"the outputs of {', '.join(sorted(new))} were read (code {code}); the long runs start")
             return
+        if not self.stop_to_read:
+            self.st["samples_not_read"] = sorted(new)
+            self.say("\n\n".join(new.values()))
+            self.event(f"the stop for reading is switched off, so the long runs start without it. The outputs above ({', '.join(sorted(new))}) are kept in samples/ and have to be read before any number is quoted. Alarms still stop the run")
+            return
         body = "\n\n".join(new.values()) + f"\n\n# If the scores above fit what you read\n\nPut this into the settings cell and press Run all:\n\n    SAMPLES_READ = \"{code}\"\n"
         atomic_write_text(self.ctx.root / "READ_ME_FIRST.md", body)
         self.say(body)
@@ -491,6 +498,8 @@ class RunAll:
             problems += [f"- **{s.id}**: an earlier result ({o.get('headline') or 'no headline'}) is not valid and is replaced by a new run, because {s.revision_why}" for o in r.get("replaces") or []]
             if r["status"] == S.DONE and r.get("reason"):
                 problems.append(f"- **{s.id}**: {r['reason']}")
+        if self.st.get("samples_not_read"):
+            problems.append(f"- nobody read these outputs of the untuned models before the long runs, because the stop for reading was switched off: {', '.join(self.st['samples_not_read'])}. Read them in `samples/` before a number of these steps is quoted")
         problems += [f"- the alarm `{c}` was accepted by hand, because: {w}" for c, w in (self.st.get("accepted_alarms") or {}).items()]
         return "\n".join(L + (["", "## Needs a look", ""] + problems if problems else [])) + "\n"
 
@@ -545,7 +554,9 @@ class RunAll:
                     r.update(status=PENDING, reason="paused; it continues from its last save" if s.resumable else "paused; this live run starts again from its beginning")
             if end:
                 self.event(end)
+            t_end = time.time()
             z = self.save(offer=True, why="end")
+            self.final_sent = bool(self.confirmed and self.confirmed >= t_end)
             open_ = [s.id for s in self.steps if self.rec(s.id)["status"] not in FINISHED]
             self.say("\n" + "=" * 90 + "\n" + self.summary() + "=" * 90)
             if end:
@@ -558,7 +569,7 @@ class RunAll:
                 self.say(f"Newest progress file: {z}" + ("" if self.confirmed and time.time() - self.confirmed < 900 else
                          "\nIt has NOT been confirmed on your computer: before you disconnect, right-click it in the Files panel and choose Download."))
             if not end:
-                self.say("The GPU still costs compute units: Runtime -> Disconnect and delete runtime, once you have the file.")
+                self.say("While this machine is connected, the GPU costs compute units: Runtime -> Disconnect and delete runtime, once you have the file.")
         self.st["ended"] = end or "finished"
         return self.st
 
@@ -582,7 +593,20 @@ def start(repo: str, *, only: Optional[Sequence[str]] = None, skip: Sequence[str
     steps = [s for s in steps if (not only or s.id in only) and s.id not in skip]
     ra = RunAll(S.Ctx(root=Path(root), repo=Path(repo), e2e_seeds=tuple(e2e_seeds)), steps, saves=saves, search=[Path(p) for p in search], drive=Path(drive) if drive else None, env=env, **kw)
     st = ra.run()
-    if disconnect_when_done and st["ended"] == "finished" and ra.confirmed and time.time() - ra.confirmed < 900:
+    over = st["ended"] == "finished" or st["ended"].startswith("STOPPED: an alarm")          # after an alarm nothing can go on without a person either, and an idle GPU costs the same as a busy one
+    if not (disconnect_when_done and over):
+        return st
+    for _ in range(10):                                       # the browser may have missed the last file; the machine is given back only when it has it
+        if ra.final_sent:
+            break
+        time.sleep(60)
+        t = time.time()
+        ra.save(offer=True, why="end")
+        ra.final_sent = bool(ra.confirmed and ra.confirmed >= t)
+    if ra.final_sent:
+        ra.say("The browser has the final file, so the GPU is given back now.")
         from google.colab import runtime                      # type: ignore
         runtime.unassign()
+    else:
+        ra.say("The final file has NOT reached your computer, so this machine stays connected. Download the newest progress zip from the Files panel, then Runtime -> Disconnect and delete runtime.")
     return st
