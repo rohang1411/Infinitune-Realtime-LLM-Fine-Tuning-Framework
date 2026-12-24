@@ -348,6 +348,27 @@ def _judge_loadtest(ctx: Ctx, base: Path, check: bool, code: int) -> Verdict:
     return Verdict(GAPS, "; ".join(bad)[:1500]) if bad else v
 
 
+def _head_e2e(ctx: Ctx, base: Path) -> str:
+    d = read_json(base / "e2e_repro_result.json") or {}
+    scores = [v for v in (((r.get("tuned") or {}).get("bleu_multi_ref")) for r in d.get("runs") or []) if v is not None]
+    return f"{d.get('verdict')}: BLEU {sum(scores) / len(scores):.1f} over {len(scores)} run(s), the paper reports 70.4" if scores else str(d.get("verdict") or "")
+
+
+def _head_loadtest(ctx: Ctx, base: Path) -> str:
+    out = []
+    for e in (read_json(_loadtest_file(base)) or {}).get("engines") or []:
+        for path, sw in (e.get("paths") or {}).items():
+            q = sw.get("max_qps_at_slo")
+            name = {"peft": "built-in server", "vllm": "vLLM alone" if path == "direct" else "vLLM through InfiniTune"}.get(e.get("engine"), e.get("engine"))
+            out.append(f"{name}: " + (f"{q:g} req/s" if q is not None else "no rate met the limit"))
+        rules = (((e.get("swap") or {}).get("analysis")) or {}).get("rules")
+        if rules:
+            out.append(f"swap rules held {sum(1 for v in rules.values() if v.get('met'))} of {len(rules)}")
+        if e.get("status") != "ok":
+            out.append(f"{e.get('engine')}: did not run")
+    return "; ".join(out)
+
+
 def _reports(*names: str) -> Tuple[str, ...]:
     return names or ("report.md",)
 
@@ -378,12 +399,12 @@ def all_steps() -> List[Step]:
              reports=_reports()),
         Step("gsm8k", "Our GSM8K scorer against the standard evaluation harness", 1.8, 4.0, _gsm8k, _credibility("gsm8k_calibration_result.json", gaps=("lm_eval",)), check_min=5, stall_min=180, warnings=_warn_gsm8k,
              headline=_head_gsm8k, reports=_reports()),
-        Step("loadtest", "Requests per second at a latency limit, PEFT against vLLM, and adapter swaps under load", 1.2, 4.0, _loadtest, _judge_loadtest, check_min=12,
+        Step("loadtest", "Requests per second at a latency limit, PEFT against vLLM, and adapter swaps under load", 1.2, 4.0, _loadtest, _judge_loadtest, check_min=12, headline=_head_loadtest,
              warnings=lambda c, b: look_twice(read_json(_loadtest_file(b))), reports=("bench/loadtest/report.md",)),
         Step("gate_curve", "How much label damage the promotion gate lets through (IMDb and Yelp)", 2.5, 8.0, _gate_curve, _judge_gate_curve, check_min=4,
              warnings=lambda c, b: look_twice(read_json(b / "gate_curve_result.json")), headline=_head_gate_curve, reports=_reports()),
         Step("e2e_repro", "Reproduce the LoRA paper's E2E result (BLEU 70.4)", 2.3, 8.0, _e2e, _judge_e2e, check_min=3, warnings=lambda c, b: look_twice(read_json(b / "e2e_repro_result.json")),
-             headline=lambda c, b: str((read_json(b / "e2e_repro_result.json") or {}).get("verdict") or ""), reports=_reports(), revision=2,
+             headline=_head_e2e, reports=_reports(), revision=2,
              revision_why="the first version trained and scored on a cleaned copy of the E2E dataset, not on the original data of the LoRA paper, so its score could not be compared with the paper's"),
         Step("scale", "Larger models on GSM8K: Qwen 1.5B LoRA and 3B 4-bit QLoRA", 1.8, 8.0, _scale, _judge_scale, check_min=6, warnings=_warn_scale, headline=_head_scale, recheck=_recheck_scale,
              reports=tuple(f"bench/{p}/report.md" for p in SCALE)),
