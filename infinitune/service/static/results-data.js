@@ -34,7 +34,7 @@
       next.entries.length ? GROUPS.map(function (g) {
         var mine = next.entries.filter(function (e) { return e.status === g[0]; });
         return mine.length ? h("section", { id: "next-" + g[0] }, h("h2", null, g[1]), g[2] ? h("p", { class: "small" }, g[2]) : null,
-          g[0] === "ready" ? h("p", { class: "small" }, "A line starting with CAMPAIGNS goes in the first code cell of notebooks/infinitune_bench_colab.ipynb. docs/ImplementationPlan/08_Runbook_Pending_Runs.md says which files to send back.") : null,
+          g[0] === "ready" ? h("p", { class: "small" }, "For the run-all notebook, press Run all and send back the newest progress zip. A line starting with CAMPAIGNS goes in the first code cell of notebooks/infinitune_bench_colab.ipynb instead.") : null,
           mine.map(entry)) : null;
       }) : h("p", null, "No planned tests are listed."),
       next.not_claimed.length ? h("section", { id: "next-not-claimed" }, h("h2", null, "What we do not claim"), h("ul", { class: "points" }, next.not_claimed.map(function (c) {

@@ -8,12 +8,11 @@
   question: Does continual updating beat training once, on undamaged data?
   why: "If it does, we can say continual beat a frozen model by a measured amount in 3 of 3 runs."
   changes: "If it does not, the project's main idea is not supported on this data, and the Overview says so first."
-  test: stream
+  test: drift
   hardware: L4 GPU
   time: up to 3.5 hours
   command: 'CAMPAIGNS = ["gate-stream-clean", "gate-stream-clean-kafka", "cred-baselines"]'
   done_when: {table: campaign_results, where: {file: clean_stream_result.json, status: ok, quick: false}}
-  covers: ["Continual vs frozen vs yearly on a clean stream, and delivery time over 20+ promotions"]
 
 - id: N2
   status: ready
@@ -31,10 +30,10 @@
   question: Can we match the published LoRA result on restaurant descriptions?
   why: "If we can, training and scoring reproduce a published number."
   changes: "If not, the gain on descriptions stays an internal comparison only."
-  test: e2e
-  hardware: L4 GPU
-  time: 2 to 3 hours
-  command: 'CAMPAIGNS = ["cred-e2e-repro"]'
+  test: repro
+  hardware: L4 GPU, the run-all notebook
+  time: 2.3 hours
+  command: 'notebooks/infinitune_run_all_colab.ipynb: Runtime, then Run all'
   done_when: {table: campaign_results, where: {file: e2e_repro_result.json, status: ok, quick: false}}
 
 - id: N4
@@ -43,9 +42,9 @@
   why: "It gives an acceptance curve on unseen rows and two datasets."
   changes: "If the curve is poor, the claim narrows to damage of 25% and more."
   test: gate
-  hardware: T4 GPU
-  time: 2.7 hours
-  command: 'CAMPAIGNS = ["cred-gate-curve"]'
+  hardware: L4 GPU, the run-all notebook
+  time: 2.5 hours
+  command: 'notebooks/infinitune_run_all_colab.ipynb: Runtime, then Run all'
   done_when: {table: campaign_results, where: {file: gate_curve_result.json, status: ok, quick: false}}
 
 - id: N5
@@ -76,9 +75,10 @@
   question: How fast can it serve, and what does a model swap cost?
   why: "It gives requests per second within a delay limit, and the slow-down during swaps."
   changes: "Until then, serving claims stay off the page."
-  hardware: T4 GPU, a fresh session on its own
-  time: 1 hour
-  command: 'CAMPAIGNS = ["loadtest"]'
+  test: serving
+  hardware: L4 GPU, the run-all notebook
+  time: 1.2 hours
+  command: 'notebooks/infinitune_run_all_colab.ipynb: Runtime, then Run all'
   done_when: {table: campaign_results, where: {file: loadtest_result.json, status: ok, quick: false}}
   covers: ["Serving throughput / latency on a GPU (PEFT, vLLM, llama.cpp, TensorRT-LLM, Triton)"]
 
@@ -93,7 +93,6 @@
   command: 'CAMPAIGNS = ["scale"]'
   depends: N2
   done_when: {table: finetune_runs, where: {preset: gsm8k-qwen1.5b, quick: false}}
-  covers: ["Qwen2.5-1.5B GSM8K preset"]
 
 - id: N9
   status: ready
@@ -226,7 +225,7 @@
   why: "The code and presets exist and have never run on a GPU."
   changes: "It would widen what the speed and memory claims cover."
   test: speed
-  covers: ["QLoRA / 4-bit training at 3B and 7B"]
+  covers: ["QLoRA / 4-bit training at 7B"]
 
 - id: I11
   status: idea

@@ -177,7 +177,7 @@
     var all = studies();
     if (!all.length) return none("No study of the safety check is loaded.");
     var main = all[0], rest = all.slice(1);
-    var box = h("div", null, h("p", { class: "small" }, "Confirmation study, with the margin fixed before it ran: " + main.label + "."), decisions(main));
+    var box = h("div", null, h("p", { class: "small" }, (rows("curve_rules").length ? "An earlier, smaller study on one dataset. " : "") + "Confirmation study, with the margin fixed before it ran: " + main.label + "."), decisions(main));
     if (rest.length) {
       var refused = rest.every(function (s) { return s.rows.every(function (r) { return !r.promoted; }); });
       box.appendChild(h("p", { class: "fig" }, toggle(chosen.earlier ? "Hide the earlier studies" : "Show the " + ITR.plural(rest.length, "earlier study", "earlier studies"), chosen.earlier, function () { chosen.earlier = !chosen.earlier; ITR.render(); }, "earlier-studies")));
@@ -226,6 +226,136 @@
     return h("div", null, perStudy(repeatsTable), note("So few repeats per level leave wide ranges."));
   });
 
+  /* ---------------------------------------------------------------- the safety check against graded label damage */
+  add("curve", "Damage limit, step by step", 5, "gate", function (test) {
+    var all = rows("curve_levels");
+    if (!all.length) return none("The study with graded damage is not loaded.");
+    var latest = Math.max.apply(null, all.map(function (r) { return r._src; }));
+    var levels = all.filter(function (r) { return r._src === latest; }).sort(function (a, b) { return a.level_order - b.level_order; });
+    var rules = rows("curve_rules").filter(function (r) { return r._src === latest; });
+    var datasets = uniq(levels.map(function (r) { return r.dataset; })).sort();
+    var of = function (ds) { return levels.filter(function (r) { return r.dataset === ds; }); };
+    var chart = C.figure({ title: "Share of updates accepted, by share of training labels wrong", legend: datasets.map(function (ds, i) { return { name: ds, color: i ? "simple" : "tuned" }; }),
+      draw: C.lines({ series: datasets.map(function (ds, i) { return { name: ds, color: i ? "simple" : "tuned", points: of(ds).map(function (r) { return [r.flipped, r.promote_rate]; }) }; }),
+        yFmt: "percent", xName: "Labels wrong", xFmt: function (v) { return Math.round(v * 100) + "%"; }, yDomain: [0, 1] }),
+      table: { head: ["Damage", "Dataset", "Updates tried", "Accepted", "95% range for the share accepted", "Average change"], rows: levels.map(function (r) {
+        return [r.damage, r.dataset, String(r.cycles), String(r.promoted), ITR.fmt(r.promote_lo, "percent") + " to " + ITR.fmt(r.promote_hi, "percent"), ITR.fmtDiff(r.mean_delta, "percent") + " points"];
+      }) } });
+    var ids = uniq(rules.map(function (r) { return r.id; })).sort();
+    var names = ((test.text || {}).rules || {});
+    var judged = C.table(["Rule fixed before the run"].concat(datasets), ids.map(function (id) {
+      var one = rules.filter(function (r) { return r.id === id; });
+      return [names[id] || one[0].rule].concat(datasets.map(function (ds) { var r = one.filter(function (x) { return x.dataset === ds; })[0]; return r ? (r.met ? "Held" : "Did not hold") : "Not judged"; }));
+    }), datasets.map(function (_, i) { return i + 1; }), true);
+    return h("div", null, chart, h("h3", { class: "fig" }, "Rules set in advance"), judged,
+      note("Each update is judged against the same first model on " + range(levels.map(function (r) { return r.n_eval; }), "int") + " test reviews, so the updates are not independent and the ranges are too narrow."));
+  });
+
+  /* ---------------------------------------------------------------- reproducing a published result */
+  add("repro-runs", "Each run against the paper", 10, "repro", function () {
+    var all = rows("repro_runs");
+    if (!all.length) return none("No run on the paper\u2019s data is loaded.");
+    var latest = Math.max.apply(null, all.map(function (r) { return r._src; }));
+    var runs = all.filter(function (r) { return r._src === latest; }).sort(function (a, b) { return a.seed - b.seed; });
+    var n = function (v) { return ITR.num(v) === null ? "not computed" : v.toFixed(1); };
+    var word = { "REPRODUCED": "Matched", "CLOSE": "Close", "NOT REPRODUCED": "Below the paper" };
+    var first = runs[0];
+    return h("div", null, C.table(["Run", "BLEU", "Capital letters counted", "Before training", "Against the paper"], runs.map(function (r) {
+      return [String(r.seed), n(r.bleu), n(r.bleu_case_sensitive), n(r.base_bleu), word[r.verdict] || r.verdict];
+    }), [4], true), note("The paper reports " + n(first.paper_bleu) + ". Set before the run: within " + n(first.reproduced_within) + " points is a match, within " + n(first.close_within) + " is close. BLEU ignores capital letters, as the official scorer does; the stricter value is shown beside it."));
+  });
+  add("repro-differences", "Where we differ from the paper", 20, "repro", function () {
+    var all = rows("repro_differences");
+    if (!all.length) return none("No run on the paper\u2019s data is loaded.");
+    return h("ul", null, all.map(function (r) { return h("li", null, r.difference); }));
+  });
+
+  /* ---------------------------------------------------------------- serving under load */
+  var SERVED = { "vllm/via_infinitune": "vLLM through InfiniTune", "vllm/direct": "vLLM alone", "peft/via_infinitune": "Built-in server" };
+  function servedName(r) { return SERVED[r.engine + "/" + r.path] || (r.engine === "peft" ? "Built-in server" : r.engine); }
+  function latest(name) {
+    var all = rows(name), paths = rows("serving_paths");
+    if (!paths.length) return [];
+    var src = Math.max.apply(null, paths.map(function (r) { return r._src; }));
+    return all.filter(function (r) { return r._src === src; });
+  }
+  add("serving-levels", "Response time at each load", 10, "serving", function () {
+    var paths = latest("serving_paths"), levels = latest("serving_levels");
+    if (!paths.length) return none("No load test is loaded.");
+    var ms = function (v) { return ITR.num(v) === null ? "not measured" : ITR.fmt(v, "int") + " ms"; };
+    var drawn = paths.filter(function (p) { return levels.some(function (l) { return l.engine === p.engine && l.path === p.path; }); });
+    var colors = ["tuned", "simple", "prompt"];
+    var series = drawn.map(function (p, i) {
+      return { name: servedName(p), color: colors[i % 3], points: levels.filter(function (l) { return l.engine === p.engine && l.path === p.path && ITR.num(l.p95_ms) !== null; })
+        .sort(function (a, b) { return a.qps - b.qps; }).map(function (l) { return [l.qps, l.p95_ms]; }) };
+    });
+    var limit = paths[0].limit_ms;
+    var chart = series.length ? C.figure({ title: "Slow end of response time (95 in 100 faster), by requests a second", legend: series,
+      draw: C.lines({ series: series, yFmt: "int", xName: "Requests a second", refs: ITR.num(limit) === null ? [] : [{ y: limit, name: "limit" }], points: false }),
+      table: { head: ["Server", "Requests a second", "Answered a second", "Half within", "95 in 100 within", "Failed", "Met the limit"], rows: levels.slice().sort(function (a, b) {
+        return (a.engine + a.path) < (b.engine + b.path) ? -1 : (a.engine + a.path) > (b.engine + b.path) ? 1 : a.qps - b.qps;
+      }).map(function (l) {
+        return [servedName(l), String(l.qps), ITR.num(l.achieved_qps) === null ? "not measured" : l.achieved_qps.toFixed(2), ms(l.p50_ms), ms(l.p95_ms), ITR.fmt(l.error_rate, "percent"),
+          l.result === "pass" ? "Yes" : l.result === "fail" ? "No" : "Unclear"];
+      }) } }) : null;
+    var notes = paths.filter(function (p) { return p.status !== "ok" || p.infeasible; }).map(function (p) {
+      return h("p", null, servedName(p) + ": " + (p.status !== "ok" ? "did not run. " + (p.reason || "") : p.infeasible));
+    });
+    return h("div", null, chart, notes, note("Requests arrive at random moments, as from many separate users. Each level counts only after a warm-up."));
+  });
+  add("serving-swaps", "Swapping the model while requests run", 20, "serving", function (test) {
+    var swaps = latest("serving_swaps");
+    if (!swaps.length) return none("No swap test is loaded.");
+    var s = swaps[0];
+    if (s.status !== "ok") return h("p", null, "The swap part did not finish. " + (s.reason || ""));
+    var ms = function (v) { return ITR.num(v) === null ? "not measured" : ITR.fmt(v, "int") + " ms"; };
+    var names = ((test.text || {}).rules || {});
+    return h("div", null, C.table(["Over " + ITR.plural(s.swaps || 0, "swap"), "Value"], [["Requests a second during the test", String(s.qps)], ["Requests in the run with swaps", String(s.requests)],
+      ["Failed requests", String(s.failed)], ["95 in 100 within, no swaps", ms(s.p95_steady_ms)], ["95 in 100 within, during a swap", ms(s.p95_during_ms)],
+      ["Half of swaps took", ms(s.load_p50_ms)], ["95 in 100 swaps took", ms(s.load_p95_ms)]]),
+      h("h3", { class: "fig" }, "Rules set in advance"),
+      C.table(["Rule", "Result"], ["S1", "S2", "S3", "S4"].map(function (id) { return [names[id] || id, s[id.toLowerCase()] ? "Held" : "Did not hold"]; })));
+  });
+
+  /* ---------------------------------------------------------------- continual updating on an undamaged stream */
+  var DRIFT_LINES = [["A_no_gate", "tuned"], ["D_fresh_only", "prompt"], ["S_frozen", "simple"]];
+  add("drift-time", "Accuracy over time", 10, "clean_stream", function (test) {
+    var all = rows("drift_series");
+    if (!all.length) return none("No clean-stream run is loaded.");
+    var seeds = uniq(all.map(function (r) { return r.seed; })).sort();
+    return h("div", null, note("Each point scores the model in use on news it has not seen."), h("div", { class: "panels" }, seeds.map(function (seed) {
+      var lines = DRIFT_LINES.map(function (l) {
+        var pts = all.filter(function (r) { return r.seed === seed && r.arm === l[0] && ITR.num(r.acc) !== null; }).sort(function (a, b) { return a.step - b.step; });
+        return { name: policyName(test, l[0]).split(":")[0], color: l[1], points: pts.map(function (r) { return [r.step, r.acc]; }) };
+      }).filter(function (q) { return q.points.length; });
+      var steps = uniq([].concat.apply([], lines.map(function (q) { return q.points.map(function (p) { return p[0]; }); }))).sort(function (a, b) { return a - b; });
+      return C.figure({ title: "Run " + seed, legend: lines, draw: C.lines({ series: lines, yFmt: "percent", xName: "Training step", yDomain: [0, 1] }),
+        table: { head: ["Step"].concat(lines.map(function (q) { return q.name; })), rows: steps.map(function (x) {
+          return [x.toLocaleString("en-US")].concat(lines.map(function (q) { var p = q.points.filter(function (pt) { return pt[0] === x; })[0]; return p ? ITR.fmt(p[1], "percent") : ""; }));
+        }) } });
+    })));
+  });
+  add("drift-lead", "How much of the lead is real", 20, "clean_stream", function () {
+    var diffs = rows("drift_diffs").filter(function (r) { return r.pair === "A_no_gate-S_frozen"; }).sort(function (a, b) { return a.seed - b.seed; });
+    if (!diffs.length) return none("No clean-stream run is loaded.");
+    var later = rows("drift_posthoc").filter(function (r) { return r.pair === "A_no_gate-S_frozen"; });
+    var pts = function (v) { return ITR.num(v) === null ? "not computed" : (v * 100).toFixed(1); };
+    return h("div", null, C.table(["Run", "Lead over never updating, points", "Interval in the report", "Interval resampling headlines", "Lead with topics weighted equally"], diffs.map(function (r) {
+      var p = later.filter(function (q) { return q.seed === r.seed && q.prereg === r.prereg; })[0] || {};
+      return [String(r.seed), pts(r.diff), pts(r.lo) + " to " + pts(r.hi), pts(p.lo) + " to " + pts(p.hi), pts(p.diff_categories_equal)];
+    }), null, true), note("The report\u2019s interval treats overlapping test windows as independent, so it is too narrow. The last two columns were computed after the result was seen and change no rule."));
+  });
+  add("drift-predictions", "What we predicted, and what happened", 30, "clean_stream", function (test) {
+    var all = rows("drift_hypotheses").slice().sort(function (a, b) { return a.id < b.id ? -1 : 1; });
+    if (!all.length) return none("No written predictions are loaded.");
+    return h("div", null, note("Written down before the run."), all.map(function (p) {
+      return h("div", { class: "claim" },
+        h("p", { class: "plain" }, p.id + ". " + ((test.text.predictions || {})[p.id] || p.rule)),
+        h("p", { class: "small" }, "Registered wording: ", h("span", { class: "registered" }, p.rule)),
+        h("p", { class: "outcome " + (p.holds ? "yes" : p.holds === false ? "no" : "") }, p.holds ? "Held" : p.holds === false ? "Did not hold" : "Not decided yet"));
+    }));
+  });
+
   /* ---------------------------------------------------------------- live delivery */
   function realRuns() { return rows("live_runs").filter(function (r) { return r.evidence !== "toy"; }); }
   function ofRun(name, run) { return rows(name).filter(function (r) { return r.run === run.run && r.experiment === run.experiment; }); }
@@ -238,6 +368,20 @@
       }));
     }), h("p", { class: "fig" }, toggle(chosen.technical ? "Hide the technical text" : "Show the technical text", chosen.technical, function () { chosen.technical = !chosen.technical; ITR.render(); }, "technical-text")),
       note("Small trial runs on made-up data are not counted."));
+  });
+  add("timing", "How long an update took", 15, "delivery", function () {
+    var t = rows("propagation")[0];
+    if (!t) return none("No timing of update delivery is loaded.");
+    var secs = function (v) { return ITR.num(v) === null ? "not measured" : v.toFixed(1) + " s"; };
+    var counted = realRuns().map(function (r) { return [r.experiment, r.checks_passed, r.checks_total, r.answers, r.approved]; });
+    if (!counted.some(function (r) { return r[3] === t.requests; })) counted.push(["Delivery timing run", t.checks_passed, t.checks_total, t.requests, t.swaps]);
+    var whole = function (v) { return ITR.num(v) === null ? "not counted" : v.toLocaleString("en-US"); };
+    return h("div", null,
+      C.table(["Over " + t.swaps + " swaps", "Time"], [["Half of updates within", secs(t.p50_s)], ["95 in 100 within", secs(t.p95_s)], ["Slowest", secs(t.max_s)],
+        ["Typical time sending the files", secs(t.send_p50_s)], ["Typical time loading them", secs(t.load_p50_s)], ["Limit set before the run, 95 in 100", secs(t.limit_s)]]),
+      h("h3", { class: "fig" }, "Runs counted on this page"),
+      C.table(["Run", "Delivery checks passed", "Requests", "Updates"], counted.map(function (r) { return [r[0], whole(r[1]) + " of " + whole(r[2]), whole(r[3]), whole(r[4])]; })),
+      note("Measured on one machine, so the delay leaves out a real network."));
   });
   var VERSION_COLORS = ["prompt", "tuned", "simple", "c3", "c4"];
   function versionName(v) { return v === "v0_base" ? "Starting model" : "Update from " + String(v).replace("_", " "); }
@@ -313,9 +457,9 @@
     }), note("\u201cSame result\u201d means the trained adapter came out identical. A setting that changes it is measured and not used."));
   });
   add("estimate", "Does the memory estimate hold?", 40, "speed", function () {
-    var all = rows("memory_fit");
+    var all = rows("memory_fit"), test = rows("fit_accuracy")[0];
     if (!all.length) return none("No check of the memory estimate is loaded.");
-    return h("div", null, C.table(["Model", "Setup", "Predicted", "Measured", "Estimate is"], all.map(function (r) {
+    return h("div", null, test ? h("p", null, "On " + ITR.plural(test.settings_tested, "setting") + " it was not fitted to, the estimate was typically off by " + ITR.fmt(test.median_rel_error, "percent") + (test.met ? ", within" : ", more than") + " the error allowed in advance.") : null, C.table(["Model", "Setup", "Predicted", "Measured", "Estimate is"], all.map(function (r) {
       var off = ITR.num(r.ratio) === null ? null : r.ratio - 1;
       return [r.model_label, [r.device, r.variant, r.estimator, r.source].filter(Boolean).join(", "), ITR.fmt(r.predicted_gb, "gb"), ITR.fmt(r.measured_gb, "gb"),
         off === null ? "not measured" : Math.abs(off * 100).toFixed(0) + "% " + (off < 0 ? "too low" : "too high")];

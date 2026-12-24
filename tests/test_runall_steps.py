@@ -75,7 +75,7 @@ def test_every_command_is_understood_by_the_real_tool(ctx, monkeypatch, sid, che
 
 def test_nothing_that_was_planned_is_missing_and_the_order_respects_what_needs_what():
     ids = list(STEPS)
-    assert ids == ["clean_stream", "clean_kafka", "baselines", "gsm8k", "gate_curve", "e2e_repro", "scale", "fit_accuracy", "alpaca_judge", "loadtest"]
+    assert ids == ["clean_stream", "clean_kafka", "baselines", "gsm8k", "loadtest", "gate_curve", "e2e_repro", "scale", "fit_accuracy", "alpaca_judge"]
     runbook = (REPO / "docs/ImplementationPlan/08_Runbook_Pending_Runs.md").read_text(encoding="utf-8")
     for campaign in ("gate-stream-clean", "gate-stream-clean-kafka", "cred-baselines", "cred-gsm8k", "cred-gate-curve", "cred-e2e-repro", "scale", "cred-fit-accuracy", "cred-alpaca-judge", "loadtest"):
         assert campaign in runbook

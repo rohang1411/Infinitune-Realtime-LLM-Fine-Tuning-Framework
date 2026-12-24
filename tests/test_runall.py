@@ -425,7 +425,16 @@ def test_hang_is_found_without_waiting_for_the_long_limit_and_grandchildren_are_
     assert r.why == "hang" and r.seconds < 20
     pid = int(re.search(r"child (\d+)", r.tail).group(1))
     stat = Path(f"/proc/{pid}/stat")
-    assert not stat.exists() or stat.read_text().rsplit(")", 1)[1].split()[0] == "Z"
+
+    def gone() -> bool:
+        try:
+            return stat.read_text().rsplit(")", 1)[1].split()[0] in ("Z", "X")
+        except (FileNotFoundError, ProcessLookupError):
+            return True
+    end = time.time() + 10                                  # the kill signal is sent before run_process returns; a loaded machine can take a moment to act on it
+    while not gone() and time.time() < end:
+        time.sleep(0.05)
+    assert gone()
     assert P.marked_pids("hang-test") == []
 
 
@@ -516,6 +525,21 @@ def test_zips_made_while_checkpoints_rotate_always_hold_a_whole_checkpoint(tmp_p
     finally:
         stop.set(); t.join()
     assert len(list((tmp_path / "saves").glob("*.zip"))) <= 2
+
+
+def test_a_checkpoint_that_every_look_misses_is_never_left_out_in_silence(tmp_path, monkeypatch):
+    root = tmp_path / "run"
+    ck = root / "steps/s/checkpoints"
+    ck.mkdir(parents=True); (root / "state.json").write_text("{}")
+    looks = []
+
+    def always_gone(folder):                                   # listed, then replaced before its files could be
+        looks.append(1)
+        return [folder / f"step_{len(looks):06d}"]
+    monkeypatch.setattr(Z, "_checkpoint_dirs", always_gone)
+    with pytest.raises(RuntimeError, match="checkpoints kept changing"):
+        Z.make(root, tmp_path / "saves", set(), {"n_steps": 1})
+    assert not list((tmp_path / "saves").glob("*"))
 
 
 def test_a_checkpoint_replaced_while_the_folder_is_listed_is_not_missed(tmp_path, monkeypatch):

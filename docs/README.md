@@ -4,9 +4,9 @@ This directory contains detailed per-config testing guides for every InfiniTune 
 
 For a version-oriented summary of the current major release, see the [Infinitune v2 Release Notes](releases/infinitune-v2.md).
 
-For measured benchmark claims, selectable suites, the local web dashboard, raw evidence, and execution resumption steps, use [Project Context §13](Infinitune_Project_Context.md#13-reproducible-evaluation-evidence-ledger-and-external-audit). Config guides may contain historical expectations; Section 13 records what was actually measured.
+For what has been measured and what may be claimed, read [Project Context v2 §0.1](Infinitune_Project_Context_v2.md#01-results-so-far-and-what-can-be-claimed-as-of-2026-12-24) or open the results dashboard (`infinitune ui --results reports`). Config guides may contain historical expectations. The earlier local evaluation suite and its resumption steps are in [Project Context §13](Infinitune_Project_Context.md#13-reproducible-evaluation-evidence-ledger-and-external-audit).
 
-For serving load tests (open-loop fixed QPS, max QPS at a p95 SLO), the serving capacity estimate, the TensorRT-LLM/Triton backends and video/audio ingest, see [serving_load_test_and_capacity.md](serving_load_test_and_capacity.md). None of these has run on a GPU yet.
+For serving load tests (open-loop fixed QPS, max QPS at a p95 SLO), the serving capacity estimate, the TensorRT-LLM/Triton backends and video/audio ingest, see [serving_load_test_and_capacity.md](serving_load_test_and_capacity.md). None of these has a valid run on a GPU yet.
 
 ---
 

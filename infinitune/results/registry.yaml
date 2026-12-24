@@ -13,6 +13,7 @@ labels:
     Qwen/Qwen2.5-0.5B: Qwen2.5-0.5B
     Qwen/Qwen2.5-0.5B-Instruct: Qwen2.5-0.5B-Instruct
     Qwen/Qwen2.5-1.5B: Qwen2.5-1.5B
+    Qwen/Qwen2.5-3B: Qwen2.5-3B
     HuggingFaceTB/SmolLM2-360M-Instruct: SmolLM2-360M
   hardware: {T4: T4, L4: L4, A100-SXM4-40GB: A100 40GB, cpu: CPU}
   metric:
@@ -72,8 +73,8 @@ facts:
   ft_gsm8k_seeds: {label: GSM8K seeds, table: finetune_runs, where: {preset: gsm8k-qwen0.5b, kind: default, protocol: v2}, agg: count, format: int}
   ft_alpaca_tuned: {label: Alpaca held-out loss fine-tuned (mean), table: finetune_runs, where: {preset: alpaca-qwen0.5b, kind: default, protocol: v2}, agg: mean, field: tuned, format: num3}
   ft_alpaca_base: {label: Alpaca held-out loss untuned, table: finetune_runs, where: {preset: alpaca-qwen0.5b, kind: default, protocol: v2}, agg: mean, field: base, format: num3}
-  ft_runs: {label: full-size fine-tuning runs, table: finetune_runs, where: {kind: [default, ablation], protocol: v2}, agg: count, format: int}
-  ft_ablations: {label: ablation runs, table: finetune_runs, where: {kind: ablation, protocol: v2}, agg: count, format: int}
+  ft_runs: {all_runs: true, label: full-size fine-tuning runs, table: finetune_runs, where: {kind: [default, ablation], protocol: v2}, agg: count, format: int}
+  ft_ablations: {all_runs: true, label: ablation runs, table: finetune_runs, where: {kind: ablation, protocol: v2}, agg: count, format: int}
   # promotion gate, IMDb cycles
   gate_margin: {label: margin fixed before the confirmation run, table: gate_levels, where: {margin: {gte: 0.001}}, agg: max, field: margin, format: pts_plain}
   gate_heavy: {label: heavily damaged updates promoted (confirmation run), table: gate_levels, where: {margin: {gte: 0.001}, level: [flip25, flip50, undertrained]}, agg: frac, num: promoted, den: cycles, format: kofn}
@@ -127,12 +128,10 @@ facts:
 not_run:
   - {what: "Serving throughput / latency on a GPU (PEFT, vLLM, llama.cpp, TensorRT-LLM, Triton)", status: NOT RUN, note: "The load generator, SLO search and capacity estimator are tested on CPU against a simulated engine only."}
   - {what: "Gate-in-stream confirmation run v2, seeds 46 and 47", status: NOT RUN, note: "Seed 45 ran and is shown above; the budget rule stopped the rest, and they could not have changed the verdict."}
-  - {what: "Continual vs frozen vs yearly on a clean stream, and delivery time over 20+ promotions", status: PRE-REGISTERED, note: "docs/ImplementationPlan/PREREG-clean-stream.md; needs a GPU."}
   - {what: "Damage only the anchor can see (test 8)", status: NOT RUN, note: "Its feasibility check came back NOT POSSIBLE ON THIS DATA under the rule written in advance."}
-  - {what: "QLoRA / 4-bit training at 3B and 7B", status: NOT RUN, note: "Code and presets exist; never run on a GPU."}
+  - {what: "QLoRA / 4-bit training at 7B", status: NOT RUN, note: "Code and presets exist. 3B was run; 7B never."}
   - {what: "Apple silicon (MLX) and GRPO / Unsloth trainers", status: NOT RUN}
-  - {what: "Qwen2.5-1.5B GSM8K preset", status: NOT RUN}
-  - {what: "Fine-tuning benchmarks with autocast on (now the default)", status: NOT RE-RUN, note: "Benchmark, ablation and gate numbers above were produced without autocast."}
+  - {what: "Fine-tuning benchmarks with autocast on (now the default)", status: NOT RE-RUN, note: "The benchmark, ablation and gate numbers on the smaller models were produced without autocast."}
 
 not_claimable:
   - {what: "Serving A/B (global lock vs router), Oct 2026", where: "reports/serving_ab, reports/local_audit_2026-10-05", why: "CPU, 10-20 requests: a smoke check, not a latency result."}

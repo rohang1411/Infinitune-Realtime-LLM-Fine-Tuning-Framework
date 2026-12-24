@@ -10,8 +10,15 @@ verdicts:
   proxy_only: Not proven yet
   clear_loss: Worse than the baseline
   checks_passed: All checks passed
+  below_target: Helped, but less than predicted
   design_not_supported: The planned design did not win
   about_equal: About the same
+  reproduced: Matched the paper
+  close: Close to the paper
+  not_reproduced: Below the paper
+  mixed: Runs disagree
+  measured: Measured
+  swaps_failed: Model swaps failed under load
   not_measured: Not measured yet
 
 references:
@@ -29,6 +36,7 @@ generic_summary:
   checks_passed: "Every check passed."
   design_not_supported: "The planned design did not do better."
   about_equal: "The two are about the same."
+  below_target: "It helped, by less than was predicted in advance."
   not_measured: "Not measured yet. The loaded files hold no result that can answer this."
 
 setting_labels:
@@ -41,7 +49,7 @@ tests:
   - id: imdb
     kind: eval
     group: quality
-    match: {task: imdb}
+    match: {task: imdb, preset: imdb-distilgpt2}
     short: Sentiment
     name: Movie review sentiment
     dataset: IMDb
@@ -65,7 +73,7 @@ tests:
   - id: e2e
     kind: eval
     group: quality
-    match: {task: e2e}
+    match: {task: e2e, preset: e2e-gpt2-medium}
     short: Descriptions
     name: Restaurant descriptions
     dataset: E2E NLG
@@ -74,7 +82,7 @@ tests:
     metric: {key: rouge_l, label: "ROUGE-L, overlap with human text", format: dec3, higher_is_better: true, scale_max: 0.8}
     main_baseline: base_fewshot
     baseline_label: "Prompted, {shots} examples"
-    reference: lora_e2e_rouge_l
+    other_experiments: [e2e-lora-paper]        # the run on the paper's own data has its own card
     published:
       text: "The LoRA paper reports BLEU {lora_e2e_bleu} and ROUGE-L {lora_e2e_rouge_l} for the same model, GPT-2 medium with LoRA. It used the original E2E data; this run used a cleaned copy with other inputs and fewer reference texts, so the two scores cannot be compared."
       refs: [lora_e2e_bleu, lora_e2e_rouge_l]
@@ -82,7 +90,6 @@ tests:
       clear_gain: "Fine-tuning raised overlap with human-written descriptions from {prompted} to {tuned}. The gain held in {runs_phrase}."
     points:
       - {title: Every run gained., text: "Each run beat its own prompted starting point by at least {min_gain}.", when: [clear_gain]}
-      - {title: It is below a published result., text: "The LoRA paper reports {ref_above_tuned} for the same model, trained differently and scored its own way."}
       - {title: Word overlap does not check facts., text: A description can score well and still leave a fact out or invent one.}
     limits:
       - Word overlap does not show that the facts are right.
@@ -91,7 +98,7 @@ tests:
   - id: gsm8k
     kind: eval
     group: quality
-    match: {task: gsm8k}
+    match: {task: gsm8k, preset: gsm8k-qwen0.5b}
     short: Maths
     name: Grade-school maths
     dataset: GSM8K
@@ -108,8 +115,9 @@ tests:
       no_clear_change: "Fine-tuning moved the score from {prompted} to {tuned} correct. With {n_items} test questions, that cannot be told apart from chance in every run."
     points:
       - {title: What each run changed., text: "Against the prompted model, runs ranged from {delta_min} to {delta_max}.", when: [no_clear_change]}
-      - {title: The test can only see big changes., text: "With {n_items} questions, a change has to be about {smallest} before it would reliably be noticed.", when: [no_clear_change]}
+      - {title: Larger models did not gain either., text: "{larger}", when: [no_clear_change, clear_loss]}
       - {title: Our starting score is below the published one., text: "The model's makers report {ref_above_prompted} with their own method. We measure {prompted_min} to {prompted_max} before training."}
+      - {title: The test can only see big changes., text: "With {n_items} questions, a change has to be about {smallest} before it would reliably be noticed.", when: [no_clear_change]}
     limits:
       - A small gain or loss would not be noticed with this many questions.
       - Only the final number is scored, not the working.
@@ -117,7 +125,7 @@ tests:
   - id: alpaca
     kind: eval
     group: quality
-    match: {task: alpaca}
+    match: {task: alpaca, preset: alpaca-qwen0.5b}
     short: Instructions
     name: Following instructions
     dataset: Alpaca
@@ -126,16 +134,25 @@ tests:
     metric: {key: heldout_loss, label: "Loss on unseen answers, lower is better", format: dec2, higher_is_better: false, scale_max: 2, proxy: true}
     main_baseline: base
     baseline_label: Before training
+    judge: {table: judged_answers, where: {preset: alpaca-qwen0.5b}}
+    verdict_labels: {clear_loss: Answers judged worse, clear_gain: Answers judged better, clear_loss_one_run: "Answers judged worse, one run", clear_gain_one_run: "Answers judged better, one run"}
     not_shown:
       - Loss measures how expected the reference answer is, not how good the model's own answer is.
       - It does not show that the answers are more helpful, more correct or safer.
     summary:
       proxy_only: "Loss on unseen answers {direction} from {prompted} to {tuned}, and lower is better. That is a sign of how well the model fits the data, not of how good its answers are."
+      clear_loss: "A judge model compared both answers to each instruction, in both orders. It preferred the answer from before training {judge_base} times and the fine-tuned one {judge_tuned} times."
+      clear_gain: "A judge model compared both answers to each instruction, in both orders. It preferred the fine-tuned answer {judge_tuned} times and the one from before training {judge_base} times."
+      no_clear_change: "A judge model compared both answers to each instruction, in both orders. It preferred the fine-tuned answer {judge_tuned} times and the earlier one {judge_base} times, which is too close to call."
     points:
-      - {title: Loss is an indirect signal., text: "It measures how expected the reference answer is, not how good the model's own answer is."}
-      - {title: The answers have not been judged., text: "A better test asks which of two answers is better, in both orders."}
+      - {title: Loss is an indirect signal., text: "It measures how expected the reference answer is, not how good the model's own answer is.", when: [proxy_only]}
+      - {title: The answers have not been judged., text: "A better test asks which of two answers is better, in both orders.", when: [proxy_only]}
+      - {title: Loss improved anyway., text: "It went from {prompted} to {tuned}, where lower is better. Fitting the data more closely did not give better answers.", when: [clear_loss], when_set: loss_fell}
+      - {title: The judge often changed its mind., text: "Swapping the order of the two answers changed its choice for {judge_inconsistent} of {judge_prompts} instructions.", when: [clear_loss, clear_gain, no_clear_change]}
+      - {title: No person has checked the judge., text: "It is another language model, and it rated one training run.", when: [clear_loss, clear_gain, no_clear_change]}
     limits:
-      - Does not show that the answers are more helpful.
+      - A judge model's choice is not a person's rating.
+      - Judges of this kind can favour longer answers.
 
   - id: gate
     kind: gate
@@ -163,6 +180,90 @@ tests:
     limits:
       - One small model on one dataset.
       - Each kind of damage was tried only a few times.
+    curve:                             # used instead of the words above when the study with graded damage is loaded
+      dataset: Safety check on IMDb and Yelp
+      question: How much damage does the safety check let through?
+      verdict_labels: {checks_passed: All rules held, below_target: Not every rule held, clear_loss: Lets heavy damage through}
+      bar_labels: {clean: No damage, light: Some labels wrong, heavy: A quarter or more wrong}
+      summary:
+        checks_passed: "On two review datasets the check accepted {clean_k} of {clean_n} clean updates and {heavy_k} of {heavy_n} with a quarter or more of their labels wrong. All rules set in advance held."
+        below_target: "Heavy damage was blocked, but only {rules_met} of {rules_total} rules set in advance held. The check accepted {clean_k} of {clean_n} clean updates and {heavy_k} of {heavy_n} heavily damaged ones."
+        clear_loss: "The check accepted {heavy_k} of {heavy_n} heavily damaged updates, which it was meant to block. Only {rules_met} of {rules_total} rules set in advance held."
+      points:
+        - {title: Where it starts refusing., text: "Half of updates are refused at this much damage. {crossings}."}
+        - {title: What did not hold., text: "{missed}.", when: [below_target, clear_loss]}
+        - {title: Some good updates are turned away., text: "Clean updates were refused {clean_refused} of {clean_n} times."}
+        - {title: Light damage can get through., text: "Updates with some wrong labels were accepted {light_k} of {light_n} times."}
+      text:
+        rules:
+          R1: Clean updates are accepted at least four times in five
+          R2: No update with a quarter or more of its labels wrong is accepted
+          R3: More damage does not get accepted much more often
+          R4: Acceptance falls below half somewhere between a few and a quarter wrong labels
+      limits:
+        - One small model, on two review datasets.
+        - Every update of a dataset is compared with the same first model on the same test reviews, so the ranges shown are too narrow.
+        - Only one kind of damage was tried, wrong labels.
+
+  - id: repro
+    kind: repro
+    hide_until_measured: true
+    group: quality
+    short: Published score
+    name: Reproducing a published result
+    dataset: E2E NLG, original files
+    question: Does our training reach the score the LoRA paper reports?
+    model: GPT-2 medium, 355M parameters
+    metric: {key: bleu, label: "BLEU, overlap with human text", format: dec1, higher_is_better: true, scale_max: 80}
+    summary:
+      reproduced: "Trained and scored on the paper's own data, the model reached {score} BLEU, a word-overlap score. The LoRA paper reports {paper}. That is within the limit set in advance."
+      close: "Trained and scored on the paper's own data, the model reached {score} BLEU, a word-overlap score. The LoRA paper reports {paper}. That is close, but not within the limit for a match."
+      not_reproduced: "Trained and scored on the paper's own data, the model reached {score} BLEU, a word-overlap score. The LoRA paper reports {paper}, so the published result was not reached."
+      mixed: "Runs disagree on whether the paper's result was reached. They averaged {score} BLEU, a word-overlap score, against {paper} published."
+    points:
+      - {title: How much runs differ., text: "{n_runs_many} training runs scored from {lowest} to {highest}."}
+      - {title: Before training., text: "The same model scored {base} before it was trained."}
+      - {title: Not an exact copy., text: Some training settings differ from the paper. Each difference is listed in the details.}
+    limits:
+      - One published result, on one dataset.
+      - Word overlap does not show that the facts in a description are right.
+      - Some training settings differ from the paper, listed in the details.
+
+  - id: drift
+    kind: clean_stream
+    group: learning
+    short: Staying current
+    name: Keeping up with changing news
+    dataset: HuffPost headlines, 2014 to 2017
+    question: Does a model that keeps learning beat one that stops?
+    model: Qwen2.5-0.5B, 494M parameters
+    metric: {key: served_acc, label: Average accuracy of the model in use, format: percent, scale_max: 1}
+    policies: {S_frozen: Never updated, Y_yearly: Updated about once a year, D_fresh_only: Updated if better on recent news, A_no_gate: Updated all the time}
+    updated: A_no_gate
+    frozen: S_frozen
+    strict: C_two_set
+    recent: D_fresh_only
+    verdict_labels: {clear_gain: Prediction held, below_target: "Helped, but less than predicted"}
+    summary:
+      clear_gain: "A model that kept learning got {updated} right on average. One that never updated got {frozen}."
+      below_target: "A model that kept learning got {updated} right on average, one that never updated {frozen}. The lead is clear but smaller than the {target} predicted in advance."
+      no_clear_change: "A model that kept learning got {updated} right on average, one that never updated {frozen}. The lead cannot be told apart from chance."
+    points:
+      - {title: Much of the lead is a change of topics., text: "With every topic weighted equally, the lead is only {equal_min} to {equal_max}.", when_set: mix_heavy}
+      - {title: It forgets older news., text: "On the oldest headlines its accuracy went from {old_start} to {old_end}.", when_set: forgets}
+      - {title: The strict safety check blocked every update., text: "With it the model averaged {strict}, the same as never updating.", when_set: strict_stuck}
+      - {title: Checking on recent news had a cost., text: "It scored {recent_cost_min} to {recent_cost_max} below updating all the time."}
+    text:
+      policy_names: {S_frozen: "Never updated: trained once", Y_yearly: Updated about once a year, D_fresh_only: "Updated only if better on recent news", A_no_gate: Updated all the time, C_two_set: Strict safety check}
+      predictions:
+        K1: Updating all the time beats never updating by at least ten points, in every run.
+        K2: Updating only if better on recent news stays within two points of updating all the time, in every run.
+        K3: Updating all the time beats updating once a year by at least two points, in at least two of three runs.
+    limits:
+      - One news dataset and one small model.
+      - No other way of staying current has been compared, such as giving the model recent examples in its prompt.
+      - Each update covered about two months of news, so this does not show a need for updates within seconds.
+      - The topic, older-news and interval checks were made after the result was seen.
 
   - id: stream
     kind: stream
@@ -171,7 +272,7 @@ tests:
     name: Learning from a changing news stream
     dataset: HuffPost headlines, 2014 to 2017
     question: Can a model keep learning while some of the data is bad?
-    model: DistilGPT-2, 82M parameters
+    model: Qwen2.5-0.5B, 494M parameters
     metric: {key: served_acc, label: Average accuracy of the model in use, format: percent, scale_max: 1}
     where: {run: main_run}
     policies: {A: No check, C: Strict check, D: Simple check}
@@ -238,13 +339,15 @@ tests:
     name: Delivering updates live
     dataset: Kafka
     question: Do users ever get a missing or unapproved model?
-    model: DistilGPT-2, 82M parameters
+    model: Qwen2.5-0.5B, 494M parameters
     metric: {key: checks, label: Delivery checks, format: percent, scale_max: 1}
     verdict_labels: {clear_loss: Some checks failed}
     summary:
       checks_passed: "Of {answers} requests, {answered} were answered, and {checks_passed} of {checks_total} delivery checks passed."
       clear_loss: "Of {answers} requests, {answered} were answered, but only {checks_passed} of {checks_total} delivery checks passed."
     points:
+      - {title: Updates arrive in seconds., text: "Over {swaps} swaps the typical delay was {delay_typical} and the slow end {delay_slow}, on a single machine."}
+      - {title: Most of that is sending the files., text: "Sending an update took {delay_send} of it."}
       - {title: Swap speed is not measured., text: There was only one model swap., when_set: one_swap}
       - {title: Both ways of running agreed., text: "{decisions_identical} of {decisions_compared} decisions matched a run without Kafka."}
     text:
@@ -261,6 +364,36 @@ tests:
         V7b: The data stream held every row and the two control messages.
     limits:
       - This was not a load test.
+      - Everything ran on one machine, so the delay leaves out a real network.
+
+  - id: serving
+    kind: serving
+    hide_until_measured: true
+    group: system
+    short: Load
+    name: Serving many requests at once
+    dataset: Alpaca instructions
+    question: How many requests a second can one GPU answer in time?
+    model: Qwen2.5-0.5B, 494M parameters
+    metric: {key: max_qps, label: "Requests a second within the time limit", format: dec2}
+    bar_labels: {via: vLLM through InfiniTune, direct: vLLM alone, builtin: Built-in server}
+    text:
+      rules: {S1: No request fails, S2: Responses stay about as fast during a swap, S3: Every swap succeeds, S4: No answer comes from a model that was not loaded}
+    verdict_labels: {checks_passed: Swaps passed under load, clear_loss: Missed the time limit, measured: "Measured, swaps not tested"}
+    summary:
+      checks_passed: "One GPU answered {rate} requests a second with almost every answer inside {limit}. Swapping the model while requests ran met every rule set in advance."
+      swaps_failed: "One GPU answered {rate} requests a second with almost every answer inside {limit}. Swapping the model while requests ran broke at least one rule set in advance."
+      measured: "One GPU answered {rate} requests a second with almost every answer inside {limit}. Swapping the model while requests ran was not tested."
+      clear_loss: "No request rate tried kept almost every answer inside {limit}."
+    points:
+      - {title: What did not hold., text: "{missed}.", when: [swaps_failed]}
+      - {title: The layer in front., text: "Through InfiniTune it answered {rate_via} requests a second, and vLLM alone {rate_direct}.", when: [checks_passed, swaps_failed, measured]}
+      - {title: Swaps under load., text: "Over {swaps} model swaps {failed} requests failed. The slow end of response time was {p95_during} during swaps and {p95_steady} without."}
+      - {title: The built-in server is too slow for this., text: "A single request on an idle server already takes {builtin_alone}."}
+    limits:
+      - One GPU and one small model.
+      - The load came from the same machine, so network delay is left out.
+      - Every answer had the same fixed length.
 
   - id: speed
     kind: speed
@@ -275,6 +408,7 @@ tests:
     reference_system: hf_trainer
     system_labels: {system: InfiniTune, reference: Standard trainer}
     band: [0.9, 1.1]
+    fit_limit: 0.15                   # the error allowed for the memory estimate, fixed before its test
     verdict_labels: {clear_gain: Faster, clear_loss: Slower}
     summary:
       about_equal: "Our training loop ran at {ratio_min} to {ratio_max} of the standard trainer's speed, over {n_settings} models with {rounds} timed rounds each. That is close enough to call equal."
@@ -282,6 +416,7 @@ tests:
       clear_loss: "Our training loop ran at {ratio_min} to {ratio_max} of the standard trainer's speed, over {n_settings} models with {rounds} timed rounds each."
     points:
       - {title: Memory is similar., text: "Peak memory was {mem_min} to {mem_max} of the standard trainer's.", when: [about_equal]}
+      - {title: The memory estimate missed its target., text: "Predicting graphics memory before a run was typically off by {fit_error}, against a limit of {fit_limit}."}
     limits:
       - Short timed runs on one kind of graphics card.
       - It compares these two setups only, not other hardware.

@@ -239,7 +239,16 @@ def test_runs_carry_their_configuration_and_whether_answers_were_saved(repo_bund
     saved = {r["entry_id"] for r in full if r["has_rows"]}
     on_disk = {r["entry_id"] for r in full if (REPORTS / "ledger" / "artifacts" / r["entry_id"] / "telemetry" / "predictions.jsonl").is_file()}
     assert saved == on_disk and saved
-    assert not any(r["has_rows"] for r in full if r["seed"] == 42 and r["config_key"] == "default")
+    # the first runs of the three small-model presets did not keep their answers
+    assert not any(r["has_rows"] for r in full if r["seed"] == 42 and r["config_key"] == "default" and r["preset"] in ("imdb-distilgpt2", "e2e-gpt2-medium", "gsm8k-qwen0.5b"))
+
+
+def test_a_run_of_a_preset_without_a_few_shot_baseline_is_current_even_without_the_tag(repo_bundle):
+    """The run-all results were ingested without the "protocol-v2" tag; the instruction preset has no few-shot baseline either."""
+    runs = [r for r in repo_bundle["tables"]["finetune_runs"]["rows"] if r["preset"] == "alpaca-qwen0.5b" and r["seed"] == 42 and not r["quick"]]
+    assert sorted(r["protocol"] for r in runs) == ["v1", "v2", "v2"]
+    newest = max(runs, key=lambda r: r["ingested_at"])
+    assert newest["protocol"] == "v2" and newest["has_rows"]
 
 
 def test_the_untuned_maths_scores_shown_are_the_corrected_ones(repo_bundle):

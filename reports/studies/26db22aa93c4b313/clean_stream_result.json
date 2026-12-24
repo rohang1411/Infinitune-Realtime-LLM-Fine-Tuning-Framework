@@ -1,0 +1,3333 @@
+{
+  "status": "ok",
+  "kind": "clean_stream",
+  "name": "clean_stream_huffpost",
+  "quick": false,
+  "seed": null,
+  "device": null,
+  "config": {
+    "seeds": [
+      51,
+      52,
+      53
+    ],
+    "arms": [
+      "A_no_gate",
+      "C_two_set",
+      "D_fresh_only",
+      "S_frozen",
+      "Y_yearly"
+    ],
+    "prereg_sha256": "96437c2e8c997eb8b65c567d75d60e95d4e267524eaa9252acbfa8d77542f2ef",
+    "schedule": {
+      "first_at": 800,
+      "yearly_every": 500
+    }
+  },
+  "environment": {
+    "python": "3.13.18",
+    "platform": "Linux-6.6.159+-x86_64-with-glibc2.39",
+    "machine": "x86_64",
+    "cpu_count": 12,
+    "colab": true,
+    "colab_gpu_env": "1",
+    "ram_gb": 53.0,
+    "packages": {
+      "torch": "2.14.1+cu130",
+      "transformers": "5.3.0",
+      "peft": "0.18.1",
+      "datasets": "4.8.2",
+      "accelerate": "1.16.0",
+      "huggingface_hub": "1.33.0",
+      "tokenizers": "0.22.2",
+      "safetensors": "0.8.0",
+      "numpy": "2.4.6",
+      "sacrebleu": "2.6.0",
+      "bitsandbytes": "0.51.0",
+      "pydantic": "2.14.4",
+      "typer": "0.29.4",
+      "scipy": "1.16.3",
+      "pandas": "2.2.3"
+    },
+    "gpu": {
+      "cuda_available": true,
+      "torch_cuda": "13.0",
+      "cudnn": 92400,
+      "name": "NVIDIA L4",
+      "compute_capability": "8.9",
+      "total_memory_gb": 23.66,
+      "multi_processor_count": 58,
+      "device_count": 1,
+      "native_bf16": true,
+      "smi_name": "NVIDIA L4",
+      "smi_driver": "580.82.07",
+      "smi_memory_total_mib": "23034",
+      "smi_max_sm_clock_mhz": "2040",
+      "smi_power_limit_w": "72.00"
+    },
+    "torch_flags": {
+      "tf32_matmul": false,
+      "deterministic_algorithms": false
+    },
+    "pip_freeze_sha256": "23624fcb137a67edb845ac36fe826d0f3256dbb49ebb3383a2a67b5d4955b526",
+    "pip_freeze": [
+      "Authlib==1.9.12",
+      "Bottleneck==1.4.2",
+      "CacheControl==0.15.0",
+      "Cython==3.0.12",
+      "Farama-Notifications==0.0.6",
+      "Flask==3.1.3",
+      "ImageIO==2.38.2",
+      "Jinja2==3.1.6",
+      "Markdown==3.11.4",
+      "MarkupSafe==3.0.4",
+      "PuLP==4.3.1",
+      "PyDrive2==1.21.1",
+      "PyGObject==3.48.2",
+      "PyJWT==2.15.1",
+      "PyJWT==2.7.0",
+      "PyOpenGL==3.1.10",
+      "PySocks==1.7.1",
+      "PyWavelets==1.10.0",
+      "PyYAML==6.0.5",
+      "Pygments==2.21.0",
+      "SQLAlchemy==2.1.10",
+      "SecretStorage==3.5.0",
+      "Send2Trash==2.2.0",
+      "Sphinx==8.2.3",
+      "Werkzeug==3.1.9",
+      "absl-py==2.0.0",
+      "accelerate==1.16.0",
+      "access==1.1.10.post3",
+      "affine==3.0.1",
+      "aiofiles==25.1.0",
+      "aiohappyeyeballs==2.7.1",
+      "aiohttp==3.14.5",
+      "aiosignal==1.4.0",
+      "aiosqlite==0.22.1",
+      "alabaster==1.0.0",
+      "albucore==0.0.24",
+      "albumentations==2.0.8",
+      "ale-py==0.12.1",
+      "altair==6.4.0",
+      "annotated-doc==0.0.7",
+      "annotated-types==0.8.0",
+      "anyio==4.16.0",
+      "anywidget==0.9.21",
+      "apsw==3.55.0.0",
+      "argon2-cffi-bindings==26.2.0",
+      "argon2-cffi==25.1.0",
+      "array_record==0.10.0",
+      "arrow==1.4.0",
+      "arviz==0.22.0",
+      "astropy-iers-data==0.2026.12.14.0.39.43",
+      "astropy==7.2.4",
+      "astunparse==1.6.3",
+      "atpublic==5.1",
+      "attrs==26.1.0",
+      "audioop-lts==0.2.2",
+      "audioread==3.1.0",
+      "autograd==1.9.1",
+      "babel==2.19.0",
+      "backcall==0.2.0",
+      "beartype==0.23.1",
+      "beautifulsoup4==4.13.5",
+      "betterproto==2.0.0b7",
+      "bigframes==2.55.0",
+      "bigquery-magics==0.14.0",
+      "bitsandbytes==0.51.0",
+      "bleach==6.4.0",
+      "blinker==1.7.0",
+      "blinker==1.9.0",
+      "blis==1.3.4",
+      "blobfile==4.0.0",
+      "blosc2==4.17.0",
+      "bokeh==3.8.2",
+      "bqplot==0.12.47",
+      "branca==0.8.2",
+      "brotli==1.2.1",
+      "cachetools==6.2.6",
+      "catalogue==2.0.10",
+      "certifi==2026.11.20",
+      "cffi==2.1.1",
+      "chardet==5.2.0",
+      "charset-normalizer==3.4.9",
+      "clarabel==0.11.1",
+      "click==8.5.1",
+      "cligj==0.7.2",
+      "cloudpathlib==0.26.0",
+      "cloudpickle==3.1.3",
+      "cmake==3.31.10",
+      "cmdstanpy==2.0.0",
+      "colorama==0.4.6",
+      "colorcet==3.2.1",
+      "colorlover==0.3.0",
+      "community==1.0.0b1",
+      "confection==1.3.4",
+      "cons==0.4.7",
+      "contourpy==1.4.0",
+      "cpsat-logutils==1.0.0",
+      "cramjam==2.15.0",
+      "cryptography==41.0.7",
+      "cryptography==41.0.7",
+      "cryptography==51.0.1",
+      "cucim-cu13==26.6.0",
+      "cuda-bindings==13.0.3",
+      "cuda-core==0.7.0",
+      "cuda-pathfinder==1.10.0",
+      "cuda-python==13.0.3",
+      "cuda-toolkit==13.0.3.0",
+      "cudf-cu13==26.6.0",
+      "cudf-polars-cu13==26.6.0",
+      "cufflinks==0.17.3",
+      "cuml-cu13==26.6.0",
+      "cupy-cuda13x==14.0.1",
+      "curl_cffi==0.17.1",
+      "cuvs-cu13==26.6.0",
+      "cvxopt==1.3.2",
+      "cvxpy==1.6.7",
+      "cwevals==0.0.1b3",
+      "cycler==0.12.1",
+      "cyipopt==1.5.0",
+      "cymem==2.0.16",
+      "dask-cuda==26.6.0",
+      "dask-cudf-cu13==26.6.0",
+      "dask==2026.1.1",
+      "datasets==4.8.2",
+      "db-dtypes==1.9.0",
+      "dbus-python==1.3.2",
+      "debugpy==1.8.15",
+      "decorator==4.4.2",
+      "defusedxml==0.7.1",
+      "deprecation==2.1.0",
+      "diffusers==0.43.0",
+      "dill==0.4.1",
+      "distlib==0.4.5",
+      "distributed-ucxx-cu13==0.50.1",
+      "distributed==2026.1.1",
+      "distro==1.9.0",
+      "distro==1.9.0",
+      "dlib==20.0.1",
+      "dm-tree==0.1.10",
+      "docstring_parser==0.18.0",
+      "docutils==0.21.2",
+      "dopamine_rl==4.1.2",
+      "duckdb==1.3.2",
+      "earthengine-api==1.7.57",
+      "easydict==1.15",
+      "editdistance==0.8.1",
+      "eerepr==0.1.4",
+      "einops==0.8.2",
+      "en_core_web_sm==3.8.0",
+      "entrypoints==0.4.2",
+      "esda==2.9.0",
+      "et_xmlfile==2.0.0",
+      "etils==1.15.0",
+      "etuples==0.3.10",
+      "fastai==2.8.12",
+      "fastapi==0.168.1",
+      "fastcore==2.3.23",
+      "fastdownload==0.0.9",
+      "fastjsonschema==2.22.3",
+      "fastprogress==1.1.6",
+      "fasttransform==0.0.6",
+      "filelock==4.6.1",
+      "firebase-admin==6.8.0",
+      "flatbuffers==26.12.11",
+      "flax==0.11.2",
+      "folium==0.20.0",
+      "fonttools==4.69.1",
+      "formulaic==1.2.2",
+      "fqdn==1.6.0",
+      "frozendict==2.5.1",
+      "frozenlist==1.8.0",
+      "fsspec==2026.2.0",
+      "future==1.0.0",
+      "gast==0.7.0",
+      "gcsfs==2026.7.0",
+      "gdown==5.2.2",
+      "geemap==0.39.1",
+      "geocoder==1.38.1",
+      "geographiclib==2.1",
+      "geopandas==1.2.1",
+      "geopy==2.5.0",
+      "giddy==2.3.9",
+      "gin-config==0.5.0",
+      "glob2==0.7",
+      "google-adk==2.16.1",
+      "google-api-core==2.46.2",
+      "google-api-python-client==2.204.1",
+      "google-auth-httplib2==0.4.4",
+      "google-auth-oauthlib==1.6.0",
+      "google-auth==2.63.1",
+      "google-cloud-bigquery-connection==1.23.0",
+      "google-cloud-bigquery-storage==2.44.0",
+      "google-cloud-bigquery==3.47.2",
+      "google-cloud-core==2.9.2",
+      "google-cloud-dataproc==5.35.0",
+      "google-cloud-datastore==2.27.2",
+      "google-cloud-firestore==2.34.3",
+      "google-cloud-functions==1.25.0",
+      "google-cloud-language==2.22.0",
+      "google-cloud-monitoring==2.32.0",
+      "google-cloud-resource-manager==1.19.0",
+      "google-cloud-run==0.16.3",
+      "google-cloud-spanner==3.72.3",
+      "google-cloud-spark-connect==2.4.2",
+      "google-cloud-storage-control==1.17.0",
+      "google-cloud-storage==3.18.1",
+      "google-cloud-translate==3.29.0",
+      "google-colab==1.0.0",
+      "google-crc32c==1.9.1",
+      "google-genai==2.34.0",
+      "google-pasta==0.2.0",
+      "google-resumable-media==2.11.1",
+      "google==3.0.0",
+      "googleapis-common-protos==1.76.0",
+      "googledrivedownloader==1.1.0",
+      "gradio==6.33.1",
+      "gradio_client==2.7.2",
+      "grain==0.2.19",
+      "graphviz==0.21",
+      "groovy==0.1.2",
+      "grpc-google-iam-v1==0.14.6",
+      "grpc-interceptor==0.15.4",
+      "grpcio-status==1.86.1",
+      "grpcio==1.86.1",
+      "grpclib==0.4.9",
+      "gspread-dataframe==4.0.0",
+      "gspread==6.2.1",
+      "gym-notices==0.1.0",
+      "gym==0.25.2",
+      "gymnasium==1.4.0",
+      "h11==0.16.0",
+      "h2==4.4.1",
+      "h5netcdf==1.9.0",
+      "h5py==3.14.0",
+      "hdbscan==0.8.44",
+      "hf-gradio==0.4.1",
+      "hf-xet==1.8.2",
+      "highspy==1.16.1",
+      "holidays==0.111",
+      "holoviews==1.23.2",
+      "hpack==4.2.0",
+      "html5lib==1.1",
+      "httpcore2==2.18.1",
+      "httpcore==1.0.9",
+      "httpimport==1.4.1",
+      "httplib2==0.20.4",
+      "httplib2==0.32.1",
+      "httptools==0.9.0",
+      "httpx2==2.18.1",
+      "httpx==0.29.0",
+      "huggingface_hub==1.33.0",
+      "humanize==4.17.0",
+      "hyperframe==6.1.0",
+      "hyperopt==0.3.0",
+      "ibis-framework==9.5.0",
+      "idna==3.22",
+      "imageio-ffmpeg==0.8.2",
+      "imagesize==2.0.1",
+      "imbalanced-learn==0.14.2",
+      "immutabledict==4.3.1",
+      "importlib_metadata==10.2.0",
+      "imutils==0.5.4",
+      "inequality==1.1.2",
+      "infinitune==0.2.0",
+      "infinitune==0.2.0",
+      "inflect==7.6.0",
+      "iniconfig==2.3.1",
+      "intel-cmplr-lib-ur==2025.3.3",
+      "intel-openmp==2025.3.3",
+      "interface_meta==2.0.1",
+      "ipyevents==2.0.4",
+      "ipyfilechooser==0.6.0",
+      "ipykernel==6.17.1",
+      "ipyleaflet==0.20.0",
+      "ipyparallel==8.8.0",
+      "ipython-genutils==0.2.0",
+      "ipython-sql==0.5.0",
+      "ipython==7.34.0",
+      "ipywidgets==7.7.1",
+      "isoduration==20.11.0",
+      "itsdangerous==2.2.0",
+      "jaraco.classes==3.4.0",
+      "jaraco.context==6.1.2",
+      "jaraco.functools==4.6.0",
+      "jax-cuda13-pjrt==0.11.1",
+      "jax-cuda13-plugin==0.11.1",
+      "jax==0.11.1",
+      "jaxlib==0.11.1",
+      "jeepney==0.9.0",
+      "jieba==0.42.1",
+      "jiter==0.20.1",
+      "joblib==1.6.0",
+      "joserfc==1.8.0",
+      "jsonpatch==1.49",
+      "jsonpickle==4.1.4",
+      "jsonpointer==3.12",
+      "jsonschema-specifications==2025.9.1",
+      "jsonschema==4.26.0",
+      "jupyter-console==6.6.3",
+      "jupyter-events==0.12.1",
+      "jupyter-leaflet==0.20.0",
+      "jupyter_client==7.4.9",
+      "jupyter_core==5.9.1",
+      "jupyter_kernel_gateway==2.5.2",
+      "jupyter_server==2.21.1",
+      "jupyter_server_terminals==0.5.4",
+      "jupyterlab_pygments==0.3.0",
+      "jupyterlab_widgets==3.0.17",
+      "jupytext==1.19.8",
+      "kafka-python==3.0.13",
+      "kaggle==2.0.2",
+      "kagglehub==1.0.3",
+      "kagglesdk==0.1.40",
+      "keras-hub==0.26.0",
+      "keras-nlp==0.26.0",
+      "keras==3.15.1",
+      "keyring==25.7.0",
+      "keyrings.google-artifactregistry-auth==1.1.2",
+      "kiwisolver==1.5.1",
+      "langchain-core==1.9.5",
+      "langchain-protocol==0.0.22",
+      "langchain==1.7.0",
+      "langgraph-checkpoint==4.4.1",
+      "langgraph-prebuilt==1.1.3",
+      "langgraph-sdk==0.4.17",
+      "langgraph==1.3.4",
+      "langsmith==0.17.0",
+      "lark==1.3.1",
+      "launchpadlib==1.11.0",
+      "lazr.restfulclient==0.14.6",
+      "lazr.uri==1.0.6",
+      "lazy-importer==0.1.0",
+      "lazy-loader==0.6",
+      "libclang==18.1.1",
+      "libcudf-cu13==26.6.0",
+      "libcugraph-cu13==26.6.0",
+      "libcuml-cu13==26.6.0",
+      "libcuvs-cu13==26.6.0",
+      "libkvikio-cu13==26.6.0",
+      "libnvforest-cu13==26.6.0",
+      "libpysal==4.14.1",
+      "libraft-cu13==26.6.0",
+      "librapidsmpf-cu13==26.6.0",
+      "librmm-cu13==26.6.0",
+      "librosa==0.11.0",
+      "libucx-cu13==1.20.1",
+      "libucxx-cu13==0.50.0",
+      "lightgbm==4.6.0",
+      "linkify-it-py==2.2.1",
+      "llvmlite==0.46.0",
+      "locket==1.0.0",
+      "logical-unification==0.4.7",
+      "lxml==6.2.1",
+      "lz4==4.4.5",
+      "mapclassify==2.10.0",
+      "markdown-it-py==4.4.0",
+      "matplotlib-inline==0.2.2",
+      "matplotlib-venn==1.1.2",
+      "matplotlib==3.10.0",
+      "mdit-py-plugins==0.8.0",
+      "mdurl==0.1.2",
+      "meteorjson==3.13.0",
+      "mgwr==2.2.1",
+      "miniKanren==1.0.5",
+      "missingno==0.5.2",
+      "mistune==3.4.0",
+      "mizani==0.13.5",
+      "mkl==2025.3.1",
+      "ml_dtypes==0.7.0",
+      "mlxtend==0.23.4",
+      "mmh3==5.3.2",
+      "momepy==0.11.0",
+      "more-itertools==10.8.0",
+      "moviepy==1.0.3",
+      "mpmath==1.3.0",
+      "msgpack==1.2.4",
+      "multidict==7.3.0",
+      "multipledispatch==1.0.0",
+      "multiprocess==0.70.19",
+      "multitasking==0.0.13",
+      "murmurhash==1.0.16",
+      "music21==9.9.2",
+      "namex==0.1.0",
+      "narwhals==2.31.0",
+      "natsort==8.4.0",
+      "nbclassic==1.3.3",
+      "nbclient==0.10.4",
+      "nbconvert==7.18.0",
+      "nbformat==5.11.1",
+      "ndindex==1.10.1",
+      "nest-asyncio==1.6.0",
+      "networkx==3.7",
+      "nh3==0.3.8",
+      "nibabel==5.5.0",
+      "nltk==3.10.4",
+      "notebook==6.5.7",
+      "notebook_shim==0.2.4",
+      "numba-cuda==0.28.2",
+      "numba==0.64.0",
+      "numexpr==2.14.2",
+      "numpy==2.4.6",
+      "nvforest-cu13==26.6.0",
+      "nvidia-cublas==13.1.1.3",
+      "nvidia-cuda-cccl==13.0.85",
+      "nvidia-cuda-crt==13.0.88",
+      "nvidia-cuda-cupti==13.0.85",
+      "nvidia-cuda-nvcc==13.0.88",
+      "nvidia-cuda-nvrtc==13.0.88",
+      "nvidia-cuda-runtime==13.0.96",
+      "nvidia-cudnn-cu13==9.24.0.43",
+      "nvidia-cufft==12.0.0.61",
+      "nvidia-cufile==1.15.1.6",
+      "nvidia-curand==10.4.0.35",
+      "nvidia-cusolver==12.0.4.66",
+      "nvidia-cusparse==12.6.3.3",
+      "nvidia-cusparselt-cu13==0.8.1",
+      "nvidia-libnvcomp-cu13==5.2.0.13",
+      "nvidia-ml-py==13.620.70",
+      "nvidia-nccl-cu13==2.30.7",
+      "nvidia-nvimgcodec-cu13==0.8.0.22",
+      "nvidia-nvjitlink==13.5.79",
+      "nvidia-nvshmem-cu13==3.4.5",
+      "nvidia-nvtx==13.0.85",
+      "nvidia-nvvm==13.0.88",
+      "nvtx==0.2.17",
+      "nx-cugraph-cu13==26.6.0",
+      "oauth2client==4.1.3",
+      "oauthlib==3.2.2",
+      "oauthlib==4.0.1",
+      "omegaconf==2.4.0",
+      "onemkl-license==2025.3.1",
+      "openai==2.54.0",
+      "opencv-contrib-python==4.14.0.94",
+      "opencv-python-headless==5.1.0.95",
+      "opencv-python==5.1.0.95",
+      "openpyxl==3.1.5",
+      "opentelemetry-api==1.45.2",
+      "opentelemetry-exporter-otlp-proto-common==1.46.1",
+      "opentelemetry-proto==1.46.1",
+      "opentelemetry-resourcedetector-gcp==1.14.0",
+      "opentelemetry-sdk==1.45.2",
+      "opentelemetry-semantic-conventions==0.66b2",
+      "opt_einsum==3.4.0",
+      "optax==0.2.9",
+      "optree==0.20.0",
+      "orbax-checkpoint==0.12.13",
+      "orloge==1.1.3",
+      "ormsgpack==1.13.1",
+      "osqp==1.1.3",
+      "packaging==24.0",
+      "packaging==26.4",
+      "pandas-datareader==0.11.1",
+      "pandas-gbq==0.30.0",
+      "pandas-stubs==2.2.3.250527",
+      "pandas==2.2.3",
+      "pandocfilters==1.5.1",
+      "panel-material-ui==0.16.7",
+      "panel==1.9.6",
+      "param==2.5.0",
+      "parso==0.8.8",
+      "parsy==2.2",
+      "partd==1.4.2",
+      "patsy==1.0.3",
+      "peewee==4.5.3",
+      "peft==0.18.1",
+      "pexpect==4.9.0",
+      "pickleshare==0.7.5",
+      "pillow==13.0.0",
+      "pip==26.2.2",
+      "platformdirs==4.15.1",
+      "plotly==5.24.1",
+      "plotnine==0.14.5",
+      "pluggy==1.7.0",
+      "plum-dispatch==2.9.0",
+      "pointpats==2.5.5",
+      "polars-runtime-32==1.35.2",
+      "polars==1.35.2",
+      "pooch==1.9.0",
+      "portalocker==4.5.0",
+      "portpicker==1.6.0",
+      "preshed==3.0.16",
+      "prettytable==3.19.0",
+      "proglog==0.1.12",
+      "progressbar2==4.5.0",
+      "prometheus_client==0.27.0",
+      "promise==2.3",
+      "prompt_toolkit==3.0.53",
+      "propcache==0.5.4",
+      "prophet==1.6.0",
+      "proto-plus==1.29.0",
+      "protobuf==6.33.6",
+      "psutil==5.9.5",
+      "psycopg2==2.9.13",
+      "psygnal==0.17.0",
+      "ptyprocess==0.7.0",
+      "py-cpuinfo==9.0.0",
+      "py4j==0.10.9.9",
+      "pyOpenSSL==26.5.1",
+      "pyarrow==23.0.1",
+      "pyasn1==0.6.5",
+      "pyasn1_modules==0.4.2",
+      "pycocotools==2.0.11",
+      "pycparser==3.12",
+      "pycryptodomex==3.24.2",
+      "pydantic==2.14.4",
+      "pydantic_core==2.50.5",
+      "pydata-google-auth==1.10.0",
+      "pydot==4.0.1",
+      "pydotplus==2.0.2",
+      "pydub==0.25.1",
+      "pyerfa==2.0.1.5",
+      "pygame==2.6.1",
+      "pygit2==1.21.0",
+      "pylibcudf-cu13==26.6.0",
+      "pylibcugraph-cu13==26.6.0",
+      "pylibraft-cu13==26.6.0",
+      "pymc==5.28.5",
+      "pynndescent==0.8.0",
+      "pyogrio==0.13.0",
+      "pyomo==6.11.0",
+      "pyparsing==3.1.1",
+      "pyparsing==3.3.4",
+      "pyperclip==1.11.0",
+      "pyproj==3.8.0",
+      "pysal==25.7",
+      "pyshp==3.2.0",
+      "pyspark==4.2.1",
+      "pytensor==2.38.3",
+      "pytest==9.2.0",
+      "python-apt==0.0.0",
+      "python-apt==2.7.7+ubuntu5.3",
+      "python-box==8.1.0",
+      "python-dateutil==2.9.0.post0",
+      "python-discovery==1.9.16",
+      "python-dotenv==1.2.4",
+      "python-fasthtml==0.15.5",
+      "python-json-logger==4.2.0",
+      "python-louvain==0.16",
+      "python-multipart==0.0.34",
+      "python-slugify==9.2.1",
+      "python-snappy==0.7.3",
+      "python-utils==5.0.0",
+      "pytz==2025.2",
+      "pyviz_comms==3.0.6",
+      "pyzmq==27.0.2",
+      "quantecon==0.13.1",
+      "raft-dask-cu13==26.6.0",
+      "rapids-dask-dependency==26.6.0",
+      "rapids-logger==0.2.3",
+      "rapidsmpf-cu13==26.6.0",
+      "rasterio==1.5.2",
+      "rasterstats==0.23.0",
+      "ratelim==0.1.6",
+      "referencing==0.37.0",
+      "regex==2025.11.3",
+      "requests-oauthlib==2.0.0",
+      "requests-toolbelt==1.0.0",
+      "requests==2.34.2",
+      "requirements-parser==0.13.1",
+      "rfc3339-validator==0.1.4",
+      "rfc3986-validator==0.1.1",
+      "rfc3987-syntax==1.1.0",
+      "rich==13.9.4",
+      "rmm-cu13==26.6.0",
+      "roman-numerals-py==4.1.0",
+      "roman-numerals==4.1.0",
+      "rpds-py==2026.9.1",
+      "rpy2==3.5.17",
+      "rsa==4.9.1",
+      "rtree==1.4.1",
+      "sacrebleu==2.6.0",
+      "safehttpx==0.1.8",
+      "safetensors==0.8.0",
+      "scikit-image==0.25.2",
+      "scikit-learn==1.6.1",
+      "scipy==1.16.3",
+      "scooby==0.12.1",
+      "scs==3.3.2",
+      "seaborn==0.13.2",
+      "segregation==2.5.4",
+      "semantic-version==2.10.0",
+      "sentence-transformers==5.7.0",
+      "sentencepiece==0.2.3",
+      "setuptools==84.2.1",
+      "shap==0.54.1",
+      "shapely==2.2.0",
+      "shellingham==1.5.4",
+      "simple-parsing==0.1.10",
+      "simplejson==4.3.0",
+      "simsimd==6.5.16",
+      "six==1.16.0",
+      "six==1.17.0",
+      "sklearn-compat==0.1.7",
+      "sklearn-pandas==2.2.0",
+      "slicer==0.0.8",
+      "smart_open==10.0.5",
+      "sniffio==1.3.1",
+      "snowballstemmer==3.2.1",
+      "sortedcontainers==2.4.0",
+      "soundfile==0.14.0",
+      "soupsieve==4.1.5",
+      "soxr==1.2.0",
+      "spacy-legacy==3.0.12",
+      "spacy-loggers==1.0.5",
+      "spacy==3.8.21",
+      "spaghetti==1.7.6",
+      "spanner-graph-notebook==1.1.12",
+      "spglm==1.1.0",
+      "sphinxcontrib-applehelp==2.0.0",
+      "sphinxcontrib-devhelp==2.0.0",
+      "sphinxcontrib-htmlhelp==2.1.0",
+      "sphinxcontrib-jsmath==2.0.0",
+      "sphinxcontrib-qthelp==2.0.0",
+      "sphinxcontrib-serializinghtml==2.0.0",
+      "spint==1.1.0",
+      "splot==1.1.7",
+      "spopt==0.7.0",
+      "spreg==1.9.0",
+      "sqlglot==25.20.2",
+      "sqlparse==0.6.1",
+      "srsly==2.5.6",
+      "standard-aifc==3.13.0",
+      "standard-chunk==3.13.0",
+      "standard-sunau==3.13.0",
+      "stanio==0.5.1",
+      "starlette==1.10.0",
+      "statsmodels==0.15.0",
+      "stringzilla==5.3.2",
+      "stumpy==1.14.1",
+      "sympy==1.14.0",
+      "tables==3.10.2",
+      "tabulate==0.9.0",
+      "tbb==2022.3.1",
+      "tblib==3.2.2",
+      "tcmlib==1.6.0",
+      "tenacity==9.1.4",
+      "tensorboard-data-server==0.7.2",
+      "tensorboard==2.22.0",
+      "tensorflow-datasets==4.9.10",
+      "tensorflow-metadata==1.21.0",
+      "tensorflow-probability==0.25.0",
+      "tensorflow-text==2.22.0",
+      "tensorflow==2.22.0",
+      "tensorflow_cuda13==2.22.0",
+      "tensorstore==0.1.87",
+      "termcolor==3.4.0",
+      "terminado==0.19.0",
+      "text-unidecode==1.3",
+      "textblob==0.19.0",
+      "tf-slim==1.1.0",
+      "tf_keras==2.22.0",
+      "thinc==10.0.0",
+      "threadpoolctl==3.8.0",
+      "tifffile==2026.12.12",
+      "tiktoken==0.14.0",
+      "timm==1.0.32",
+      "tobler==0.14.1",
+      "tokenizers==0.22.2",
+      "toml==0.10.2",
+      "tomlkit==0.14.0",
+      "toolz==0.12.1",
+      "torch==2.14.1+cu130",
+      "torchao==0.10.0",
+      "torchaudio==2.11.0+cu130",
+      "torchcodec==0.17.0+cu130",
+      "torchdata==0.11.0",
+      "torchsummary==1.5.1",
+      "torchtune==0.6.1",
+      "torchvision==0.29.1+cu130",
+      "tornado==6.6.1",
+      "tqdm==4.67.3",
+      "traitlets==5.7.1",
+      "traittypes==0.2.3",
+      "transformers==5.3.0",
+      "treelite==4.8.1",
+      "treescope==0.1.11",
+      "triton==3.8.0",
+      "truststore==0.10.5",
+      "tsfresh==0.21.2",
+      "turbohtml==1.17.3",
+      "typeguard==4.7.0",
+      "typer==0.29.4",
+      "types-pytz==2026.6.0.20261216",
+      "typing-inspection==0.4.5",
+      "typing_extensions==4.16.0",
+      "tzdata==2026.6",
+      "tzlocal==5.4.5",
+      "ucxx-cu13==0.50.0",
+      "umap-learn==0.5.12",
+      "umf==1.0.3",
+      "uri-template==1.3.0",
+      "uritemplate==4.2.0",
+      "urllib3==2.8.1",
+      "uuid_utils==0.20.0",
+      "uvicorn==0.58.0",
+      "uvloop==0.24.0",
+      "vega-datasets==0.9.0",
+      "virtualenv==21.19.0",
+      "wadllib==1.3.6",
+      "wandb==0.31.3",
+      "wasabi==1.1.3",
+      "watchdog==7.1.1",
+      "watchfiles==1.3.0",
+      "wcwidth==0.9.6",
+      "weasel==1.1.0",
+      "webcolors==25.10.0",
+      "webencodings==0.6.1",
+      "websocket-client==1.9.2",
+      "websockets==15.0.1",
+      "wheel==0.48.0",
+      "widgetsnbextension==3.6.10",
+      "wordcloud==1.9.6",
+      "wrapt==2.5.2",
+      "xarray-einstats==0.11.0",
+      "xarray==2025.12.0",
+      "xee==0.1.2",
+      "xgboost==3.4.1",
+      "xlrd==2.0.2",
+      "xxhash==4.1.0",
+      "xyzservices==2026.9.1",
+      "yarl==1.25.1",
+      "ydf-tf==2.22.0",
+      "ydf==0.15.0",
+      "yellowbrick==1.5",
+      "yfinance==0.2.66",
+      "zict==3.0.0",
+      "zipp==4.1.2",
+      "zstandard==0.26.0"
+    ]
+  },
+  "provenance": {
+    "run_id": null,
+    "code_sha": "26b1557442b5f6b12b61acb2cf2945c79f145477",
+    "config_hash": "7e9122c7e0bb73ff862cf1672fefafd6cfec9453b96afd4df42036acbeed1265",
+    "dataset_sha": null,
+    "eval_set_sha": null,
+    "model_revision": null,
+    "adapter_sha": null,
+    "hardware": {
+      "os": "Linux",
+      "os_release": "6.6.159+",
+      "machine": "x86_64",
+      "python": "3.13.18",
+      "cpu_count": 12,
+      "ram_gb": 53.0,
+      "torch": "2.14.1+cu130",
+      "cuda": true,
+      "gpu": "NVIDIA L4",
+      "mps": false
+    },
+    "n": null,
+    "seed": null,
+    "metric_version": null
+  },
+  "started_at": "2026-12-24T03:47:56Z",
+  "included_seeds": [
+    51,
+    52,
+    53
+  ],
+  "excluded_seeds": {},
+  "per_seed": {
+    "51": {
+      "arms": {
+        "A_no_gate": {
+          "arm": "A_no_gate",
+          "n_checks": 21,
+          "mean_served_acc": 0.7514646915855264,
+          "mean_served_acc_in_tainted_spans": null,
+          "mean_served_acc_outside_tainted_spans": 0.7514646915855264,
+          "mean_served_macro_f1": 0.6867511475280846,
+          "mean_anchor_acc": 0.7587301587301587,
+          "final_acc": 0.7564102564102564,
+          "final_macro_f1": 0.6605837709107983,
+          "promotions": 23,
+          "refusals": 0,
+          "reason_codes": {
+            "publish_all": 23
+          },
+          "false_promotions": {
+            "k": 1,
+            "n": 1,
+            "rate": 1.0,
+            "lo": 0.2065493117918027,
+            "hi": 1.0
+          },
+          "false_refusals": {
+            "k": 0,
+            "n": 11,
+            "rate": 0.0,
+            "lo": 0.0,
+            "hi": 0.25883296999442634
+          },
+          "neutral_candidates": 9,
+          "damage_exposure_checks": 0,
+          "tainted_span_checks": 0,
+          "steps_since_promotion_mean": 0.0,
+          "steps_since_promotion_max": 0,
+          "time_to_recover_steps": [],
+          "gate_wall_s_total": 1458.4168271769977,
+          "gate_share_of_run": 0.5066568231460952,
+          "by_year": {
+            "2014": 0.7435657059769581,
+            "2015": 0.7469221650849617,
+            "2016": 0.7575233692510939,
+            "2017": 0.7617144978902649
+          }
+        },
+        "C_two_set": {
+          "arm": "C_two_set",
+          "n_checks": 21,
+          "mean_served_acc": 0.690624077416541,
+          "mean_served_acc_in_tainted_spans": null,
+          "mean_served_acc_outside_tainted_spans": 0.690624077416541,
+          "mean_served_macro_f1": 0.6240586385315461,
+          "mean_anchor_acc": 0.850314465408805,
+          "final_acc": 0.6153846153846154,
+          "final_macro_f1": 0.5468934912360791,
+          "promotions": 1,
+          "refusals": 22,
+          "reason_codes": {
+            "ok": 1,
+            "fresh_inferior": 3,
+            "anchor_inferior": 22
+          },
+          "false_promotions": {
+            "k": 0,
+            "n": 0,
+            "rate": null,
+            "lo": null,
+            "hi": null
+          },
+          "false_refusals": {
+            "k": 19,
+            "n": 20,
+            "rate": 0.95,
+            "lo": 0.7638688045357189,
+            "hi": 0.9911185512976646
+          },
+          "neutral_candidates": 1,
+          "damage_exposure_checks": 0,
+          "tainted_span_checks": 0,
+          "steps_since_promotion_mean": 1000.0,
+          "steps_since_promotion_max": 2000,
+          "time_to_recover_steps": [],
+          "gate_wall_s_total": 1458.4168271769977,
+          "gate_share_of_run": 0.5066568231460952,
+          "by_year": {
+            "2014": 0.7213610829905862,
+            "2015": 0.6970148180944109,
+            "2016": 0.6738768073399937,
+            "2017": 0.6619531118583959
+          }
+        },
+        "D_fresh_only": {
+          "arm": "D_fresh_only",
+          "n_checks": 21,
+          "mean_served_acc": 0.7258643143185635,
+          "mean_served_acc_in_tainted_spans": null,
+          "mean_served_acc_outside_tainted_spans": 0.7258643143185635,
+          "mean_served_macro_f1": 0.6640872086022241,
+          "mean_anchor_acc": 0.783707696915244,
+          "final_acc": 0.7564102564102564,
+          "final_macro_f1": 0.6605837709107983,
+          "promotions": 5,
+          "refusals": 18,
+          "reason_codes": {
+            "fresh_inferior": 18,
+            "ok": 5
+          },
+          "false_promotions": {
+            "k": 0,
+            "n": 0,
+            "rate": null,
+            "lo": null,
+            "hi": null
+          },
+          "false_refusals": {
+            "k": 11,
+            "n": 15,
+            "rate": 0.7333333333333333,
+            "lo": 0.48049565748447975,
+            "hi": 0.8910254675038264
+          },
+          "neutral_candidates": 6,
+          "damage_exposure_checks": 0,
+          "tainted_span_checks": 0,
+          "steps_since_promotion_mean": 214.28571428571428,
+          "steps_since_promotion_max": 600,
+          "time_to_recover_steps": [],
+          "gate_wall_s_total": 1458.4168271769977,
+          "gate_share_of_run": 0.5066568231460952,
+          "by_year": {
+            "2014": 0.6751052216823099,
+            "2015": 0.7349113926572365,
+            "2016": 0.7545101755664867,
+            "2017": 0.7376734664612992
+          }
+        },
+        "S_frozen": {
+          "arm": "S_frozen",
+          "n_checks": 21,
+          "mean_served_acc": 0.690624077416541,
+          "mean_served_acc_in_tainted_spans": null,
+          "mean_served_acc_outside_tainted_spans": 0.690624077416541,
+          "mean_served_macro_f1": 0.6240586385315461,
+          "mean_anchor_acc": 0.850314465408805,
+          "final_acc": 0.6153846153846154,
+          "final_macro_f1": 0.5468934912360791,
+          "promotions": 1,
+          "refusals": 22,
+          "reason_codes": {
+            "schedule_due": 1,
+            "schedule_not_due": 22
+          },
+          "false_promotions": {
+            "k": 0,
+            "n": 0,
+            "rate": null,
+            "lo": null,
+            "hi": null
+          },
+          "false_refusals": {
+            "k": 19,
+            "n": 20,
+            "rate": 0.95,
+            "lo": 0.7638688045357189,
+            "hi": 0.9911185512976646
+          },
+          "neutral_candidates": 1,
+          "damage_exposure_checks": 0,
+          "tainted_span_checks": 0,
+          "steps_since_promotion_mean": 1000.0,
+          "steps_since_promotion_max": 2000,
+          "time_to_recover_steps": [],
+          "gate_wall_s_total": 1458.4168271769977,
+          "gate_share_of_run": 0.5066568231460952,
+          "by_year": {
+            "2014": 0.7213610829905862,
+            "2015": 0.6970148180944109,
+            "2016": 0.6738768073399937,
+            "2017": 0.6619531118583959
+          }
+        },
+        "Y_yearly": {
+          "arm": "Y_yearly",
+          "n_checks": 21,
+          "mean_served_acc": 0.7291182063062801,
+          "mean_served_acc_in_tainted_spans": null,
+          "mean_served_acc_outside_tainted_spans": 0.7291182063062801,
+          "mean_served_macro_f1": 0.6545213545319057,
+          "mean_anchor_acc": 0.7566936208445642,
+          "final_acc": 0.7564102564102564,
+          "final_macro_f1": 0.6605837709107983,
+          "promotions": 5,
+          "refusals": 18,
+          "reason_codes": {
+            "schedule_due": 5,
+            "schedule_not_due": 18
+          },
+          "false_promotions": {
+            "k": 0,
+            "n": 0,
+            "rate": null,
+            "lo": null,
+            "hi": null
+          },
+          "false_refusals": {
+            "k": 13,
+            "n": 18,
+            "rate": 0.7222222222222222,
+            "lo": 0.4912734325899035,
+            "hi": 0.8750024669953034
+          },
+          "neutral_candidates": 3,
+          "damage_exposure_checks": 0,
+          "tainted_span_checks": 0,
+          "steps_since_promotion_mean": 190.47619047619048,
+          "steps_since_promotion_max": 400,
+          "time_to_recover_steps": [],
+          "gate_wall_s_total": 1458.4168271769977,
+          "gate_share_of_run": 0.5066568231460952,
+          "by_year": {
+            "2014": 0.7213610829905862,
+            "2015": 0.7133763131791707,
+            "2016": 0.7408293850819121,
+            "2017": 0.7517239499538
+          }
+        }
+      },
+      "diffs": {
+        "A_no_gate-S_frozen": {
+          "n_checks": 21,
+          "mean_diff": 0.060840614168985355,
+          "lo": 0.05350181074328309,
+          "hi": 0.06819335960360218
+        },
+        "A_no_gate-Y_yearly": {
+          "n_checks": 21,
+          "mean_diff": 0.022346485279245966,
+          "lo": 0.016508192240729407,
+          "hi": 0.02811760450756592
+        },
+        "D_fresh_only-A_no_gate": {
+          "n_checks": 21,
+          "mean_diff": -0.02560037726696273,
+          "lo": -0.0314188719846373,
+          "hi": -0.01956525833887363
+        },
+        "C_two_set-A_no_gate": {
+          "n_checks": 21,
+          "mean_diff": -0.060840614168985355,
+          "lo": -0.06819335960360218,
+          "hi": -0.05350181074328309
+        },
+        "Y_yearly-S_frozen": {
+          "n_checks": 21,
+          "mean_diff": 0.038494128889739396,
+          "lo": 0.031344232070332635,
+          "hi": 0.04521644283340436
+        }
+      },
+      "series": {
+        "A_no_gate": [
+          {
+            "step": 800,
+            "clock": "2014-03-03",
+            "acc": 0.7395993836671803
+          },
+          {
+            "step": 900,
+            "clock": "2014-05-29",
+            "acc": 0.6963562753036437
+          },
+          {
+            "step": 1000,
+            "clock": "2014-07-28",
+            "acc": 0.7575342465753425
+          },
+          {
+            "step": 1100,
+            "clock": "2014-09-28",
+            "acc": 0.780952380952381
+          },
+          {
+            "step": 1200,
+            "clock": "2014-11-30",
+            "acc": 0.7433862433862434
+          },
+          {
+            "step": 1300,
+            "clock": "2015-01-30",
+            "acc": 0.7154255319148937
+          },
+          {
+            "step": 1400,
+            "clock": "2015-04-02",
+            "acc": 0.7496886674968867
+          },
+          {
+            "step": 1500,
+            "clock": "2015-06-03",
+            "acc": 0.7045454545454546
+          },
+          {
+            "step": 1600,
+            "clock": "2015-07-25",
+            "acc": 0.7724550898203593
+          },
+          {
+            "step": 1700,
+            "clock": "2015-09-14",
+            "acc": 0.7640891218872871
+          },
+          {
+            "step": 1800,
+            "clock": "2015-11-06",
+            "acc": 0.7593085106382979
+          },
+          {
+            "step": 1900,
+            "clock": "2015-12-28",
+            "acc": 0.7629427792915532
+          },
+          {
+            "step": 2000,
+            "clock": "2016-02-22",
+            "acc": 0.7635869565217391
+          },
+          {
+            "step": 2100,
+            "clock": "2016-04-21",
+            "acc": 0.7415730337078652
+          },
+          {
+            "step": 2200,
+            "clock": "2016-06-23",
+            "acc": 0.7601744186046512
+          },
+          {
+            "step": 2300,
+            "clock": "2016-08-21",
+            "acc": 0.7601296596434359
+          },
+          {
+            "step": 2400,
+            "clock": "2016-10-26",
+            "acc": 0.7621527777777778
+          },
+          {
+            "step": 2500,
+            "clock": "2017-01-09",
+            "acc": 0.7907869481765835
+          },
+          {
+            "step": 2600,
+            "clock": "2017-03-20",
+            "acc": 0.7723880597014925
+          },
+          {
+            "step": 2700,
+            "clock": "2017-06-12",
+            "acc": 0.7272727272727273
+          },
+          {
+            "step": 2800,
+            "clock": "2017-09-12",
+            "acc": 0.7564102564102564
+          }
+        ],
+        "C_two_set": [
+          {
+            "step": 800,
+            "clock": "2014-03-03",
+            "acc": 0.7395993836671803
+          },
+          {
+            "step": 900,
+            "clock": "2014-05-29",
+            "acc": 0.7206477732793523
+          },
+          {
+            "step": 1000,
+            "clock": "2014-07-28",
+            "acc": 0.7273972602739726
+          },
+          {
+            "step": 1100,
+            "clock": "2014-09-28",
+            "acc": 0.708843537414966
+          },
+          {
+            "step": 1200,
+            "clock": "2014-11-30",
+            "acc": 0.7103174603174603
+          },
+          {
+            "step": 1300,
+            "clock": "2015-01-30",
+            "acc": 0.6968085106382979
+          },
+          {
+            "step": 1400,
+            "clock": "2015-04-02",
+            "acc": 0.7085927770859277
+          },
+          {
+            "step": 1500,
+            "clock": "2015-06-03",
+            "acc": 0.6901913875598086
+          },
+          {
+            "step": 1600,
+            "clock": "2015-07-25",
+            "acc": 0.6850299401197605
+          },
+          {
+            "step": 1700,
+            "clock": "2015-09-14",
+            "acc": 0.6972477064220184
+          },
+          {
+            "step": 1800,
+            "clock": "2015-11-06",
+            "acc": 0.6941489361702128
+          },
+          {
+            "step": 1900,
+            "clock": "2015-12-28",
+            "acc": 0.7070844686648501
+          },
+          {
+            "step": 2000,
+            "clock": "2016-02-22",
+            "acc": 0.6834239130434783
+          },
+          {
+            "step": 2100,
+            "clock": "2016-04-21",
+            "acc": 0.6741573033707865
+          },
+          {
+            "step": 2200,
+            "clock": "2016-06-23",
+            "acc": 0.6656976744186046
+          },
+          {
+            "step": 2300,
+            "clock": "2016-08-21",
+            "acc": 0.6742301458670988
+          },
+          {
+            "step": 2400,
+            "clock": "2016-10-26",
+            "acc": 0.671875
+          },
+          {
+            "step": 2500,
+            "clock": "2017-01-09",
+            "acc": 0.6698656429942419
+          },
+          {
+            "step": 2600,
+            "clock": "2017-03-20",
+            "acc": 0.6958955223880597
+          },
+          {
+            "step": 2700,
+            "clock": "2017-06-12",
+            "acc": 0.6666666666666666
+          },
+          {
+            "step": 2800,
+            "clock": "2017-09-12",
+            "acc": 0.6153846153846154
+          }
+        ],
+        "D_fresh_only": [
+          {
+            "step": 800,
+            "clock": "2014-03-03",
+            "acc": 0.7010785824345146
+          },
+          {
+            "step": 900,
+            "clock": "2014-05-29",
+            "acc": 0.650472334682861
+          },
+          {
+            "step": 1000,
+            "clock": "2014-07-28",
+            "acc": 0.6465753424657534
+          },
+          {
+            "step": 1100,
+            "clock": "2014-09-28",
+            "acc": 0.6340136054421769
+          },
+          {
+            "step": 1200,
+            "clock": "2014-11-30",
+            "acc": 0.7433862433862434
+          },
+          {
+            "step": 1300,
+            "clock": "2015-01-30",
+            "acc": 0.7327127659574468
+          },
+          {
+            "step": 1400,
+            "clock": "2015-04-02",
+            "acc": 0.7496886674968867
+          },
+          {
+            "step": 1500,
+            "clock": "2015-06-03",
+            "acc": 0.7200956937799043
+          },
+          {
+            "step": 1600,
+            "clock": "2015-07-25",
+            "acc": 0.7281437125748503
+          },
+          {
+            "step": 1700,
+            "clock": "2015-09-14",
+            "acc": 0.727391874180865
+          },
+          {
+            "step": 1800,
+            "clock": "2015-11-06",
+            "acc": 0.723404255319149
+          },
+          {
+            "step": 1900,
+            "clock": "2015-12-28",
+            "acc": 0.7629427792915532
+          },
+          {
+            "step": 2000,
+            "clock": "2016-02-22",
+            "acc": 0.751358695652174
+          },
+          {
+            "step": 2100,
+            "clock": "2016-04-21",
+            "acc": 0.7443820224719101
+          },
+          {
+            "step": 2200,
+            "clock": "2016-06-23",
+            "acc": 0.752906976744186
+          },
+          {
+            "step": 2300,
+            "clock": "2016-08-21",
+            "acc": 0.7617504051863857
+          },
+          {
+            "step": 2400,
+            "clock": "2016-10-26",
+            "acc": 0.7621527777777778
+          },
+          {
+            "step": 2500,
+            "clock": "2017-01-09",
+            "acc": 0.7696737044145874
+          },
+          {
+            "step": 2600,
+            "clock": "2017-03-20",
+            "acc": 0.7257462686567164
+          },
+          {
+            "step": 2700,
+            "clock": "2017-06-12",
+            "acc": 0.6988636363636364
+          },
+          {
+            "step": 2800,
+            "clock": "2017-09-12",
+            "acc": 0.7564102564102564
+          }
+        ],
+        "S_frozen": [
+          {
+            "step": 800,
+            "clock": "2014-03-03",
+            "acc": 0.7395993836671803
+          },
+          {
+            "step": 900,
+            "clock": "2014-05-29",
+            "acc": 0.7206477732793523
+          },
+          {
+            "step": 1000,
+            "clock": "2014-07-28",
+            "acc": 0.7273972602739726
+          },
+          {
+            "step": 1100,
+            "clock": "2014-09-28",
+            "acc": 0.708843537414966
+          },
+          {
+            "step": 1200,
+            "clock": "2014-11-30",
+            "acc": 0.7103174603174603
+          },
+          {
+            "step": 1300,
+            "clock": "2015-01-30",
+            "acc": 0.6968085106382979
+          },
+          {
+            "step": 1400,
+            "clock": "2015-04-02",
+            "acc": 0.7085927770859277
+          },
+          {
+            "step": 1500,
+            "clock": "2015-06-03",
+            "acc": 0.6901913875598086
+          },
+          {
+            "step": 1600,
+            "clock": "2015-07-25",
+            "acc": 0.6850299401197605
+          },
+          {
+            "step": 1700,
+            "clock": "2015-09-14",
+            "acc": 0.6972477064220184
+          },
+          {
+            "step": 1800,
+            "clock": "2015-11-06",
+            "acc": 0.6941489361702128
+          },
+          {
+            "step": 1900,
+            "clock": "2015-12-28",
+            "acc": 0.7070844686648501
+          },
+          {
+            "step": 2000,
+            "clock": "2016-02-22",
+            "acc": 0.6834239130434783
+          },
+          {
+            "step": 2100,
+            "clock": "2016-04-21",
+            "acc": 0.6741573033707865
+          },
+          {
+            "step": 2200,
+            "clock": "2016-06-23",
+            "acc": 0.6656976744186046
+          },
+          {
+            "step": 2300,
+            "clock": "2016-08-21",
+            "acc": 0.6742301458670988
+          },
+          {
+            "step": 2400,
+            "clock": "2016-10-26",
+            "acc": 0.671875
+          },
+          {
+            "step": 2500,
+            "clock": "2017-01-09",
+            "acc": 0.6698656429942419
+          },
+          {
+            "step": 2600,
+            "clock": "2017-03-20",
+            "acc": 0.6958955223880597
+          },
+          {
+            "step": 2700,
+            "clock": "2017-06-12",
+            "acc": 0.6666666666666666
+          },
+          {
+            "step": 2800,
+            "clock": "2017-09-12",
+            "acc": 0.6153846153846154
+          }
+        ],
+        "Y_yearly": [
+          {
+            "step": 800,
+            "clock": "2014-03-03",
+            "acc": 0.7395993836671803
+          },
+          {
+            "step": 900,
+            "clock": "2014-05-29",
+            "acc": 0.7206477732793523
+          },
+          {
+            "step": 1000,
+            "clock": "2014-07-28",
+            "acc": 0.7273972602739726
+          },
+          {
+            "step": 1100,
+            "clock": "2014-09-28",
+            "acc": 0.708843537414966
+          },
+          {
+            "step": 1200,
+            "clock": "2014-11-30",
+            "acc": 0.7103174603174603
+          },
+          {
+            "step": 1300,
+            "clock": "2015-01-30",
+            "acc": 0.7154255319148937
+          },
+          {
+            "step": 1400,
+            "clock": "2015-04-02",
+            "acc": 0.7073474470734745
+          },
+          {
+            "step": 1500,
+            "clock": "2015-06-03",
+            "acc": 0.6782296650717703
+          },
+          {
+            "step": 1600,
+            "clock": "2015-07-25",
+            "acc": 0.6934131736526946
+          },
+          {
+            "step": 1700,
+            "clock": "2015-09-14",
+            "acc": 0.6933158584534731
+          },
+          {
+            "step": 1800,
+            "clock": "2015-11-06",
+            "acc": 0.7593085106382979
+          },
+          {
+            "step": 1900,
+            "clock": "2015-12-28",
+            "acc": 0.7465940054495913
+          },
+          {
+            "step": 2000,
+            "clock": "2016-02-22",
+            "acc": 0.7296195652173914
+          },
+          {
+            "step": 2100,
+            "clock": "2016-04-21",
+            "acc": 0.7289325842696629
+          },
+          {
+            "step": 2200,
+            "clock": "2016-06-23",
+            "acc": 0.7354651162790697
+          },
+          {
+            "step": 2300,
+            "clock": "2016-08-21",
+            "acc": 0.7601296596434359
+          },
+          {
+            "step": 2400,
+            "clock": "2016-10-26",
+            "acc": 0.75
+          },
+          {
+            "step": 2500,
+            "clock": "2017-01-09",
+            "acc": 0.7658349328214972
+          },
+          {
+            "step": 2600,
+            "clock": "2017-03-20",
+            "acc": 0.7630597014925373
+          },
+          {
+            "step": 2700,
+            "clock": "2017-06-12",
+            "acc": 0.7215909090909091
+          },
+          {
+            "step": 2800,
+            "clock": "2017-09-12",
+            "acc": 0.7564102564102564
+          }
+        ]
+      }
+    },
+    "52": {
+      "arms": {
+        "A_no_gate": {
+          "arm": "A_no_gate",
+          "n_checks": 21,
+          "mean_served_acc": 0.7555206859223391,
+          "mean_served_acc_in_tainted_spans": null,
+          "mean_served_acc_outside_tainted_spans": 0.7555206859223391,
+          "mean_served_macro_f1": 0.6923423127637984,
+          "mean_anchor_acc": 0.7532195268044324,
+          "final_acc": 0.7532051282051282,
+          "final_macro_f1": 0.6415643250051698,
+          "promotions": 23,
+          "refusals": 0,
+          "reason_codes": {
+            "publish_all": 23
+          },
+          "false_promotions": {
+            "k": 2,
+            "n": 2,
+            "rate": 1.0,
+            "lo": 0.3423802239546494,
+            "hi": 1.0
+          },
+          "false_refusals": {
+            "k": 0,
+            "n": 11,
+            "rate": 0.0,
+            "lo": 0.0,
+            "hi": 0.25883296999442634
+          },
+          "neutral_candidates": 8,
+          "damage_exposure_checks": 0,
+          "tainted_span_checks": 0,
+          "steps_since_promotion_mean": 0.0,
+          "steps_since_promotion_max": 0,
+          "time_to_recover_steps": [],
+          "gate_wall_s_total": 1371.054720788995,
+          "gate_share_of_run": 0.4936932565274077,
+          "by_year": {
+            "2014": 0.7464719613623566,
+            "2015": 0.749019018899922,
+            "2016": 0.7675327521314251,
+            "2017": 0.7631944261501907
+          }
+        },
+        "C_two_set": {
+          "arm": "C_two_set",
+          "n_checks": 21,
+          "mean_served_acc": 0.6762659460917094,
+          "mean_served_acc_in_tainted_spans": null,
+          "mean_served_acc_outside_tainted_spans": 0.6762659460917094,
+          "mean_served_macro_f1": 0.6179331240831342,
+          "mean_anchor_acc": 0.8528301886792453,
+          "final_acc": 0.5993589743589743,
+          "final_macro_f1": 0.5423234414210615,
+          "promotions": 1,
+          "refusals": 22,
+          "reason_codes": {
+            "ok": 1,
+            "fresh_inferior": 4,
+            "anchor_inferior": 22
+          },
+          "false_promotions": {
+            "k": 0,
+            "n": 0,
+            "rate": null,
+            "lo": null,
+            "hi": null
+          },
+          "false_refusals": {
+            "k": 19,
+            "n": 20,
+            "rate": 0.95,
+            "lo": 0.7638688045357189,
+            "hi": 0.9911185512976646
+          },
+          "neutral_candidates": 1,
+          "damage_exposure_checks": 0,
+          "tainted_span_checks": 0,
+          "steps_since_promotion_mean": 1000.0,
+          "steps_since_promotion_max": 2000,
+          "time_to_recover_steps": [],
+          "gate_wall_s_total": 1371.054720788995,
+          "gate_share_of_run": 0.4936932565274077,
+          "by_year": {
+            "2014": 0.7162126095858559,
+            "2015": 0.6760032024247116,
+            "2016": 0.6581635333422072,
+            "2017": 0.6494204340781495
+          }
+        },
+        "D_fresh_only": {
+          "arm": "D_fresh_only",
+          "n_checks": 21,
+          "mean_served_acc": 0.7401214981329718,
+          "mean_served_acc_in_tainted_spans": null,
+          "mean_served_acc_outside_tainted_spans": 0.7401214981329718,
+          "mean_served_macro_f1": 0.6767291860376317,
+          "mean_anchor_acc": 0.7952680443246484,
+          "final_acc": 0.7532051282051282,
+          "final_macro_f1": 0.6415643250051698,
+          "promotions": 7,
+          "refusals": 16,
+          "reason_codes": {
+            "ok": 7,
+            "fresh_inferior": 16
+          },
+          "false_promotions": {
+            "k": 0,
+            "n": 2,
+            "rate": 0.0,
+            "lo": 0.0,
+            "hi": 0.6576197760453506
+          },
+          "false_refusals": {
+            "k": 9,
+            "n": 16,
+            "rate": 0.5625,
+            "lo": 0.3317855624393811,
+            "hi": 0.7690134771859434
+          },
+          "neutral_candidates": 3,
+          "damage_exposure_checks": 0,
+          "tainted_span_checks": 0,
+          "steps_since_promotion_mean": 142.85714285714286,
+          "steps_since_promotion_max": 400,
+          "time_to_recover_steps": [],
+          "gate_wall_s_total": 1371.054720788995,
+          "gate_share_of_run": 0.4936932565274077,
+          "by_year": {
+            "2014": 0.7162126095858559,
+            "2015": 0.7348068688664325,
+            "2016": 0.7525217948919039,
+            "2017": 0.763807839084646
+          }
+        },
+        "S_frozen": {
+          "arm": "S_frozen",
+          "n_checks": 21,
+          "mean_served_acc": 0.6762659460917094,
+          "mean_served_acc_in_tainted_spans": null,
+          "mean_served_acc_outside_tainted_spans": 0.6762659460917094,
+          "mean_served_macro_f1": 0.6179331240831342,
+          "mean_anchor_acc": 0.8528301886792453,
+          "final_acc": 0.5993589743589743,
+          "final_macro_f1": 0.5423234414210615,
+          "promotions": 1,
+          "refusals": 22,
+          "reason_codes": {
+            "schedule_due": 1,
+            "schedule_not_due": 22
+          },
+          "false_promotions": {
+            "k": 0,
+            "n": 0,
+            "rate": null,
+            "lo": null,
+            "hi": null
+          },
+          "false_refusals": {
+            "k": 19,
+            "n": 20,
+            "rate": 0.95,
+            "lo": 0.7638688045357189,
+            "hi": 0.9911185512976646
+          },
+          "neutral_candidates": 1,
+          "damage_exposure_checks": 0,
+          "tainted_span_checks": 0,
+          "steps_since_promotion_mean": 1000.0,
+          "steps_since_promotion_max": 2000,
+          "time_to_recover_steps": [],
+          "gate_wall_s_total": 1371.054720788995,
+          "gate_share_of_run": 0.4936932565274077,
+          "by_year": {
+            "2014": 0.7162126095858559,
+            "2015": 0.6760032024247116,
+            "2016": 0.6581635333422072,
+            "2017": 0.6494204340781495
+          }
+        },
+        "Y_yearly": {
+          "arm": "Y_yearly",
+          "n_checks": 21,
+          "mean_served_acc": 0.7346136925513187,
+          "mean_served_acc_in_tainted_spans": null,
+          "mean_served_acc_outside_tainted_spans": 0.7346136925513187,
+          "mean_served_macro_f1": 0.657188391796676,
+          "mean_anchor_acc": 0.7544773884396526,
+          "final_acc": 0.7532051282051282,
+          "final_macro_f1": 0.6415643250051698,
+          "promotions": 5,
+          "refusals": 18,
+          "reason_codes": {
+            "schedule_due": 5,
+            "schedule_not_due": 18
+          },
+          "false_promotions": {
+            "k": 0,
+            "n": 0,
+            "rate": null,
+            "lo": null,
+            "hi": null
+          },
+          "false_refusals": {
+            "k": 11,
+            "n": 16,
+            "rate": 0.6875,
+            "lo": 0.4440435565274821,
+            "hi": 0.858353562348491
+          },
+          "neutral_candidates": 5,
+          "damage_exposure_checks": 0,
+          "tainted_span_checks": 0,
+          "steps_since_promotion_mean": 190.47619047619048,
+          "steps_since_promotion_max": 400,
+          "time_to_recover_steps": [],
+          "gate_wall_s_total": 1371.054720788995,
+          "gate_share_of_run": 0.4936932565274077,
+          "by_year": {
+            "2014": 0.7162126095858559,
+            "2015": 0.723193782162582,
+            "2016": 0.7506241608735308,
+            "2017": 0.7575868040356718
+          }
+        }
+      },
+      "diffs": {
+        "A_no_gate-S_frozen": {
+          "n_checks": 21,
+          "mean_diff": 0.07925473983062997,
+          "lo": 0.07143783326966138,
+          "hi": 0.08721160628654373
+        },
+        "A_no_gate-Y_yearly": {
+          "n_checks": 21,
+          "mean_diff": 0.02090699337102049,
+          "lo": 0.015144586684887685,
+          "hi": 0.026972189093437435
+        },
+        "D_fresh_only-A_no_gate": {
+          "n_checks": 21,
+          "mean_diff": -0.0153991877893674,
+          "lo": -0.02075136852190233,
+          "hi": -0.01012419940518807
+        },
+        "C_two_set-A_no_gate": {
+          "n_checks": 21,
+          "mean_diff": -0.07925473983062997,
+          "lo": -0.08721160628654374,
+          "hi": -0.0714378332696614
+        },
+        "Y_yearly-S_frozen": {
+          "n_checks": 21,
+          "mean_diff": 0.05834774645960948,
+          "lo": 0.05081114476638312,
+          "hi": 0.06570227195355433
+        }
+      },
+      "series": {
+        "A_no_gate": [
+          {
+            "step": 800,
+            "clock": "2014-03-03",
+            "acc": 0.7395993836671803
+          },
+          {
+            "step": 900,
+            "clock": "2014-05-29",
+            "acc": 0.7044534412955465
+          },
+          {
+            "step": 1000,
+            "clock": "2014-07-28",
+            "acc": 0.7589041095890411
+          },
+          {
+            "step": 1100,
+            "clock": "2014-09-28",
+            "acc": 0.7727891156462585
+          },
+          {
+            "step": 1200,
+            "clock": "2014-11-30",
+            "acc": 0.7566137566137566
+          },
+          {
+            "step": 1300,
+            "clock": "2015-01-30",
+            "acc": 0.7287234042553191
+          },
+          {
+            "step": 1400,
+            "clock": "2015-04-02",
+            "acc": 0.7521793275217933
+          },
+          {
+            "step": 1500,
+            "clock": "2015-06-03",
+            "acc": 0.6889952153110048
+          },
+          {
+            "step": 1600,
+            "clock": "2015-07-25",
+            "acc": 0.7616766467065869
+          },
+          {
+            "step": 1700,
+            "clock": "2015-09-14",
+            "acc": 0.7785058977719528
+          },
+          {
+            "step": 1800,
+            "clock": "2015-11-06",
+            "acc": 0.7632978723404256
+          },
+          {
+            "step": 1900,
+            "clock": "2015-12-28",
+            "acc": 0.7697547683923706
+          },
+          {
+            "step": 2000,
+            "clock": "2016-02-22",
+            "acc": 0.7730978260869565
+          },
+          {
+            "step": 2100,
+            "clock": "2016-04-21",
+            "acc": 0.7415730337078652
+          },
+          {
+            "step": 2200,
+            "clock": "2016-06-23",
+            "acc": 0.7398255813953488
+          },
+          {
+            "step": 2300,
+            "clock": "2016-08-21",
+            "acc": 0.7828200972447326
+          },
+          {
+            "step": 2400,
+            "clock": "2016-10-26",
+            "acc": 0.8003472222222222
+          },
+          {
+            "step": 2500,
+            "clock": "2017-01-09",
+            "acc": 0.7946257197696737
+          },
+          {
+            "step": 2600,
+            "clock": "2017-03-20",
+            "acc": 0.7985074626865671
+          },
+          {
+            "step": 2700,
+            "clock": "2017-06-12",
+            "acc": 0.7064393939393939
+          },
+          {
+            "step": 2800,
+            "clock": "2017-09-12",
+            "acc": 0.7532051282051282
+          }
+        ],
+        "C_two_set": [
+          {
+            "step": 800,
+            "clock": "2014-03-03",
+            "acc": 0.7395993836671803
+          },
+          {
+            "step": 900,
+            "clock": "2014-05-29",
+            "acc": 0.717948717948718
+          },
+          {
+            "step": 1000,
+            "clock": "2014-07-28",
+            "acc": 0.7178082191780822
+          },
+          {
+            "step": 1100,
+            "clock": "2014-09-28",
+            "acc": 0.7006802721088435
+          },
+          {
+            "step": 1200,
+            "clock": "2014-11-30",
+            "acc": 0.705026455026455
+          },
+          {
+            "step": 1300,
+            "clock": "2015-01-30",
+            "acc": 0.6861702127659575
+          },
+          {
+            "step": 1400,
+            "clock": "2015-04-02",
+            "acc": 0.6911581569115816
+          },
+          {
+            "step": 1500,
+            "clock": "2015-06-03",
+            "acc": 0.6614832535885168
+          },
+          {
+            "step": 1600,
+            "clock": "2015-07-25",
+            "acc": 0.6574850299401198
+          },
+          {
+            "step": 1700,
+            "clock": "2015-09-14",
+            "acc": 0.672346002621232
+          },
+          {
+            "step": 1800,
+            "clock": "2015-11-06",
+            "acc": 0.6821808510638298
+          },
+          {
+            "step": 1900,
+            "clock": "2015-12-28",
+            "acc": 0.6811989100817438
+          },
+          {
+            "step": 2000,
+            "clock": "2016-02-22",
+            "acc": 0.6739130434782609
+          },
+          {
+            "step": 2100,
+            "clock": "2016-04-21",
+            "acc": 0.6530898876404494
+          },
+          {
+            "step": 2200,
+            "clock": "2016-06-23",
+            "acc": 0.6511627906976745
+          },
+          {
+            "step": 2300,
+            "clock": "2016-08-21",
+            "acc": 0.6564019448946515
+          },
+          {
+            "step": 2400,
+            "clock": "2016-10-26",
+            "acc": 0.65625
+          },
+          {
+            "step": 2500,
+            "clock": "2017-01-09",
+            "acc": 0.6602687140115163
+          },
+          {
+            "step": 2600,
+            "clock": "2017-03-20",
+            "acc": 0.6884328358208955
+          },
+          {
+            "step": 2700,
+            "clock": "2017-06-12",
+            "acc": 0.6496212121212122
+          },
+          {
+            "step": 2800,
+            "clock": "2017-09-12",
+            "acc": 0.5993589743589743
+          }
+        ],
+        "D_fresh_only": [
+          {
+            "step": 800,
+            "clock": "2014-03-03",
+            "acc": 0.7395993836671803
+          },
+          {
+            "step": 900,
+            "clock": "2014-05-29",
+            "acc": 0.717948717948718
+          },
+          {
+            "step": 1000,
+            "clock": "2014-07-28",
+            "acc": 0.7178082191780822
+          },
+          {
+            "step": 1100,
+            "clock": "2014-09-28",
+            "acc": 0.7006802721088435
+          },
+          {
+            "step": 1200,
+            "clock": "2014-11-30",
+            "acc": 0.705026455026455
+          },
+          {
+            "step": 1300,
+            "clock": "2015-01-30",
+            "acc": 0.7287234042553191
+          },
+          {
+            "step": 1400,
+            "clock": "2015-04-02",
+            "acc": 0.7521793275217933
+          },
+          {
+            "step": 1500,
+            "clock": "2015-06-03",
+            "acc": 0.7212918660287081
+          },
+          {
+            "step": 1600,
+            "clock": "2015-07-25",
+            "acc": 0.7221556886227545
+          },
+          {
+            "step": 1700,
+            "clock": "2015-09-14",
+            "acc": 0.7221494102228048
+          },
+          {
+            "step": 1800,
+            "clock": "2015-11-06",
+            "acc": 0.7273936170212766
+          },
+          {
+            "step": 1900,
+            "clock": "2015-12-28",
+            "acc": 0.7697547683923706
+          },
+          {
+            "step": 2000,
+            "clock": "2016-02-22",
+            "acc": 0.7472826086956522
+          },
+          {
+            "step": 2100,
+            "clock": "2016-04-21",
+            "acc": 0.7415730337078652
+          },
+          {
+            "step": 2200,
+            "clock": "2016-06-23",
+            "acc": 0.7311046511627907
+          },
+          {
+            "step": 2300,
+            "clock": "2016-08-21",
+            "acc": 0.7423014586709886
+          },
+          {
+            "step": 2400,
+            "clock": "2016-10-26",
+            "acc": 0.8003472222222222
+          },
+          {
+            "step": 2500,
+            "clock": "2017-01-09",
+            "acc": 0.7984644913627639
+          },
+          {
+            "step": 2600,
+            "clock": "2017-03-20",
+            "acc": 0.7649253731343284
+          },
+          {
+            "step": 2700,
+            "clock": "2017-06-12",
+            "acc": 0.7386363636363636
+          },
+          {
+            "step": 2800,
+            "clock": "2017-09-12",
+            "acc": 0.7532051282051282
+          }
+        ],
+        "S_frozen": [
+          {
+            "step": 800,
+            "clock": "2014-03-03",
+            "acc": 0.7395993836671803
+          },
+          {
+            "step": 900,
+            "clock": "2014-05-29",
+            "acc": 0.717948717948718
+          },
+          {
+            "step": 1000,
+            "clock": "2014-07-28",
+            "acc": 0.7178082191780822
+          },
+          {
+            "step": 1100,
+            "clock": "2014-09-28",
+            "acc": 0.7006802721088435
+          },
+          {
+            "step": 1200,
+            "clock": "2014-11-30",
+            "acc": 0.705026455026455
+          },
+          {
+            "step": 1300,
+            "clock": "2015-01-30",
+            "acc": 0.6861702127659575
+          },
+          {
+            "step": 1400,
+            "clock": "2015-04-02",
+            "acc": 0.6911581569115816
+          },
+          {
+            "step": 1500,
+            "clock": "2015-06-03",
+            "acc": 0.6614832535885168
+          },
+          {
+            "step": 1600,
+            "clock": "2015-07-25",
+            "acc": 0.6574850299401198
+          },
+          {
+            "step": 1700,
+            "clock": "2015-09-14",
+            "acc": 0.672346002621232
+          },
+          {
+            "step": 1800,
+            "clock": "2015-11-06",
+            "acc": 0.6821808510638298
+          },
+          {
+            "step": 1900,
+            "clock": "2015-12-28",
+            "acc": 0.6811989100817438
+          },
+          {
+            "step": 2000,
+            "clock": "2016-02-22",
+            "acc": 0.6739130434782609
+          },
+          {
+            "step": 2100,
+            "clock": "2016-04-21",
+            "acc": 0.6530898876404494
+          },
+          {
+            "step": 2200,
+            "clock": "2016-06-23",
+            "acc": 0.6511627906976745
+          },
+          {
+            "step": 2300,
+            "clock": "2016-08-21",
+            "acc": 0.6564019448946515
+          },
+          {
+            "step": 2400,
+            "clock": "2016-10-26",
+            "acc": 0.65625
+          },
+          {
+            "step": 2500,
+            "clock": "2017-01-09",
+            "acc": 0.6602687140115163
+          },
+          {
+            "step": 2600,
+            "clock": "2017-03-20",
+            "acc": 0.6884328358208955
+          },
+          {
+            "step": 2700,
+            "clock": "2017-06-12",
+            "acc": 0.6496212121212122
+          },
+          {
+            "step": 2800,
+            "clock": "2017-09-12",
+            "acc": 0.5993589743589743
+          }
+        ],
+        "Y_yearly": [
+          {
+            "step": 800,
+            "clock": "2014-03-03",
+            "acc": 0.7395993836671803
+          },
+          {
+            "step": 900,
+            "clock": "2014-05-29",
+            "acc": 0.717948717948718
+          },
+          {
+            "step": 1000,
+            "clock": "2014-07-28",
+            "acc": 0.7178082191780822
+          },
+          {
+            "step": 1100,
+            "clock": "2014-09-28",
+            "acc": 0.7006802721088435
+          },
+          {
+            "step": 1200,
+            "clock": "2014-11-30",
+            "acc": 0.705026455026455
+          },
+          {
+            "step": 1300,
+            "clock": "2015-01-30",
+            "acc": 0.7287234042553191
+          },
+          {
+            "step": 1400,
+            "clock": "2015-04-02",
+            "acc": 0.7247820672478207
+          },
+          {
+            "step": 1500,
+            "clock": "2015-06-03",
+            "acc": 0.6889952153110048
+          },
+          {
+            "step": 1600,
+            "clock": "2015-07-25",
+            "acc": 0.7077844311377246
+          },
+          {
+            "step": 1700,
+            "clock": "2015-09-14",
+            "acc": 0.7103538663171691
+          },
+          {
+            "step": 1800,
+            "clock": "2015-11-06",
+            "acc": 0.7632978723404256
+          },
+          {
+            "step": 1900,
+            "clock": "2015-12-28",
+            "acc": 0.7384196185286104
+          },
+          {
+            "step": 2000,
+            "clock": "2016-02-22",
+            "acc": 0.7282608695652174
+          },
+          {
+            "step": 2100,
+            "clock": "2016-04-21",
+            "acc": 0.7247191011235955
+          },
+          {
+            "step": 2200,
+            "clock": "2016-06-23",
+            "acc": 0.7412790697674418
+          },
+          {
+            "step": 2300,
+            "clock": "2016-08-21",
+            "acc": 0.7828200972447326
+          },
+          {
+            "step": 2400,
+            "clock": "2016-10-26",
+            "acc": 0.7760416666666666
+          },
+          {
+            "step": 2500,
+            "clock": "2017-01-09",
+            "acc": 0.7850287907869482
+          },
+          {
+            "step": 2600,
+            "clock": "2017-03-20",
+            "acc": 0.7705223880597015
+          },
+          {
+            "step": 2700,
+            "clock": "2017-06-12",
+            "acc": 0.7215909090909091
+          },
+          {
+            "step": 2800,
+            "clock": "2017-09-12",
+            "acc": 0.7532051282051282
+          }
+        ]
+      }
+    },
+    "53": {
+      "arms": {
+        "A_no_gate": {
+          "arm": "A_no_gate",
+          "n_checks": 21,
+          "mean_served_acc": 0.755380020392891,
+          "mean_served_acc_in_tainted_spans": null,
+          "mean_served_acc_outside_tainted_spans": 0.755380020392891,
+          "mean_served_macro_f1": 0.694338329927007,
+          "mean_anchor_acc": 0.7490865528601377,
+          "final_acc": 0.7598684210526315,
+          "final_macro_f1": 0.6873041764190089,
+          "promotions": 23,
+          "refusals": 0,
+          "reason_codes": {
+            "publish_all": 23
+          },
+          "false_promotions": {
+            "k": 1,
+            "n": 1,
+            "rate": 1.0,
+            "lo": 0.2065493117918027,
+            "hi": 1.0
+          },
+          "false_refusals": {
+            "k": 0,
+            "n": 11,
+            "rate": 0.0,
+            "lo": 0.0,
+            "hi": 0.25883296999442634
+          },
+          "neutral_candidates": 9,
+          "damage_exposure_checks": 0,
+          "tainted_span_checks": 0,
+          "steps_since_promotion_mean": 0.0,
+          "steps_since_promotion_max": 0,
+          "time_to_recover_steps": [],
+          "gate_wall_s_total": 1399.7096147200064,
+          "gate_share_of_run": 0.4976607450871316,
+          "by_year": {
+            "2014": 0.7402017363157386,
+            "2015": 0.7549084465226832,
+            "2016": 0.7600452737461071,
+            "2017": 0.7693465630706756
+          }
+        },
+        "C_two_set": {
+          "arm": "C_two_set",
+          "n_checks": 21,
+          "mean_served_acc": 0.6694150051269853,
+          "mean_served_acc_in_tainted_spans": null,
+          "mean_served_acc_outside_tainted_spans": 0.6694150051269853,
+          "mean_served_macro_f1": 0.613379816048389,
+          "mean_anchor_acc": 0.850314465408805,
+          "final_acc": 0.618421052631579,
+          "final_macro_f1": 0.5559378032920321,
+          "promotions": 1,
+          "refusals": 22,
+          "reason_codes": {
+            "ok": 1,
+            "fresh_inferior": 4,
+            "anchor_inferior": 22
+          },
+          "false_promotions": {
+            "k": 0,
+            "n": 0,
+            "rate": null,
+            "lo": null,
+            "hi": null
+          },
+          "false_refusals": {
+            "k": 19,
+            "n": 20,
+            "rate": 0.95,
+            "lo": 0.7638688045357189,
+            "hi": 0.9911185512976646
+          },
+          "neutral_candidates": 1,
+          "damage_exposure_checks": 0,
+          "tainted_span_checks": 0,
+          "steps_since_promotion_mean": 1000.0,
+          "steps_since_promotion_max": 2000,
+          "time_to_recover_steps": [],
+          "gate_wall_s_total": 1399.7096147200064,
+          "gate_share_of_run": 0.4976607450871316,
+          "by_year": {
+            "2014": 0.7121477583111993,
+            "2015": 0.6689213910147688,
+            "2016": 0.6498902206931947,
+            "2017": 0.6412688688853354
+          }
+        },
+        "D_fresh_only": {
+          "arm": "D_fresh_only",
+          "n_checks": 21,
+          "mean_served_acc": 0.7352463309413817,
+          "mean_served_acc_in_tainted_spans": null,
+          "mean_served_acc_outside_tainted_spans": 0.7352463309413817,
+          "mean_served_macro_f1": 0.6685187271659915,
+          "mean_anchor_acc": 0.7722671458520514,
+          "final_acc": 0.7598684210526315,
+          "final_macro_f1": 0.6873041764190089,
+          "promotions": 8,
+          "refusals": 15,
+          "reason_codes": {
+            "ok": 8,
+            "fresh_inferior": 15
+          },
+          "false_promotions": {
+            "k": 0,
+            "n": 0,
+            "rate": null,
+            "lo": null,
+            "hi": null
+          },
+          "false_refusals": {
+            "k": 9,
+            "n": 15,
+            "rate": 0.6,
+            "lo": 0.35746829954344506,
+            "hi": 0.8017550397372577
+          },
+          "neutral_candidates": 6,
+          "damage_exposure_checks": 0,
+          "tainted_span_checks": 0,
+          "steps_since_promotion_mean": 161.9047619047619,
+          "steps_since_promotion_max": 500,
+          "time_to_recover_steps": [],
+          "gate_wall_s_total": 1399.7096147200064,
+          "gate_share_of_run": 0.4976607450871316,
+          "by_year": {
+            "2014": 0.72299431915776,
+            "2015": 0.7278488325665157,
+            "2016": 0.7611206627826603,
+            "2017": 0.7311640530253259
+          }
+        },
+        "S_frozen": {
+          "arm": "S_frozen",
+          "n_checks": 21,
+          "mean_served_acc": 0.6694150051269853,
+          "mean_served_acc_in_tainted_spans": null,
+          "mean_served_acc_outside_tainted_spans": 0.6694150051269853,
+          "mean_served_macro_f1": 0.613379816048389,
+          "mean_anchor_acc": 0.850314465408805,
+          "final_acc": 0.618421052631579,
+          "final_macro_f1": 0.5559378032920321,
+          "promotions": 1,
+          "refusals": 22,
+          "reason_codes": {
+            "schedule_due": 1,
+            "schedule_not_due": 22
+          },
+          "false_promotions": {
+            "k": 0,
+            "n": 0,
+            "rate": null,
+            "lo": null,
+            "hi": null
+          },
+          "false_refusals": {
+            "k": 19,
+            "n": 20,
+            "rate": 0.95,
+            "lo": 0.7638688045357189,
+            "hi": 0.9911185512976646
+          },
+          "neutral_candidates": 1,
+          "damage_exposure_checks": 0,
+          "tainted_span_checks": 0,
+          "steps_since_promotion_mean": 1000.0,
+          "steps_since_promotion_max": 2000,
+          "time_to_recover_steps": [],
+          "gate_wall_s_total": 1399.7096147200064,
+          "gate_share_of_run": 0.4976607450871316,
+          "by_year": {
+            "2014": 0.7121477583111993,
+            "2015": 0.6689213910147688,
+            "2016": 0.6498902206931947,
+            "2017": 0.6412688688853354
+          }
+        },
+        "Y_yearly": {
+          "arm": "Y_yearly",
+          "n_checks": 21,
+          "mean_served_acc": 0.7288198120489477,
+          "mean_served_acc_in_tainted_spans": null,
+          "mean_served_acc_outside_tainted_spans": 0.7288198120489477,
+          "mean_served_macro_f1": 0.6550251700506335,
+          "mean_anchor_acc": 0.7580113806528901,
+          "final_acc": 0.7598684210526315,
+          "final_macro_f1": 0.6873041764190089,
+          "promotions": 5,
+          "refusals": 18,
+          "reason_codes": {
+            "schedule_due": 5,
+            "schedule_not_due": 18
+          },
+          "false_promotions": {
+            "k": 0,
+            "n": 0,
+            "rate": null,
+            "lo": null,
+            "hi": null
+          },
+          "false_refusals": {
+            "k": 13,
+            "n": 18,
+            "rate": 0.7222222222222222,
+            "lo": 0.4912734325899035,
+            "hi": 0.8750024669953034
+          },
+          "neutral_candidates": 3,
+          "damage_exposure_checks": 0,
+          "tainted_span_checks": 0,
+          "steps_since_promotion_mean": 190.47619047619048,
+          "steps_since_promotion_max": 400,
+          "time_to_recover_steps": [],
+          "gate_wall_s_total": 1399.7096147200064,
+          "gate_share_of_run": 0.4976607450871316,
+          "by_year": {
+            "2014": 0.7121477583111993,
+            "2015": 0.722303074168656,
+            "2016": 0.7448500954174506,
+            "2017": 0.7410263163010158
+          }
+        }
+      },
+      "diffs": {
+        "A_no_gate-S_frozen": {
+          "n_checks": 21,
+          "mean_diff": 0.08596501526590568,
+          "lo": 0.07817634151982818,
+          "hi": 0.09384038365225335
+        },
+        "A_no_gate-Y_yearly": {
+          "n_checks": 21,
+          "mean_diff": 0.026560208343943226,
+          "lo": 0.02085451379446519,
+          "hi": 0.03208626783837732
+        },
+        "D_fresh_only-A_no_gate": {
+          "n_checks": 21,
+          "mean_diff": -0.020133689451509375,
+          "lo": -0.025346339125402424,
+          "hi": -0.01458729532750969
+        },
+        "C_two_set-A_no_gate": {
+          "n_checks": 21,
+          "mean_diff": -0.08596501526590568,
+          "lo": -0.09384038365225335,
+          "hi": -0.07817634151982819
+        },
+        "Y_yearly-S_frozen": {
+          "n_checks": 21,
+          "mean_diff": 0.05940480692196247,
+          "lo": 0.0521817372919577,
+          "hi": 0.06657686008395926
+        }
+      },
+      "series": {
+        "A_no_gate": [
+          {
+            "step": 800,
+            "clock": "2014-03-03",
+            "acc": 0.7395993836671803
+          },
+          {
+            "step": 900,
+            "clock": "2014-05-29",
+            "acc": 0.6909581646423751
+          },
+          {
+            "step": 1000,
+            "clock": "2014-07-28",
+            "acc": 0.7452054794520548
+          },
+          {
+            "step": 1100,
+            "clock": "2014-09-28",
+            "acc": 0.7659863945578231
+          },
+          {
+            "step": 1200,
+            "clock": "2014-11-30",
+            "acc": 0.7592592592592593
+          },
+          {
+            "step": 1300,
+            "clock": "2015-01-30",
+            "acc": 0.7273936170212766
+          },
+          {
+            "step": 1400,
+            "clock": "2015-04-02",
+            "acc": 0.7471980074719801
+          },
+          {
+            "step": 1500,
+            "clock": "2015-06-03",
+            "acc": 0.7105263157894737
+          },
+          {
+            "step": 1600,
+            "clock": "2015-07-25",
+            "acc": 0.7784431137724551
+          },
+          {
+            "step": 1700,
+            "clock": "2015-09-14",
+            "acc": 0.7876802096985583
+          },
+          {
+            "step": 1800,
+            "clock": "2015-11-06",
+            "acc": 0.7606382978723404
+          },
+          {
+            "step": 1900,
+            "clock": "2015-12-28",
+            "acc": 0.7724795640326976
+          },
+          {
+            "step": 2000,
+            "clock": "2016-02-22",
+            "acc": 0.7581521739130435
+          },
+          {
+            "step": 2100,
+            "clock": "2016-04-21",
+            "acc": 0.7289325842696629
+          },
+          {
+            "step": 2200,
+            "clock": "2016-06-23",
+            "acc": 0.7630813953488372
+          },
+          {
+            "step": 2300,
+            "clock": "2016-08-21",
+            "acc": 0.7601296596434359
+          },
+          {
+            "step": 2400,
+            "clock": "2016-10-26",
+            "acc": 0.7899305555555556
+          },
+          {
+            "step": 2500,
+            "clock": "2017-01-09",
+            "acc": 0.8138195777351248
+          },
+          {
+            "step": 2600,
+            "clock": "2017-03-21",
+            "acc": 0.7959183673469388
+          },
+          {
+            "step": 2700,
+            "clock": "2017-06-13",
+            "acc": 0.7077798861480076
+          },
+          {
+            "step": 2800,
+            "clock": "2017-09-13",
+            "acc": 0.7598684210526315
+          }
+        ],
+        "C_two_set": [
+          {
+            "step": 800,
+            "clock": "2014-03-03",
+            "acc": 0.7395993836671803
+          },
+          {
+            "step": 900,
+            "clock": "2014-05-29",
+            "acc": 0.7031039136302294
+          },
+          {
+            "step": 1000,
+            "clock": "2014-07-28",
+            "acc": 0.7123287671232876
+          },
+          {
+            "step": 1100,
+            "clock": "2014-09-28",
+            "acc": 0.7006802721088435
+          },
+          {
+            "step": 1200,
+            "clock": "2014-11-30",
+            "acc": 0.705026455026455
+          },
+          {
+            "step": 1300,
+            "clock": "2015-01-30",
+            "acc": 0.6808510638297872
+          },
+          {
+            "step": 1400,
+            "clock": "2015-04-02",
+            "acc": 0.676214196762142
+          },
+          {
+            "step": 1500,
+            "clock": "2015-06-03",
+            "acc": 0.6519138755980861
+          },
+          {
+            "step": 1600,
+            "clock": "2015-07-25",
+            "acc": 0.6538922155688622
+          },
+          {
+            "step": 1700,
+            "clock": "2015-09-14",
+            "acc": 0.6697247706422018
+          },
+          {
+            "step": 1800,
+            "clock": "2015-11-06",
+            "acc": 0.6781914893617021
+          },
+          {
+            "step": 1900,
+            "clock": "2015-12-28",
+            "acc": 0.6716621253405994
+          },
+          {
+            "step": 2000,
+            "clock": "2016-02-22",
+            "acc": 0.6644021739130435
+          },
+          {
+            "step": 2100,
+            "clock": "2016-04-21",
+            "acc": 0.6474719101123596
+          },
+          {
+            "step": 2200,
+            "clock": "2016-06-23",
+            "acc": 0.6468023255813954
+          },
+          {
+            "step": 2300,
+            "clock": "2016-08-21",
+            "acc": 0.646677471636953
+          },
+          {
+            "step": 2400,
+            "clock": "2016-10-26",
+            "acc": 0.6440972222222222
+          },
+          {
+            "step": 2500,
+            "clock": "2017-01-09",
+            "acc": 0.6391554702495201
+          },
+          {
+            "step": 2600,
+            "clock": "2017-03-21",
+            "acc": 0.6623376623376623
+          },
+          {
+            "step": 2700,
+            "clock": "2017-06-13",
+            "acc": 0.6451612903225806
+          },
+          {
+            "step": 2800,
+            "clock": "2017-09-13",
+            "acc": 0.618421052631579
+          }
+        ],
+        "D_fresh_only": [
+          {
+            "step": 800,
+            "clock": "2014-03-03",
+            "acc": 0.7395993836671803
+          },
+          {
+            "step": 900,
+            "clock": "2014-05-29",
+            "acc": 0.7031039136302294
+          },
+          {
+            "step": 1000,
+            "clock": "2014-07-28",
+            "acc": 0.7123287671232876
+          },
+          {
+            "step": 1100,
+            "clock": "2014-09-28",
+            "acc": 0.7006802721088435
+          },
+          {
+            "step": 1200,
+            "clock": "2014-11-30",
+            "acc": 0.7592592592592593
+          },
+          {
+            "step": 1300,
+            "clock": "2015-01-30",
+            "acc": 0.7273936170212766
+          },
+          {
+            "step": 1400,
+            "clock": "2015-04-02",
+            "acc": 0.7471980074719801
+          },
+          {
+            "step": 1500,
+            "clock": "2015-06-03",
+            "acc": 0.7105263157894737
+          },
+          {
+            "step": 1600,
+            "clock": "2015-07-25",
+            "acc": 0.7089820359281437
+          },
+          {
+            "step": 1700,
+            "clock": "2015-09-14",
+            "acc": 0.7155963302752294
+          },
+          {
+            "step": 1800,
+            "clock": "2015-11-06",
+            "acc": 0.7127659574468085
+          },
+          {
+            "step": 1900,
+            "clock": "2015-12-28",
+            "acc": 0.7724795640326976
+          },
+          {
+            "step": 2000,
+            "clock": "2016-02-22",
+            "acc": 0.7622282608695652
+          },
+          {
+            "step": 2100,
+            "clock": "2016-04-21",
+            "acc": 0.7415730337078652
+          },
+          {
+            "step": 2200,
+            "clock": "2016-06-23",
+            "acc": 0.7630813953488372
+          },
+          {
+            "step": 2300,
+            "clock": "2016-08-21",
+            "acc": 0.773095623987034
+          },
+          {
+            "step": 2400,
+            "clock": "2016-10-26",
+            "acc": 0.765625
+          },
+          {
+            "step": 2500,
+            "clock": "2017-01-09",
+            "acc": 0.7543186180422264
+          },
+          {
+            "step": 2600,
+            "clock": "2017-03-21",
+            "acc": 0.7235621521335807
+          },
+          {
+            "step": 2700,
+            "clock": "2017-06-13",
+            "acc": 0.6869070208728653
+          },
+          {
+            "step": 2800,
+            "clock": "2017-09-13",
+            "acc": 0.7598684210526315
+          }
+        ],
+        "S_frozen": [
+          {
+            "step": 800,
+            "clock": "2014-03-03",
+            "acc": 0.7395993836671803
+          },
+          {
+            "step": 900,
+            "clock": "2014-05-29",
+            "acc": 0.7031039136302294
+          },
+          {
+            "step": 1000,
+            "clock": "2014-07-28",
+            "acc": 0.7123287671232876
+          },
+          {
+            "step": 1100,
+            "clock": "2014-09-28",
+            "acc": 0.7006802721088435
+          },
+          {
+            "step": 1200,
+            "clock": "2014-11-30",
+            "acc": 0.705026455026455
+          },
+          {
+            "step": 1300,
+            "clock": "2015-01-30",
+            "acc": 0.6808510638297872
+          },
+          {
+            "step": 1400,
+            "clock": "2015-04-02",
+            "acc": 0.676214196762142
+          },
+          {
+            "step": 1500,
+            "clock": "2015-06-03",
+            "acc": 0.6519138755980861
+          },
+          {
+            "step": 1600,
+            "clock": "2015-07-25",
+            "acc": 0.6538922155688622
+          },
+          {
+            "step": 1700,
+            "clock": "2015-09-14",
+            "acc": 0.6697247706422018
+          },
+          {
+            "step": 1800,
+            "clock": "2015-11-06",
+            "acc": 0.6781914893617021
+          },
+          {
+            "step": 1900,
+            "clock": "2015-12-28",
+            "acc": 0.6716621253405994
+          },
+          {
+            "step": 2000,
+            "clock": "2016-02-22",
+            "acc": 0.6644021739130435
+          },
+          {
+            "step": 2100,
+            "clock": "2016-04-21",
+            "acc": 0.6474719101123596
+          },
+          {
+            "step": 2200,
+            "clock": "2016-06-23",
+            "acc": 0.6468023255813954
+          },
+          {
+            "step": 2300,
+            "clock": "2016-08-21",
+            "acc": 0.646677471636953
+          },
+          {
+            "step": 2400,
+            "clock": "2016-10-26",
+            "acc": 0.6440972222222222
+          },
+          {
+            "step": 2500,
+            "clock": "2017-01-09",
+            "acc": 0.6391554702495201
+          },
+          {
+            "step": 2600,
+            "clock": "2017-03-21",
+            "acc": 0.6623376623376623
+          },
+          {
+            "step": 2700,
+            "clock": "2017-06-13",
+            "acc": 0.6451612903225806
+          },
+          {
+            "step": 2800,
+            "clock": "2017-09-13",
+            "acc": 0.618421052631579
+          }
+        ],
+        "Y_yearly": [
+          {
+            "step": 800,
+            "clock": "2014-03-03",
+            "acc": 0.7395993836671803
+          },
+          {
+            "step": 900,
+            "clock": "2014-05-29",
+            "acc": 0.7031039136302294
+          },
+          {
+            "step": 1000,
+            "clock": "2014-07-28",
+            "acc": 0.7123287671232876
+          },
+          {
+            "step": 1100,
+            "clock": "2014-09-28",
+            "acc": 0.7006802721088435
+          },
+          {
+            "step": 1200,
+            "clock": "2014-11-30",
+            "acc": 0.705026455026455
+          },
+          {
+            "step": 1300,
+            "clock": "2015-01-30",
+            "acc": 0.7273936170212766
+          },
+          {
+            "step": 1400,
+            "clock": "2015-04-02",
+            "acc": 0.7247820672478207
+          },
+          {
+            "step": 1500,
+            "clock": "2015-06-03",
+            "acc": 0.69377990430622
+          },
+          {
+            "step": 1600,
+            "clock": "2015-07-25",
+            "acc": 0.7005988023952096
+          },
+          {
+            "step": 1700,
+            "clock": "2015-09-14",
+            "acc": 0.7064220183486238
+          },
+          {
+            "step": 1800,
+            "clock": "2015-11-06",
+            "acc": 0.7606382978723404
+          },
+          {
+            "step": 1900,
+            "clock": "2015-12-28",
+            "acc": 0.7425068119891008
+          },
+          {
+            "step": 2000,
+            "clock": "2016-02-22",
+            "acc": 0.7391304347826086
+          },
+          {
+            "step": 2100,
+            "clock": "2016-04-21",
+            "acc": 0.7331460674157303
+          },
+          {
+            "step": 2200,
+            "clock": "2016-06-23",
+            "acc": 0.7383720930232558
+          },
+          {
+            "step": 2300,
+            "clock": "2016-08-21",
+            "acc": 0.7601296596434359
+          },
+          {
+            "step": 2400,
+            "clock": "2016-10-26",
+            "acc": 0.7534722222222222
+          },
+          {
+            "step": 2500,
+            "clock": "2017-01-09",
+            "acc": 0.7600767754318618
+          },
+          {
+            "step": 2600,
+            "clock": "2017-03-21",
+            "acc": 0.7439703153988868
+          },
+          {
+            "step": 2700,
+            "clock": "2017-06-13",
+            "acc": 0.7001897533206831
+          },
+          {
+            "step": 2800,
+            "clock": "2017-09-13",
+            "acc": 0.7598684210526315
+          }
+        ]
+      }
+    }
+  },
+  "hypotheses": {
+    "K1": {
+      "holds": false,
+      "rule": "A - S >= 10 points with a 95% interval above 0, in every seed",
+      "per_seed": [
+        {
+          "seed": 51,
+          "diff": 0.060840614168985355,
+          "lo": 0.05350181074328309
+        },
+        {
+          "seed": 52,
+          "diff": 0.07925473983062997,
+          "lo": 0.07143783326966138
+        },
+        {
+          "seed": 53,
+          "diff": 0.08596501526590568,
+          "lo": 0.07817634151982818
+        }
+      ]
+    },
+    "K2": {
+      "holds": false,
+      "rule": "|D - A| <= 2 points in every seed",
+      "per_seed": [
+        {
+          "seed": 51,
+          "diff": -0.02560037726696273
+        },
+        {
+          "seed": 52,
+          "diff": -0.0153991877893674
+        },
+        {
+          "seed": 53,
+          "diff": -0.020133689451509375
+        }
+      ]
+    },
+    "K3": {
+      "holds": true,
+      "rule": "A - Y >= 2 points in at least 2 of 3 seeds",
+      "seeds_meeting": 3,
+      "per_seed": [
+        {
+          "seed": 51,
+          "diff": 0.022346485279245966
+        },
+        {
+          "seed": 52,
+          "diff": 0.02090699337102049
+        },
+        {
+          "seed": 53,
+          "diff": 0.026560208343943226
+        }
+      ]
+    },
+    "primary_holds": false
+  },
+  "complete": true,
+  "summary_table": {
+    "columns": [
+      "arm",
+      "per seed",
+      "mean",
+      "promotions per seed"
+    ],
+    "rows": [
+      [
+        "A_no_gate",
+        "75.1 / 75.6 / 75.5",
+        "75.4",
+        "23 / 23 / 23"
+      ],
+      [
+        "C_two_set",
+        "69.1 / 67.6 / 66.9",
+        "67.9",
+        "1 / 1 / 1"
+      ],
+      [
+        "D_fresh_only",
+        "72.6 / 74.0 / 73.5",
+        "73.4",
+        "5 / 7 / 8"
+      ],
+      [
+        "S_frozen",
+        "69.1 / 67.6 / 66.9",
+        "67.9",
+        "1 / 1 / 1"
+      ],
+      [
+        "Y_yearly",
+        "72.9 / 73.5 / 72.9",
+        "73.1",
+        "5 / 5 / 5"
+      ]
+    ]
+  },
+  "wall_seconds": 4.3
+}

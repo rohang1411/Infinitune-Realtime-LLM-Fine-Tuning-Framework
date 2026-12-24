@@ -113,6 +113,8 @@ def _num(v: Any) -> Optional[float]:
 def compute_fact(spec: Dict[str, Any], tables: Dict[str, List[Dict[str, Any]]]) -> Optional[Dict[str, Any]]:
     """One headline number from the rows. Returns None when the rows are not there (the UI then shows 'not run yet')."""
     rows = select(tables.get(spec.get("table", ""), []), spec.get("where"))
+    if not spec.get("all_runs"):          # an average must not count a run that was run again twice; counting runs asks for all_runs
+        rows = [r for r in rows if not r.get("superseded")]
     if not rows:
         return None
     agg = spec.get("agg", "first")
@@ -326,6 +328,8 @@ PAGE_TABLES: Dict[str, Optional[Tuple[str, ...]]] = {
     "gate_margin_sweep": None, "live_checks": None, "live_latency": None, "live_runs": None, "live_versions": None, "memory_fit": None,
     "speed_variants": None, "stream_arms": None, "stream_hypotheses": None, "stream_series": None, "stream_windows": None, "throughput": None,
     "throughput_rounds": None, "train_curves": ("run", "step", "loss"),
+    "drift_arms": None, "drift_series": None, "drift_diffs": None, "drift_hypotheses": None, "drift_posthoc": None, "propagation": None, "judged_answers": None, "fit_accuracy": None,
+    "curve_levels": None, "curve_rules": None, "repro_runs": None, "repro_differences": None, "serving_paths": None, "serving_levels": None, "serving_swaps": None,
 }
 
 

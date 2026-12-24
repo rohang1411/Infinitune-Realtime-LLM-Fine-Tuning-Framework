@@ -6,7 +6,7 @@
 
 1. **Setup.** Refuses to start without a GPU or on one below 20 GB, installs the pinned packages, and checks out the code version an earlier run used (a continued run never changes code by itself, except one saved by code from before the corrections of 2026-12-24, which gets the newest code). To pick up a fix, set `USE_LATEST_CODE = True`: finished steps keep their results, only the small checks that failed or had a missing part are repeated, and a step that finished with a part missing runs again for that part.
 2. **Small checks**, about 40 minutes: a tiny version of eight steps, on the real models and data. `clean_stream` checks itself on the real model before its first long run, and `baselines` takes minutes on the CPU. A step whose check fails is left out, and the others run.
-3. **The steps**, most important first: `clean_stream`, `clean_kafka`, `baselines`, `gsm8k`, `gate_curve`, `e2e_repro`, `scale`, `fit_accuracy`, `alpaca_judge`, `loadtest`. About 12 to 14 GPU hours together (planning estimate).
+3. **The steps**, most important first: `clean_stream`, `clean_kafka`, `baselines`, `gsm8k`, `loadtest`, `gate_curve`, `e2e_repro`, `scale`, `fit_accuracy`, `alpaca_judge`. About 12 to 14 GPU hours together (planning estimate). `loadtest` was last until 2026-12-24; it now comes before the two long tests still open, so that an alarm in one of them does not also cost the load test.
 4. **A second chance** at the end for steps that failed for a reason that may have passed, such as a download server that was down.
 
 A step is `DONE` only when its result file says `ok`. An exit code alone is never trusted, and a part that did not run is listed by name. `SUMMARY.md` repeats what the result files say and has a "Needs a look" list (values that are not finite, fewer seeds or problems than planned, a tuned model that scores exactly like the untuned one, and so on).
@@ -73,3 +73,13 @@ finds a result of an older revision, it moves the folder to `steps/<step>.rev1` 
 are not touched. The revision is only raised for a defect in the test itself, never because of an unwelcome number.
 
 `gsm8k` was stopped once by the 90-minute silence limit although it was working: the evaluation harness printed nothing for that long. It continued from its saved answers. The limit for this step is now 3 hours.
+
+## Reading the results
+
+Read `SUMMARY.md` in the newest zip first: one line per step, then "Needs a look". The zip can also be opened as it is on the results page (`infinitune ui --results <zip>`, or drop it on Data, Files):
+
+- `gate_curve` becomes the headline of "Blocking bad updates", judged by its four rules. The earlier one-dataset studies stay in the details.
+- `e2e_repro` gets its own card, "Reproducing a published result". The "Restaurant descriptions" card is a different experiment (cleaned copy of the data) and does not change.
+- `loadtest` gets its own card, "Serving many requests at once": requests per second within the 2-second limit, and the swap rules.
+
+A card appears only for a finished full-size result. A small check never changes a card. To keep a run, ingest it (`infinitune bench ingest <zip> --label "..."`) and update the documented numbers from what it says.
