@@ -1,6 +1,6 @@
 # 09. Results dashboard redesign: start here
 
-Status: **being built, one pull request per phase, stacked without waiting for merges** (written 2026-12-23 against `main` at `a49a43b`).
+Status: **built and merged: all ten phases, 0 to 9** (plan written 2026-12-23 against `main` at `a49a43b`, merged the same day). The checks that still need a person are listed under the status table.
 
 This folder is the full plan for rebuilding the `/results` page. It is split so that an agent reads only what its phase needs.
 
@@ -61,16 +61,25 @@ Each phase is one pull request. Running the new experiments in `05_next_tests.md
 
 | Phase | Status | PR | Notes for the next agent |
 |---|---|---|---|
-| 0 Fix wrong figures | done, waiting for merge | #29 | See "Notes from phase 0" below |
-| 1 Test summaries and verdicts | done, waiting for merge | #31 | `bundle["tests"]` also has `short`, `caption`, `src` and per bar `text`. Run settings are in `finetune_runs.settings`. Speed judges `infinitune_autocast` |
-| 2 Row-level data | done; slot errors (step 6) came later in #40 | #32 | `rows.RowStore`; offline copy has `bundle["rows"][test]` with `scores`, `run`, `examples`. Scores also carry `failure` (gsm8k) and `confusion` (imdb) |
-| 3 Page shell and charts | done, waiting for merge | #33 | `ITR.views[place](state)` draws a screen; `ITR.charts.figure({draw, table})`. `#/dev/charts` is the page to photograph |
-| 4 Overview and Quick | done, waiting for merge and Rohan's look at Overview and two Quick pages | #34 | `ITR.addSection({id, title, order, applies, draw})` adds an Advanced section |
-| 5 Configurations | done, waiting for merge | #35 | Holm p for e2e `label_masking=False` is 0.344 from the unrounded rows; the spec's 0.339 came from rounded intervals (the test reproduces both). Comparison maths: `ITR.stats.compare(scores, seeds, runIds, baseRunIds)` |
-| 6 Advanced: model quality tests | done, waiting for merge | #36 | E2E "Which facts go missing" is filled by #40 (`eval/e2e_slots.py`: 374 of 378 decisions match 60 hand labels, 368 on the first run; labels by an AI agent, not yet checked by a person); GSM8K by number of steps is not shown (no reference solutions saved). Sections use `ITR.addSection`; the answer reader keeps run, vs, group and row in the address |
-| 7 Advanced: stream, gate, delivery, speed | done, waiting for merge and Rohan's check of the six plain prediction sentences | #37 | Plain words for policies, predictions and delivery checks are in `tests.yaml` under `text:`. Sections are in `results-system.js`. `truncation`, `metric_check` and `gate_sim` go to the Data page; `stream_tradeoff` and `stream_why` are dropped. `C.table(head, rows, words, stack)` stacks wide tables on a phone |
-| 8 Next tests and Data | done, waiting for merge | #38 | `/api/results` now sends only the tables in `bundle.PAGE_TABLES` (634 KB); add a table there when a page starts drawing it. `?full=1` is what the old page asks for, and `/api/results/table?name=` gives one table. B1, B3, B5, B6 and the ideas have no `done_when`, so they never move to Done by themselves |
-| 9 Polish and switch over | built, waiting for Rohan to approve the swap by merging | #39 | `/results` is the new page and `/results-next` redirects to it. Not verified: Safari, Firefox, a screen reader. Step 8 (five people, one minute each) is Rohan's. `charts:` and `facts:` from a user `results_registry.yaml` are drawn on Data, Tables. See `docs/Dashboard_How_To_Add_A_Test.md` |
+| 0 Fix wrong figures | done, merged | #29 | See "Notes from phase 0" below |
+| 1 Test summaries and verdicts | done, merged | #31 | `bundle["tests"]` also has `short`, `caption`, `src` and per bar `text`. Run settings are in `finetune_runs.settings`. Speed judges `infinitune_autocast` |
+| 2 Row-level data | done, merged; slot errors (step 6) came later in #40 | #32 | `rows.RowStore`; offline copy has `bundle["rows"][test]` with `scores`, `run`, `examples`. Scores also carry `failure` (gsm8k) and `confusion` (imdb) |
+| 3 Page shell and charts | done, merged | #33 | `ITR.views[place](state)` draws a screen; `ITR.charts.figure({draw, table})`. `#/dev/charts` is the page to photograph |
+| 4 Overview and Quick | done, merged | #34 | `ITR.addSection({id, title, order, applies, draw})` adds an Advanced section |
+| 5 Configurations | done, merged | #35 | Holm p for e2e `label_masking=False` is 0.344 from the unrounded rows; the spec's 0.339 came from rounded intervals (the test reproduces both). Comparison maths: `ITR.stats.compare(scores, seeds, runIds, baseRunIds)` |
+| 6 Advanced: model quality tests | done, merged | #36 | E2E "Which facts go missing" is filled by #40 (`eval/e2e_slots.py`: 374 of 378 decisions match 60 hand labels, 368 on the first run; labels by an AI agent, not yet checked by a person); GSM8K by number of steps is not shown (no reference solutions saved). Sections use `ITR.addSection`; the answer reader keeps run, vs, group and row in the address |
+| 7 Advanced: stream, gate, delivery, speed | done, merged | #37 | Plain words for policies, predictions and delivery checks are in `tests.yaml` under `text:`. Sections are in `results-system.js`. `truncation`, `metric_check` and `gate_sim` go to the Data page; `stream_tradeoff` and `stream_why` are dropped. `C.table(head, rows, words, stack)` stacks wide tables on a phone |
+| 8 Next tests and Data | done, merged | #38 | `/api/results` now sends only the tables in `bundle.PAGE_TABLES` (634 KB); add a table there when a page starts drawing it. `?full=1` is what the old page asks for, and `/api/results/table?name=` gives one table. B1, B3, B5, B6 and the ideas have no `done_when`, so they never move to Done by themselves |
+| 9 Polish and switch over | done, merged | #39 | `/results` is the new page and `/results-next` redirects to it. Not verified: Safari, Firefox, a screen reader. Step 8 (five people, one minute each) is Rohan's. `charts:` and `facts:` from a user `results_registry.yaml` are drawn on Data, Tables. See `docs/Dashboard_How_To_Add_A_Test.md` |
+
+### Still to be checked by a person
+
+- The six plain-language sentences for the registered predictions (`tests.yaml`, `text:`, phase 7).
+- The 60 restaurant answer labels behind "Which facts go missing" (`tests/fixtures/e2e_slots_labelled.jsonl`, written by an AI agent).
+- The page in Safari, in Firefox and with a screen reader.
+- Phase 9 step 8: five people, one minute each.
+
+Not shown because the data was never saved: GSM8K accuracy by number of solution steps (no reference solutions).
 
 ### Notes from phase 0
 

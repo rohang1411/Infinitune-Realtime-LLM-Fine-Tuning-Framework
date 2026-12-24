@@ -63,6 +63,8 @@ const { chromium } = require('playwright');
   for (const [test, sections] of Object.entries(pages)) {
     await page.goto(url + '#/tests/' + test + '?mode=advanced');
     await page.waitForSelector('#sec-' + sections[0]);
+    // charts are drawn after layout, so wait for every visible one before reading its labels
+    await page.waitForFunction(() => [...document.querySelectorAll('.plot')].every(p => !p.clientWidth || p.childElementCount));
     out[test] = { all: await page.locator('body').innerText() };
     if (test === 'stream') out[test].bands = await page.locator('#sec-accuracy figure').first().locator('rect.band').count();
     for (const id of sections) out[test][id] = await page.locator('#sec-' + id).innerText();
