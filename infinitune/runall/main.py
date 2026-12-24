@@ -140,6 +140,10 @@ class RunAll:
                 r["attempts"] = 0
         if self.st["commit"] != self.commit:
             self.event(f"the code changed from {self.st['commit'][:10]} to {self.commit[:10]}; steps that are finished keep the results of the older code")
+            for i, r in self.st["steps"].items():
+                if r["status"] == S.GAPS:                     # new code is what a missing part waits for; the parts that worked are read from disk
+                    r.update(status=PENDING, attempts=0)
+                    self.event(f"{i} finished with one part missing, so it runs again with the new code")
             self.st["commit"] = self.commit
 
     # -------------------------------------------------------------------------------------------------------------------------------- saving
@@ -285,8 +289,8 @@ class RunAll:
         todo = []
         for s in self.steps:
             c = self.rec(s.id).get("check") or {}
-            same = c.get("commit") == self.commit and c.get("gpu") == self.st["gpu"]
-            if self.rec(s.id)["status"] == PENDING and s.check_min and not (c.get("status") == S.DONE and same) and not self.rec(s.id).get("gpus"):          # a step that has already run needs no rehearsal
+            passed = c.get("status") == S.DONE and c.get("gpu") == self.st["gpu"] and (c.get("commit") == self.commit or not c.get("gap"))   # new code repeats only a check that had a problem
+            if self.rec(s.id)["status"] == PENDING and s.check_min and not passed and not self.rec(s.id).get("gpus"):          # a step that has already run needs no rehearsal
                 todo.append(s)
         if not todo:
             return

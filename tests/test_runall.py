@@ -145,16 +145,33 @@ def test_checks_run_first_and_a_failed_check_leaves_only_that_step_out(tmp_path)
     assert "FAIL b" in "\n".join(ra.said) and not (tmp_path / "run" / "checks" / "a").exists()
 
 
-def test_passed_checks_are_not_repeated_unless_code_or_gpu_changed(tmp_path):
+def test_only_checks_that_had_a_problem_are_repeated_with_new_code(tmp_path):
+    """Switching to a fix in the middle of a paid run must not cost all the small checks again."""
     n = tmp_path / "n"
-    ph = lambda ctx, base, check: [S.Phase("run", [sys.executable, "-c", f"open({str(n)!r}, 'a').write('{'c' if check else 'r'}')" + ("" if check else "\nraise KeyError('later')")])]     # noqa: E731
-    s = [step("a", ph, judge=lambda c, b, k, code: S.Verdict(S.DONE if code == 0 else S.FAILED), check_min=1)]
-    ra = make(tmp_path, s)
-    ra.load(); ra.ctx.root.mkdir(parents=True); ra.machine_checks(); ra.write_state(); ra.checks(); ra.checks()
-    assert n.read_text() == "c"
-    ra.commit = "d" * 40
-    ra.checks()
-    assert n.read_text() == "cc"
+    ph = lambda sid, rc=0: (lambda ctx, base, check: [S.Phase("run", [sys.executable, "-c", f"import sys; open({str(n)!r}, 'a').write('{sid}'); sys.exit({rc})"])])     # noqa: E731
+    judge = lambda c, b, k, code: S.Verdict(S.DONE if code == 0 else S.FAILED)     # noqa: E731
+    s = [step("a", ph("a"), judge=judge, check_min=1), step("b", ph("b", 3), judge=judge, check_min=1), step("c", ph("c"), judge=lambda c, b, k, code: S.Verdict(S.GAPS, "no vllm"), check_min=1)]
+
+    def session(**kw):
+        n.write_text("")
+        ra = make(tmp_path, s, **kw)
+        ra.load(); ra.ctx.root.mkdir(parents=True, exist_ok=True); ra.machine_checks(); ra.write_state(); ra.checks(); ra.write_state()
+        return "".join(sorted(set(n.read_text())))
+    assert session() == "abc"
+    assert session() == "b"                                  # the same code: the known gap is not worth another try, the failed one is
+    assert session(commit="d" * 40) == "bc"
+    assert session(commit="d" * 40) == "b"
+    assert session(commit="d" * 40, gpu=lambda: "Tesla T4") == "abc"
+
+
+def test_new_code_runs_a_step_with_a_missing_part_again_and_leaves_finished_steps_alone(tmp_path):
+    ran, flag = tmp_path / "ran", tmp_path / "works"
+    s = [step(i, script(f"open({str(ran)!r}, 'a').write('{i}')"), judge=j) for i, j in (
+        ("x", lambda c, b, k, code: S.Verdict(S.DONE)), ("y", lambda c, b, k, code: S.Verdict(S.DONE) if flag.exists() else S.Verdict(S.GAPS, "vllm: no")))]
+    assert status(make(tmp_path, s).run()) == {"x": "done", "y": "done_with_gaps"}
+    flag.write_text(""); ran.write_text("")
+    st = make(tmp_path, s, commit="d" * 40).run()
+    assert status(st) == {"x": "done", "y": "done"} and ran.read_text() == "y"
 
 
 # ------------------------------------------------------------------------------------------------------------ pause and resume

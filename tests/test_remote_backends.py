@@ -52,7 +52,9 @@ class Fake(BaseHTTPRequestHandler):
         if self.path == "/v1/load_lora_adapter":
             if S.get("refuse_lora"):
                 return self._send(400, {"error": "runtime lora updating disabled"})
-            return self._send(200, {"ok": True})
+            return self._send(200, None, raw=f"Success: LoRA adapter '{body['lora_name']}' added successfully.".encode(), ctype="text/plain")          # what vLLM 0.35 answers
+        if self.path == "/v1/unload_lora_adapter":
+            return self._send(200, None, raw=f"Success: LoRA adapter '{body['lora_name']}' removed successfully.".encode(), ctype="text/plain")
         if self.path == "/lora-adapters":
             return self._send(200, {"success": True})
         if self.path in ("/v1/chat/completions", "/v1/completions"):
@@ -135,6 +137,9 @@ def test_vllm_loads_through_the_runtime_endpoint_and_explains_a_refusal(server, 
     be = VllmBackend(url, base_model="base-x")
     be.apply_adapter("v1", str(bundle))
     assert ("POST", "/v1/load_lora_adapter", {"lora_name": "v1", "lora_path": str(bundle)}) in state["log"]
+    be.apply_adapter("gone", str(bundle))
+    be.unload("gone")
+    assert be.versions() == ["v1"]
     state["refuse_lora"] = True
     with pytest.raises(AdapterRejected, match="VLLM_ALLOW_RUNTIME_LORA_UPDATING"):
         be.apply_adapter("v2", str(bundle))

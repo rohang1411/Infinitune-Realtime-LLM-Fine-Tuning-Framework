@@ -40,7 +40,7 @@ from infinitune.provenance import Provenance
 GATE_RESULT_VERSION = 2                # 2: per-example scores are kept, the gate margin is a setting, and the result carries an offline margin sweep
 PRESET = "imdb-distilgpt2"
 DATASETS = {"imdb-distilgpt2": "stanfordnlp/imdb (train split for training rows, test split for the trusted rows)",
-            "yelp-distilgpt2": "Yelp/yelp_polarity (train split for training rows, test split for the trusted rows)"}
+            "yelp-distilgpt2": "fancyzhx/yelp_polarity (train split for training rows, test split for the trusted rows)"}
 DATASET_SHORT = {"imdb-distilgpt2": "IMDb", "yelp-distilgpt2": "Yelp polarity"}
 CYCLE_STEPS = 180                       # 180 steps x batch 8 = 1,440 rows per cycle; 16 disjoint chunks fit in IMDb's 25,000 training reviews
 CYCLE_BATCH = 8
