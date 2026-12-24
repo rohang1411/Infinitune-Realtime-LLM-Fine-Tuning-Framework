@@ -1790,7 +1790,7 @@ python evaluate.py --config configs/alpaca_qualitative.yaml --all-checkpoints
 
 **File:** `configs/e2e_qualitative.yaml`
 **Task:** Structured data-to-text NLG — convert a meaning representation (MR) with restaurant slot-value pairs into a fluent English sentence.
-**Dataset:** [GEM/e2e_nlg](https://huggingface.co/datasets/GEM/e2e_nlg) — 42,061 train / 4,672 validation records. Loaded as **parquet** from HuggingFace CDN URLs.
+**Dataset:** [GEM/e2e_nlg](https://huggingface.co/datasets/GEM/e2e_nlg) — the cleaned E2E corpus, 33,525 train / 1,484 validation records (the original challenge data has 42,061 / 4,672). Loaded as **parquet** from HuggingFace CDN URLs.
 **Model:** `gpt2-medium` (345M parameters) — GPT-2 architecture, retained for E2E because the task is short (MR inputs + descriptions fit in 128 tokens).
 
 **Key config choices:**

@@ -26,6 +26,7 @@ PREFIX, MANIFEST, KIND = "infinitune_progress_", "RUN_ALL_MANIFEST.json", "infin
 SKIP_DIRS = {"__pycache__", "trainer_out", "broker", "raw", "wandb"}
 SKIP_SUFFIX = (".tmp", ".part", ".db", ".db-wal", ".db-shm", ".db-journal", ".sqlite", ".sqlite3", ".lock")
 WEIGHTS = (".safetensors", ".pt", ".pth", ".bin", ".gguf")
+OLD_REVISION = ".rev"                           # steps/<id>.rev1: results of a step whose test had a defect, kept beside the new ones
 LIVE_DB = "answers_cache"                       # lm-eval's answer cache: a SQLite file that is being written while we copy it
 MAX_FILE = 600_000_000
 
@@ -117,7 +118,7 @@ def select(root: Path, finished: Collection[str]) -> List[Path]:
         _walk(root / "logs", False, files)
     if (root / "steps").is_dir():
         for d in sorted((root / "steps").iterdir()):
-            _walk(d, d.name in finished, files)
+            _walk(d, d.name in finished or OLD_REVISION in d.name, files)
     ok = []
     for f in files:
         if "checkpoints" in f.parts and not f.exists():               # never dropped in silence: make() sees it missing and starts over with the newer checkpoint

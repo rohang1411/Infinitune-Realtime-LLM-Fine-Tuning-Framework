@@ -283,6 +283,7 @@ def run(out_dir: Path, *, imdb: bool = True, huffpost_data: Optional[Path] = Non
     except Exception as exc:                                        # noqa: BLE001 - recorded with the reason, never turned into a number
         res["error"] = f"{type(exc).__name__}: {exc}"
         status = "error"
+    res["status"] = status                                          # before rendering: the report's title names it
     write_result(out_dir, FILENAME, res, render(res), status=status, t0=t0)
     return res
 

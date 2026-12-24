@@ -51,7 +51,7 @@ def test_multi_reference_scoring_adds_best_of_refs_rouge_and_multi_bleu():
 
 def test_the_paper_preset_follows_the_recipe_and_resolves_to_a_valid_config():
     p = get_preset("e2e-lora-paper")
-    assert (p.lora_r, p.lora_alpha, p.num_beams, p.length_penalty, p.no_repeat_ngram_size, p.eval_split, p.unique_mr, p.eval_rows) == (4, 32, 10, 0.8, 4, "test", True, 0)
+    assert (p.lora_r, p.lora_alpha, p.num_beams, p.length_penalty, p.no_repeat_ngram_size, p.eval_split, p.unique_mr, p.eval_rows) == (4, 32, 10, 0.8, 4, "original:test", True, 0)
     assert p.max_steps * p.batch_size * p.grad_accum == pytest.approx(5 * 42061, rel=0.001)    # five epochs over the full training set
     cfg = resolve(raw=build_config(p)).data
     assert cfg["lora"]["target_modules"] == ["c_attn"] and cfg["lora"]["r"] == 4 and cfg["training"]["max_steps"] == p.max_steps
@@ -60,6 +60,58 @@ def test_the_paper_preset_follows_the_recipe_and_resolves_to_a_valid_config():
     old = get_preset("e2e-gpt2-medium")
     assert old.num_beams == 1 and old.eval_split == "validation" and not old.unique_mr and old.lora_targets is None       # the existing preset is untouched
     assert resolve(raw=build_config(old)).data["lora"]["target_modules"] == "all-linear"
+
+
+class _Download:
+    def __init__(self, data):
+        self.data = data
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+    def read(self):
+        return self.data
+
+
+def test_the_paper_preset_trains_and_scores_on_the_original_data_and_the_others_do_not(monkeypatch):
+    """The first GPU run compared the paper with a score on the cleaned GEM copy, which is another dataset."""
+    asked = []
+    monkeypatch.setattr(T, "_e2e_original", lambda split: asked.append(("original", split)) or _gem())
+    monkeypatch.setattr(T, "_e2e", lambda split: asked.append(("gem", split)) or _gem())
+    _, ev = T.load_task(get_preset("e2e-lora-paper"))
+    assert asked == [("original", "train"), ("original", "test")] and len(ev) == 6 and len(ev[0]["refs"]) == 3
+    asked.clear()
+    T.load_task(get_preset("e2e-gpt2-medium"))
+    assert asked == [("gem", "train"), ("gem", "validation")]
+
+
+def test_the_original_data_is_read_checked_and_retried(monkeypatch):
+    import hashlib
+    import io
+    import urllib.request
+    data = '\ufeffmr,ref\r\n"name[A], food[Thai]","A serves ""Thai"" food."\r\n"name[A], food[Thai]",Thai food at A.\r\n"name[B]",B is a pub.\r\n'.encode("utf-8")
+    calls = []
+
+    def urlopen(url, timeout):
+        calls.append(url)
+        if len(calls) == 1:
+            raise OSError("reset")
+        return _Download(data)
+    monkeypatch.setattr(urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr("time.sleep", lambda s: None)
+    monkeypatch.setitem(T.E2E_ORIGINAL, "test", ("testset_w_refs.csv", hashlib.sha256(data).hexdigest()))
+    rows = T._e2e_original("test")
+    assert len(calls) == 2 and calls[1].endswith("/testset_w_refs.csv") and len(rows) == 3
+    ev = T.e2e_unique_mr_rows(rows)
+    assert [r["mr"] for r in ev] == ["name[A], food[Thai]", "name[B]"] and ev[0]["refs"] == ['A serves "Thai" food.', "Thai food at A."]
+    with pytest.raises(RuntimeError, match="not the expected file"):
+        T._e2e_original("train")                                                                # other bytes than the pinned ones
+    monkeypatch.setattr(urllib.request, "urlopen", lambda url, timeout: (_ for _ in ()).throw(OSError("down")))
+    with pytest.raises(ConnectionError, match="could not download"):                            # the wording the unattended run retries on
+        T._e2e_original("test")
 
 
 def test_beam_search_is_deterministic_and_differs_from_greedy_settings_without_breaking_the_batch_order():
@@ -104,6 +156,13 @@ def test_the_report_states_the_gap_the_deviations_and_that_one_seed_is_one_seed(
     text = ER.render_report([r])
     for needle in ("NOT REPRODUCED", "+10.2", "70.4", "batch size 16", "c_attn", "single-seed result"):
         assert needle in text
+
+
+def test_the_report_keeps_the_first_decimal_of_rouge_and_names_the_data():
+    r = ER.summarise(_bench(60.2))
+    r["tuned"]["rouge_l_best_of_refs"] = 0.5678
+    text = ER.render_report([r])
+    assert "| 56.8 |" in text and "original E2E challenge files" in text and "cleaned corpus" in text
 
 
 def test_a_failed_run_is_not_run_not_a_zero():

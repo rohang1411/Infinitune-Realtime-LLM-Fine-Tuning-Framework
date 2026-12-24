@@ -32,7 +32,7 @@ class Preset:
     num_beams: int = 1                  # 1 = greedy decoding (every older preset); >1 = beam search
     length_penalty: float = 1.0
     no_repeat_ngram_size: int = 0
-    eval_split: str = "validation"      # e2e: which upstream split is scored ("test" for the paper comparison)
+    eval_split: str = "validation"      # e2e: which upstream split is scored; "original:test" = train and test on the original challenge data, for the paper comparison (no new field: it would change every preset's hash)
     unique_mr: bool = False             # e2e: one evaluation row per distinct meaning representation, carrying ALL its references (the way the task is scored officially)
     lora_targets: Optional[tuple] = None  # None = the executor's default (all linear layers); a tuple names the modules to adapt
     est_minutes_t4: str = "not measured"
@@ -56,9 +56,9 @@ PRESETS: Dict[str, Preset] = {p.id: p for p in [
     Preset("e2e-gpt2-medium", "E2E NLG restaurant descriptions, GPT-2 medium + LoRA", "e2e", "gpt2-medium", "sft", 160, 600, 16, 1, 3e-4, 400, 80,
            few_shot_k=3, est_minutes_t4="MEASURED 7.8 min on a T4 (first run, before the few-shot baseline was added)", notes="Meaning representation to text; single-reference BLEU/ROUGE-L/chrF plus a simple slot-value check on 400 validation inputs."),
     Preset("e2e-lora-paper", "E2E NLG, GPT-2 medium + LoRA, the LoRA paper's recipe (reproduction attempt)", "e2e", "gpt2-medium", "sft", 160, 13144, 16, 1, 2e-4, 0, 80,
-           lora_r=4, lora_alpha=32, lora_dropout=0.1, lora_targets=("c_attn",), num_beams=10, length_penalty=0.8, no_repeat_ngram_size=4, eval_split="test", unique_mr=True,
-           est_minutes_t4="NOT MEASURED (estimate 120-200 min on an L4, longer on a T4)",
-           notes="5 epochs over all 42,061 training pairs (13,144 steps of 16), r=4, alpha 32, lr 2e-4, beam search 10, length penalty 0.8, no-repeat-ngram 4, scored on the unique test MRs "
+           lora_r=4, lora_alpha=32, lora_dropout=0.1, lora_targets=("c_attn",), num_beams=10, length_penalty=0.8, no_repeat_ngram_size=4, eval_split="original:test", unique_mr=True,
+           est_minutes_t4="about 60 min on an L4 (measured on the cleaned corpus, which has more test inputs); longer on a T4",
+           notes="Original E2E challenge data, not the cleaned GEM copy. 5 epochs over all 42,061 training pairs (13,144 steps of 16), r=4, alpha 32, lr 2e-4, beam search 10, length penalty 0.8, no-repeat-ngram 4, scored on the 630 test inputs "
                  "with all their references. Differences from the paper (batch 16 not 8, fused c_attn instead of Wq and Wv, no label smoothing or weight decay, 2% of the training pairs "
                  "held out as a dev set, sacreBLEU instead of the official toolkit) are listed in the report."),
     Preset("gsm8k-qwen3b-qlora", "GSM8K math word problems, Qwen2.5-3B + QLoRA (4-bit)", "gsm8k", "Qwen/Qwen2.5-3B", "sft", 512, 200, 2, 8, 2e-4, 200, 256,

@@ -135,7 +135,8 @@ def test_a_local_imdb_copy_uses_the_recorded_rows_and_pairs_the_predictions(tmp_
     names = {s["system"] for s in res["imdb"]["systems"]}
     assert "lr_all_25000_rows" in names and "lr_same_16000_rows" not in names and sum(n.startswith("lr_random_16000_rows_draw") for n in names) == 3
     assert {p["n"] for p in res["imdb"]["paired"]} == {60} and len(res["imdb"]["paired"]) == 4
-    assert "review by review" in (tmp_path / "out" / "report.md").read_text()
+    text = (tmp_path / "out" / "report.md").read_text()
+    assert "review by review" in text and "(ok)" in text.splitlines()[0]
 
 
 def test_a_local_imdb_copy_with_other_evaluation_rows_is_an_error(tmp_path):

@@ -40,11 +40,13 @@ Also run offline on any finished live folder: `python -m infinitune.credibility.
 ## Test 3: reproduce the LoRA paper's E2E result (`cred-e2e-repro`)
 
 Preset `e2e-lora-paper`: GPT-2 Medium, r=4, alpha 32, lr 2e-4, 5 epochs over all 42,061 training pairs (13,144 steps of 16), beam search 10, length penalty 0.8, no-repeat-ngram 4, scored on
-the unique test meaning representations with all their references. Paper: BLEU 70.4, ROUGE-L 71.8 (Hu et al. 2021, Table 3).
+the 630 unique test meaning representations with all their references (original E2E challenge files, fixed commit, checked by hash). Paper: BLEU 70.4, ROUGE-L 71.8 (Hu et al. 2021, Table 3).
 Rules: BLEU within 2.0 points of 70.4 = REPRODUCED; within 5.0 = CLOSE; otherwise NOT REPRODUCED, reported with the gap. Nothing is tuned to reach the number.
 Deviations that stay (listed in every report): batch 16 not 8, fused `c_attn` adapted instead of Wq and Wv, no label smoothing or weight decay, 2% of training pairs held out as a dev set,
-sacreBLEU instead of the official toolkit, project ROUGE-L, no NIST/METEOR/CIDEr. **Unverified from this container:** whether the GEM test split carries references (the loader stops with a clear
-message if not; then set `eval_split="validation"` and the result is not comparable with the paper's test numbers). Run one seed first; `E2E_REPRO_SEEDS = [42, 43, 44]` for the spread.
+sacreBLEU instead of the official toolkit, project ROUGE-L, no NIST/METEOR/CIDEr.
+**Correction (2026-12-24):** the first GPU run (BLEU 40.2, "NOT REPRODUCED") trained and scored on `GEM/e2e_nlg`, the cleaned corpus (33,525 training pairs, other test inputs, about 2.5 references each),
+not on the data of the paper (42,061 pairs, 630 inputs, about 7.4 references each). BLEU is not comparable across the two (Dušek et al. 2019, arXiv 1911.03905), so that result says nothing about the reproduction.
+The data was corrected after seeing that number; recipe, decoding and rules are unchanged, and the new result counts whatever it is. Our BLEU has not been compared with the official scoring script. Run one seed first; `E2E_REPRO_SEEDS = [42, 43, 44]` for the spread.
 
 ## Test 4: gate operating curve (`cred-gate-curve`)
 

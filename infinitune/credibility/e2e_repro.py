@@ -31,7 +31,9 @@ DEVIATIONS = ["batch size 16 instead of 8 (the same 5 epochs, so half the optimi
               "no label smoothing (paper: 0.1) and no weight decay (paper: 0.01)",
               "the runner holds out 2% of the training pairs as a dev set",
               "sacreBLEU (13a tokenisation) instead of the official multi-bleu script; project ROUGE-L instead of pycocoevalcap's; NIST, METEOR and CIDEr not computed",
-              "the references of the GEM test file, grouped by meaning representation, stand in for the official test references"]
+              "our own input format ('Meaning representation: ... Description:') instead of the paper code's"]
+DATA = ("Trained and scored on the original E2E challenge files (42,061 training pairs, 630 test inputs), checked by hash. The first run (2026-12-24) used the cleaned corpus (GEM/e2e_nlg) by mistake and scored BLEU "
+        "40.2; that number is not comparable with the paper. The recipe and the rules below did not change between the two runs. For context, the cleaned corpus paper (Dusek et al. 2019, arXiv 1911.03905, Table 3) reports 40.7 for its TGen system there.")
 
 
 def verdict(bleu: Optional[float]) -> Dict[str, Any]:
@@ -61,12 +63,12 @@ def render_report(runs: Sequence[Dict[str, Any]]) -> str:
     if not runs or all(r["status"] != "ok" for r in runs):
         return "\n".join(L + ["NOT RUN: no finished benchmark result" + (f" ({runs[0]['verdict'].get('reason')})" if runs else "") + "."])
     f = lambda x: "-" if x is None else f"{x:.1f}"
-    rows = [[r["seed"], f(r["tuned"]["bleu_multi_ref"]), f(r["tuned"]["rouge_l_best_of_refs"]), f(r["tuned"]["bleu_single_ref"]), f(r["base"]["bleu_multi_ref"]), r["verdict"]["label"],
+    rows = [[r["seed"], f(r["tuned"]["bleu_multi_ref"]), f(None if r["tuned"]["rouge_l_best_of_refs"] is None else 100 * r["tuned"]["rouge_l_best_of_refs"]), f(r["tuned"]["bleu_single_ref"]), f(r["base"]["bleu_multi_ref"]), r["verdict"]["label"],
              "-" if r["verdict"]["gap"] is None else f"{r['verdict']['gap']:+.1f}"] for r in runs if r["status"] == "ok"]
     L += [K.md_table(["seed", "BLEU (multi-ref)", "ROUGE-L (best of refs, x100)", "BLEU (single ref)", "untuned base BLEU", "verdict", "paper minus ours (BLEU)"],
-                     [[r[0], r[1], f"{float(r[2]) * 100:.1f}" if r[2] != "-" and float(r[2]) <= 1.5 else r[2], r[3], r[4], r[5], r[6]] for r in rows]), "",
+                     rows), "",
           f"Rules, written in advance: REPRODUCED = within {REPRODUCED_WITHIN} BLEU points of {PAPER['bleu']}; CLOSE = within {CLOSE_WITHIN}; otherwise NOT REPRODUCED, reported as such.", "",
-          "## Differences from the paper that were not removed", ""] + [f"- {d}" for d in DEVIATIONS]
+          DATA, "", "## Differences from the paper that were not removed", ""] + [f"- {d}" for d in DEVIATIONS]
     L += ["", f"Decoding: {runs[0].get('decoding')}. Scored on {runs[0].get('n_eval_mrs')} distinct meaning representations of the test split, each against all of its references."]
     if len([r for r in runs if r["status"] == "ok"]) < 3:
         L += ["", "Fewer than three seeds finished: this is a single-seed result and the seed-to-seed spread is unknown."]

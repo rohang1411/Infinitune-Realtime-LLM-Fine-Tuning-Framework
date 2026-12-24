@@ -76,6 +76,39 @@ def _hf(names, split: str, config: Optional[str] = None):
     raise RuntimeError("could not load dataset split %r; tried -> %s" % (split, " | ".join(tried)))
 
 
+# The original E2E challenge files (the ones the LoRA paper and most published numbers use), at a fixed commit. GEM/e2e_nlg is the CLEANED corpus (Dusek et al. 2019, arXiv 1911.03905): other
+# inputs, 33,525 training pairs instead of 42,061 and far fewer references per test input, so a BLEU measured on it cannot be compared with those numbers.
+E2E_ORIGINAL_URL = "https://raw.githubusercontent.com/tuetschek/e2e-dataset/ab0d967dd5729ce455ef14ba9ffafc456a335264/"
+E2E_ORIGINAL = {"train": ("trainset.csv", "f27d48df45815288ab15619d47a79028c300fbb7f42e373668aba0b98c1d57c6"),                  # 42,061 pairs
+                "validation": ("devset.csv", "fc26b78cdb849c80545f513b223d1e051138b43882eeb79e3eb153e689c864f9"),              # 4,672 pairs, 547 inputs
+                "test": ("testset_w_refs.csv", "edc8db685e39bb9824d5bd70c18b1c9b0412d14b527aa960e2d1c8251ee15ccd")}            # 4,693 pairs, 630 inputs
+
+
+def _e2e_original(split: str, tries: int = 4) -> List[Dict[str, Any]]:
+    """One row per (input, reference) pair of the original challenge files; refused when a file is not byte for byte the expected one."""
+    import csv
+    import http.client
+    import io
+    import time
+    import urllib.request
+    name, want = E2E_ORIGINAL[split]
+    for n in range(1, tries + 1):
+        try:
+            with urllib.request.urlopen(E2E_ORIGINAL_URL + name, timeout=60) as r:                   # noqa: S310 - a constant https address
+                data = r.read()
+            break
+        except (OSError, http.client.HTTPException) as exc:
+            if n == tries:
+                raise ConnectionError(f"could not download {E2E_ORIGINAL_URL + name}: {type(exc).__name__}: {exc}") from exc
+            time.sleep(5 * n)
+    got = hashlib.sha256(data).hexdigest()
+    if got != want:
+        raise RuntimeError(f"{name} is not the expected file (sha256 {got[:12]}, expected {want[:12]})")
+    rows = [{"meaning_representation": r["mr"], "target": r["ref"], "references": [r["ref"]]} for r in csv.DictReader(io.StringIO(data.decode("utf-8-sig"), newline=""))]
+    print(f"[bench] original E2E challenge data, split {split!r}: {len(rows)} pairs, {len({r['meaning_representation'] for r in rows})} distinct inputs", flush=True)
+    return rows
+
+
 def _e2e(split: str) -> List[Dict[str, Any]]:
     import pyarrow.parquet as pq
     from huggingface_hub import hf_hub_download
@@ -126,7 +159,7 @@ def load_task(p: Preset, seed: int = SEED, loaders: Optional[Dict[str, Any]] = N
         ev = [{"prompt": f"Question: {r['question']}\nAnswer:", "gold": gsm8k_gold(r["answer"])} for r in _take(te, n_eval, eval_seed)]
         return train, ev
     if p.task == "e2e":
-        tr, va = _e2e("train"), _e2e(p.eval_split)
+        tr, va = (_e2e_original("train"), _e2e_original(p.eval_split.split(":")[1])) if p.eval_split.startswith("original:") else (_e2e("train"), _e2e(p.eval_split))
         train = [{"prompt": f"Meaning representation: {r['meaning_representation']}\nDescription:", "completion": " " + r["target"]} for r in _take(tr, n_train, seed)]
         ev = []
         if p.unique_mr:
