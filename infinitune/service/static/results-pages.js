@@ -5,7 +5,8 @@
   var ITR = window.ITR, h = ITR.h, C = ITR.charts;
 
   var VERDICTS = { clear_gain: ["good", "\u25B2"], matched_by_simple: ["warn", "\u25C6"], no_clear_change: ["flat", "\u25CF"], proxy_only: ["flat", "\u25CF"],
-    clear_loss: ["bad", "\u25BC"], checks_passed: ["good", "\u25B2"], below_target: ["warn", "\u25C6"], design_not_supported: ["bad", "\u25BC"], about_equal: ["flat", "\u25CF"], not_measured: ["none", "\u25CB"] };
+    clear_loss: ["bad", "\u25BC"], checks_passed: ["good", "\u25B2"], below_target: ["warn", "\u25C6"], design_not_supported: ["bad", "\u25BC"], about_equal: ["flat", "\u25CF"],
+    reproduced: ["good", "\u25B2"], close: ["warn", "\u25C6"], not_reproduced: ["bad", "\u25BC"], mixed: ["warn", "\u25C6"], measured: ["flat", "\u25CF"], swaps_failed: ["bad", "\u25BC"], not_measured: ["none", "\u25CB"] };
   var GROUPS = [["quality", "Does training make the model better?"], ["learning", "Can it keep learning safely?"], ["system", "Does the system hold up?"]];
   var ROLE_COLOR = { tuned: "tuned", prompt: "prompt", simple: "simple" };
 

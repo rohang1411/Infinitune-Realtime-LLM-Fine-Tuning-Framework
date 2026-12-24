@@ -59,6 +59,7 @@
     if (ITR.num(v) === null) return "not measured";
     var out;
     if (kind === "percent") out = (v * 100).toFixed(1) + "%";
+    else if (kind === "dec1") out = v.toFixed(1);
     else if (kind === "dec3") out = v.toFixed(3);
     else if (kind === "dec2") out = v.toFixed(2);
     else if (kind === "int") out = Math.round(v).toLocaleString("en-US");

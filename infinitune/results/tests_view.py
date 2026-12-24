@@ -38,6 +38,8 @@ def fmt(v: Optional[float], kind: str) -> Optional[str]:
         return None
     if kind == "percent":
         out = f"{v * 100:.1f}%"
+    elif kind == "dec1":
+        out = f"{v:.1f}"
     elif kind == "dec3":
         out = f"{v:.3f}"
     elif kind == "dec2":
@@ -143,11 +145,11 @@ def _triple(r: Row, name: str) -> Optional[List[Optional[float]]]:
     return None if _num(r.get(name)) is None else [r.get(name), r.get(name + "_lo"), r.get(name + "_hi")]
 
 
-def _larger_models(tables: Tables, task: str, preset: Optional[str], kind: str) -> Dict[str, Optional[str]]:
+def _larger_models(tables: Tables, task: str, preset: Optional[str], kind: str, skip: tuple = ()) -> Dict[str, Optional[str]]:
     """What the other models tried on the same task did. ``larger`` is set only when none of them beat its prompted starting point."""
     of: Dict[str, List[Row]] = {}
     for r in _full_size(tables, task):
-        if preset and r.get("preset") not in (None, preset) and r.get("config_key") == "default":
+        if preset and r.get("preset") not in (None, preset, *skip) and r.get("config_key") == "default":
             of.setdefault(r["preset"], []).append(r)
     said, gained, used = [], False, []
     for name in sorted(of):
@@ -274,7 +276,7 @@ def build_eval(defn: Row, tables: Tables, references: Row, setting_labels: Dict[
     said = fill(published.get("text", ""), {k: fmt(references[k]["value"], references[k].get("format", "dec3")) for k in published.get("refs", []) if k in references})
     dates = [str(r.get("ingested_at"))[:10] for r in runs if r.get("ingested_at")]
 
-    larger = _larger_models(tables, task, preset, kind)
+    larger = _larger_models(tables, task, preset, kind, tuple(defn.get("other_experiments") or []))
     values["larger"] = larger["larger"]
     bars = [b for b in bars if b]
     caption = f"{metric.get('label')}, " + (f"average of {len(default)} runs" if many else "one run")
@@ -320,6 +322,110 @@ def build_gate(defn: Row, tables: Tables) -> Row:
             _bar("prompt", levels["bad"]["label"], bk / bn, "percent", bad, text=_count(bk, bn))]
     return _result(verdict, why, one_run=len(studies) == 1, values=values, bars=[b for b in bars if b], rows=rows,
                    n_items=rows[0].get("n_eval"), caption=(defn.get("metric") or {}).get("label"))
+
+
+def build_curve(defn: Row, tables: Tables) -> Row:
+    """The safety check against graded label damage. The rules fixed before the run decide the verdict, as the test itself judged them."""
+    levels, rules = tables.get("curve_levels", []), tables.get("curve_rules", [])
+    latest = max(r["_src"] for r in levels)                  # one run of the study only: two runs are never added up
+    levels = [r for r in levels if r["_src"] == latest]
+    rules = [r for r in rules if r["_src"] == latest]
+    if not levels or not rules:
+        return _result(why="no finished study of graded damage")
+
+    def total(low: float, high: float) -> Any:
+        of = [r for r in levels if _num(r.get("flipped")) is not None and low <= r["flipped"] <= high]
+        return sum(int(r.get("promoted") or 0) for r in of), sum(int(r.get("cycles") or 0) for r in of), of
+
+    (ck, cn, clean), (lk, ln, light), (hk, hn, heavy) = total(0.0, 0.0), total(0.001, 0.2), total(0.2001, 1.0)
+    ids = sorted({r["id"] for r in rules})
+    missed = [i for i in ids if not all(r["all_met"] for r in rules if r["id"] == i)]
+    heavy_blocked = "R2" not in missed
+    verdict = "checks_passed" if not missed else "below_target" if heavy_blocked else "clear_loss"
+    datasets = sorted({r["dataset"] for r in levels})
+    crossings = {r["dataset"]: _num(r.get("crossing")) for r in rules}
+    said = "; ".join(f"{ds}: " + (f"about {100 * crossings[ds]:.0f}% wrong labels" if crossings.get(ds) is not None else "no such point found") for ds in datasets)
+    plain = (defn.get("text") or {}).get("rules") or {}
+    values = {"clean_k": str(ck), "clean_n": str(cn), "clean_refused": str(cn - ck) if cn - ck else None, "light_k": str(lk) if ln else None, "light_n": str(ln) if ln else None,
+              "heavy_k": str(hk), "heavy_n": str(hn), "heavy_blocked_n": str(hn - hk), "rules_met": str(len(ids) - len(missed)), "rules_total": str(len(ids)),
+              "crossings": said, "missed": "; ".join(plain.get(i, i) for i in missed) if missed else None, "n_datasets": str(len(datasets))}
+    labels = defn.get("bar_labels") or {}
+    bars = [_bar("tuned", labels.get("clean", "Clean"), ck / cn, "percent", clean, text=_count(ck, cn)) if cn else None,
+            _bar("prompt", labels.get("light", "Some damage"), lk / ln, "percent", light, text=_count(lk, ln)) if ln else None,
+            _bar("prompt", labels.get("heavy", "Heavy damage"), hk / hn, "percent", heavy, text=_count(hk, hn)) if hn else None]
+    why = f"rules fixed before the run: {len(ids) - len(missed)} of {len(ids)} held; margin {levels[0].get('margin'):g}"
+    return _result(verdict, why, values=values, bars=[b for b in bars if b], rows=levels + rules, n_items=levels[0].get("n_eval"), caption=(defn.get("metric") or {}).get("label"))
+
+
+def build_repro(defn: Row, tables: Tables) -> Row:
+    """Training and scoring against a published number on the same data. The test's own limits, fixed before the run, decide the verdict."""
+    rows = tables.get("repro_runs", [])
+    if not rows:
+        return _result(why="no finished run on the paper's data")
+    latest = max(r["_src"] for r in rows)
+    rows = sorted((r for r in rows if r["_src"] == latest), key=lambda r: str(r.get("seed")))
+    scores, base = [r["bleu"] for r in rows], [r["base_bleu"] for r in rows if _num(r.get("base_bleu")) is not None]
+    paper = rows[0].get("paper_bleu")
+    labels = {r.get("verdict") for r in rows}
+    verdict = {"REPRODUCED": "reproduced", "CLOSE": "close", "NOT REPRODUCED": "not_reproduced"}.get(next(iter(labels)), "mixed") if len(labels) == 1 else "mixed"
+    mean, many = statistics.fmean(scores), len(rows) > 1
+    values = {"score": fmt(mean, "dec1"), "paper": fmt(paper, "dec1"), "gap": fmt(abs(paper - mean), "dec1") if paper is not None else None,
+              "side": None if paper is None else ("below" if mean < paper else "above"), "lowest": fmt(min(scores), "dec1"), "highest": fmt(max(scores), "dec1"),
+              "n_runs": str(len(rows)), "n_runs_many": str(len(rows)) if many else None, "runs_phrase": f"all {len(rows)} runs" if many else "the one run",
+              "base": fmt(_mean(base), "dec1"), "n_items": fmt(rows[0].get("n_items"), "int"),
+              "limit_close": fmt(rows[0].get("close_within"), "dec1"), "limit_match": fmt(rows[0].get("reproduced_within"), "dec1")}
+    bars = [_bar("prompt", "Before training", _mean(base), "dec1", rows, len(base)),
+            _bar("simple", "Published", paper, "dec1", rows),
+            _bar("tuned", "Fine-tuned here", mean, "dec1", rows, len(rows))]
+    why = f"mean BLEU {mean:.1f} against {paper:g} published; per run: " + ", ".join(str(r.get("verdict")).lower() for r in rows)
+    return _result(verdict, why, one_run=not many, values=values, bars=[b for b in bars if b], rows=rows, n_items=rows[0].get("n_items"),
+                   caption=(defn.get("metric") or {}).get("label") + (f", average of {len(rows)} runs" if many else ", one run"))
+
+
+def build_serving(defn: Row, tables: Tables) -> Row:
+    """Requests per second within the latency limit, and adapter swaps while requests run. Only the batching server (vLLM) decides the verdict."""
+    paths = tables.get("serving_paths", [])
+    if not paths:
+        return _result(why="no load test on a GPU")
+    latest = max(r["_src"] for r in paths)
+    paths = [r for r in paths if r["_src"] == latest]
+    swaps = [r for r in tables.get("serving_swaps", []) if r["_src"] == latest]
+    of = lambda engine, path: next((r for r in paths if r.get("engine") == engine and r.get("path") == path and r.get("status") == "ok"), None)
+    via, direct, builtin = of("vllm", "via_infinitune"), of("vllm", "direct"), of("peft", "via_infinitune")
+    main = via or direct
+    if not main:
+        failed = next((r for r in paths if r.get("engine") == "vllm"), None)
+        return _result(why="the batching server did not run" + (f": {failed.get('reason')}" if failed else ""), rows=paths)
+
+    def rate(r: Optional[Row]) -> Optional[str]:
+        if not r or _num(r.get("max_qps")) is None:
+            return None
+        return ("" if r.get("saturated") else "at least ") + f"{r['max_qps']:g}"
+
+    limit = _num(main.get("limit_ms"))
+    swap = next((r for r in swaps if r.get("status") == "ok"), None)
+    if all(_num(r.get("max_qps")) is None for r in (via, direct) if r):
+        verdict, why = "clear_loss", "no request rate met the latency limit"
+    elif not swap:
+        verdict, why = "measured", "the swap part did not finish"
+    else:
+        verdict = "checks_passed" if swap.get("passed") else "swaps_failed"
+        why = "swap rules fixed before the run: " + ", ".join(f"{k.upper()} {'held' if swap.get(k) else 'failed'}" for k in ("s1", "s2", "s3", "s4"))
+    secs = lambda ms: None if _num(ms) is None else (f"{ms / 1000:g} seconds" if ms >= 1000 else f"{ms:.0f} ms")
+    names = (defn.get("text") or {}).get("rules") or {}
+    missed = [names.get(k.upper(), k.upper()) for k in ("s1", "s2", "s3", "s4") if swap and not swap.get(k)]
+    values = {"rate_via": rate(via), "rate_direct": rate(direct), "rate": rate(main), "limit": secs(limit),
+              "builtin_alone": secs((builtin or {}).get("unloaded_ms")) if builtin and builtin.get("infeasible") else None,
+              "builtin_rate": rate(builtin), "swaps": fmt((swap or {}).get("swaps"), "int"), "failed": fmt((swap or {}).get("failed"), "int"),
+              "p95_during": secs((swap or {}).get("p95_during_ms")), "p95_steady": secs((swap or {}).get("p95_steady_ms")),
+              "missed": "; ".join(missed) if missed else None}
+    bar_names = defn.get("bar_labels") or {}
+    bars = [_bar("tuned", bar_names.get("via", "Through InfiniTune"), _num((via or {}).get("max_qps")), "dec2", [via] if via else [], text=rate(via)),
+            _bar("simple", bar_names.get("direct", "Server alone"), _num((direct or {}).get("max_qps")), "dec2", [direct] if direct else [], text=rate(direct))]
+    if builtin:
+        bars.append(_bar("prompt", bar_names.get("builtin", "Built-in server"), _num(builtin.get("max_qps")) or 0.0, "dec2", [builtin],
+                         text=rate(builtin) or "cannot meet the limit"))
+    return _result(verdict, why, one_run=True, values=values, bars=[b for b in bars if b], rows=paths + swaps, caption=(defn.get("metric") or {}).get("label"))
 
 
 def build_stream(defn: Row, tables: Tables) -> Row:
@@ -512,10 +618,18 @@ def build_tests(tables: Tables, registry: Row, strict: bool = False) -> List[Row
     out: List[Row] = []
     for d in defs:
         kind = d["kind"]
+        if kind == "gate" and d.get("curve") and tables.get("curve_rules"):      # the later, larger study replaces the headline; earlier studies stay in the details
+            d, kind = {**d, **d["curve"]}, "curve"
         if kind == "eval":
             res = build_eval(d, tables, references, registry.get("setting_labels") or {})
         elif kind == "gate":
             res = build_gate(d, tables)
+        elif kind == "curve":
+            res = build_curve(d, tables)
+        elif kind == "repro":
+            res = build_repro(d, tables)
+        elif kind == "serving":
+            res = build_serving(d, tables)
         elif kind == "stream":
             res = build_stream(d, tables)
         elif kind == "clean_stream":
@@ -528,6 +642,8 @@ def build_tests(tables: Tables, registry: Row, strict: bool = False) -> List[Row
             res = _result(why=f"unknown kind {kind!r}")
 
         verdict, values = res["verdict"], res["values"]
+        if verdict == "not_measured" and d.get("hide_until_measured"):      # planned tests are listed on "Next tests" until a result is loaded
+            continue
         generic = registry.get("generic_summary") or {}
         summary = None
         if verdict != "not_measured":
@@ -553,7 +669,7 @@ def build_tests(tables: Tables, registry: Row, strict: bool = False) -> List[Row
             label = overrides.get(verdict + "_one_run") or f"{label}, one run"
 
         out.append({
-            "id": d["id"], "group": d.get("group", "quality"), "kind": kind, "short": d.get("short") or d.get("name"), "name": d.get("name"),
+            "id": d["id"], "group": d.get("group", "quality"), "kind": d["kind"], "short": d.get("short") or d.get("name"), "name": d.get("name"),
             "dataset": d.get("dataset"), "question": d.get("question"), "model": d.get("model"), "metric": d.get("metric") or {},
             "verdict": {"key": verdict, "label": label, "one_run": one_run, "why": res["why"]},
             "summary": summary, "points": points[:3], "bars": res["bars"], "caption": res.get("caption") or (d.get("metric") or {}).get("label"),

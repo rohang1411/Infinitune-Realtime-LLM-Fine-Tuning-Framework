@@ -236,7 +236,7 @@ def test_one_delivery_run_saved_twice_is_counted_once(registry):
 
 def sentences(registry):
     out = list(registry["generic_summary"].values())
-    for t in registry["tests"]:
+    for t in registry["tests"] + [t["curve"] for t in registry["tests"] if t.get("curve")]:
         out += [t.get("question") or ""] + list((t.get("summary") or {}).values()) + list(t.get("limits") or [])
         out += [p[k] for p in t.get("points") or [] for k in ("title", "text")]
     return out

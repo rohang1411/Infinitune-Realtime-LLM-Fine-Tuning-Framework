@@ -30,7 +30,7 @@
   question: Can we match the published LoRA result on restaurant descriptions?
   why: "If we can, training and scoring reproduce a published number."
   changes: "If not, the gain on descriptions stays an internal comparison only."
-  test: e2e
+  test: repro
   hardware: L4 GPU
   time: 2 to 3 hours
   command: 'CAMPAIGNS = ["cred-e2e-repro"]'
@@ -75,6 +75,7 @@
   question: How fast can it serve, and what does a model swap cost?
   why: "It gives requests per second within a delay limit, and the slow-down during swaps."
   changes: "Until then, serving claims stay off the page."
+  test: serving
   hardware: T4 GPU, a fresh session on its own
   time: 1 hour
   command: 'CAMPAIGNS = ["loadtest"]'

@@ -177,7 +177,7 @@
     var all = studies();
     if (!all.length) return none("No study of the safety check is loaded.");
     var main = all[0], rest = all.slice(1);
-    var box = h("div", null, h("p", { class: "small" }, "Confirmation study, with the margin fixed before it ran: " + main.label + "."), decisions(main));
+    var box = h("div", null, h("p", { class: "small" }, (rows("curve_rules").length ? "An earlier, smaller study on one dataset. " : "") + "Confirmation study, with the margin fixed before it ran: " + main.label + "."), decisions(main));
     if (rest.length) {
       var refused = rest.every(function (s) { return s.rows.every(function (r) { return !r.promoted; }); });
       box.appendChild(h("p", { class: "fig" }, toggle(chosen.earlier ? "Hide the earlier studies" : "Show the " + ITR.plural(rest.length, "earlier study", "earlier studies"), chosen.earlier, function () { chosen.earlier = !chosen.earlier; ITR.render(); }, "earlier-studies")));
@@ -224,6 +224,97 @@
     var main = studies()[0];
     if (!main || !repeatsTable(main)) return none("No study of the safety check is loaded.");
     return h("div", null, perStudy(repeatsTable), note("So few repeats per level leave wide ranges."));
+  });
+
+  /* ---------------------------------------------------------------- the safety check against graded label damage */
+  add("curve", "Damage limit, step by step", 5, "gate", function (test) {
+    var all = rows("curve_levels");
+    if (!all.length) return none("The study with graded damage is not loaded.");
+    var latest = Math.max.apply(null, all.map(function (r) { return r._src; }));
+    var levels = all.filter(function (r) { return r._src === latest; }).sort(function (a, b) { return a.level_order - b.level_order; });
+    var rules = rows("curve_rules").filter(function (r) { return r._src === latest; });
+    var datasets = uniq(levels.map(function (r) { return r.dataset; })).sort();
+    var of = function (ds) { return levels.filter(function (r) { return r.dataset === ds; }); };
+    var chart = C.figure({ title: "Share of updates accepted, by share of training labels wrong", legend: datasets.map(function (ds, i) { return { name: ds, color: i ? "simple" : "tuned" }; }),
+      draw: C.lines({ series: datasets.map(function (ds, i) { return { name: ds, color: i ? "simple" : "tuned", points: of(ds).map(function (r) { return [r.flipped, r.promote_rate]; }) }; }),
+        yFmt: "percent", xName: "Labels wrong", xFmt: function (v) { return Math.round(v * 100) + "%"; }, yDomain: [0, 1] }),
+      table: { head: ["Damage", "Dataset", "Updates tried", "Accepted", "95% range for the share accepted", "Average change"], rows: levels.map(function (r) {
+        return [r.damage, r.dataset, String(r.cycles), String(r.promoted), ITR.fmt(r.promote_lo, "percent") + " to " + ITR.fmt(r.promote_hi, "percent"), ITR.fmtDiff(r.mean_delta, "percent") + " points"];
+      }) } });
+    var ids = uniq(rules.map(function (r) { return r.id; })).sort();
+    var names = ((test.text || {}).rules || {});
+    var judged = C.table(["Rule fixed before the run"].concat(datasets), ids.map(function (id) {
+      var one = rules.filter(function (r) { return r.id === id; });
+      return [names[id] || one[0].rule].concat(datasets.map(function (ds) { var r = one.filter(function (x) { return x.dataset === ds; })[0]; return r ? (r.met ? "Held" : "Did not hold") : "Not judged"; }));
+    }), datasets.map(function (_, i) { return i + 1; }), true);
+    return h("div", null, chart, h("h3", { class: "fig" }, "Rules set in advance"), judged,
+      note("Each update is judged against the same first model on " + range(levels.map(function (r) { return r.n_eval; }), "int") + " test reviews, so the updates are not independent and the ranges are too narrow."));
+  });
+
+  /* ---------------------------------------------------------------- reproducing a published result */
+  add("repro-runs", "Each run against the paper", 10, "repro", function () {
+    var all = rows("repro_runs");
+    if (!all.length) return none("No run on the paper\u2019s data is loaded.");
+    var latest = Math.max.apply(null, all.map(function (r) { return r._src; }));
+    var runs = all.filter(function (r) { return r._src === latest; }).sort(function (a, b) { return a.seed - b.seed; });
+    var n = function (v) { return ITR.num(v) === null ? "not computed" : v.toFixed(1); };
+    var word = { "REPRODUCED": "Matched", "CLOSE": "Close", "NOT REPRODUCED": "Below the paper" };
+    var first = runs[0];
+    return h("div", null, C.table(["Run", "BLEU", "Capital letters counted", "Before training", "Against the paper"], runs.map(function (r) {
+      return [String(r.seed), n(r.bleu), n(r.bleu_case_sensitive), n(r.base_bleu), word[r.verdict] || r.verdict];
+    }), [4], true), note("The paper reports " + n(first.paper_bleu) + ". Set before the run: within " + n(first.reproduced_within) + " points is a match, within " + n(first.close_within) + " is close. BLEU ignores capital letters, as the official scorer does; the stricter value is shown beside it."));
+  });
+  add("repro-differences", "Where we differ from the paper", 20, "repro", function () {
+    var all = rows("repro_differences");
+    if (!all.length) return none("No run on the paper\u2019s data is loaded.");
+    return h("ul", null, all.map(function (r) { return h("li", null, r.difference); }));
+  });
+
+  /* ---------------------------------------------------------------- serving under load */
+  var SERVED = { "vllm/via_infinitune": "vLLM through InfiniTune", "vllm/direct": "vLLM alone", "peft/via_infinitune": "Built-in server" };
+  function servedName(r) { return SERVED[r.engine + "/" + r.path] || (r.engine === "peft" ? "Built-in server" : r.engine); }
+  function latest(name) {
+    var all = rows(name), paths = rows("serving_paths");
+    if (!paths.length) return [];
+    var src = Math.max.apply(null, paths.map(function (r) { return r._src; }));
+    return all.filter(function (r) { return r._src === src; });
+  }
+  add("serving-levels", "Response time at each load", 10, "serving", function () {
+    var paths = latest("serving_paths"), levels = latest("serving_levels");
+    if (!paths.length) return none("No load test is loaded.");
+    var ms = function (v) { return ITR.num(v) === null ? "not measured" : ITR.fmt(v, "int") + " ms"; };
+    var drawn = paths.filter(function (p) { return levels.some(function (l) { return l.engine === p.engine && l.path === p.path; }); });
+    var colors = ["tuned", "simple", "prompt"];
+    var series = drawn.map(function (p, i) {
+      return { name: servedName(p), color: colors[i % 3], points: levels.filter(function (l) { return l.engine === p.engine && l.path === p.path && ITR.num(l.p95_ms) !== null; })
+        .sort(function (a, b) { return a.qps - b.qps; }).map(function (l) { return [l.qps, l.p95_ms]; }) };
+    });
+    var limit = paths[0].limit_ms;
+    var chart = series.length ? C.figure({ title: "Slow end of response time (95 in 100 faster), by requests a second", legend: series,
+      draw: C.lines({ series: series, yFmt: "int", xName: "Requests a second", refs: ITR.num(limit) === null ? [] : [{ y: limit, name: "limit" }], points: false }),
+      table: { head: ["Server", "Requests a second", "Answered a second", "Half within", "95 in 100 within", "Failed", "Met the limit"], rows: levels.slice().sort(function (a, b) {
+        return (a.engine + a.path) < (b.engine + b.path) ? -1 : (a.engine + a.path) > (b.engine + b.path) ? 1 : a.qps - b.qps;
+      }).map(function (l) {
+        return [servedName(l), String(l.qps), ITR.num(l.achieved_qps) === null ? "not measured" : l.achieved_qps.toFixed(2), ms(l.p50_ms), ms(l.p95_ms), ITR.fmt(l.error_rate, "percent"),
+          l.result === "pass" ? "Yes" : l.result === "fail" ? "No" : "Unclear"];
+      }) } }) : null;
+    var notes = paths.filter(function (p) { return p.status !== "ok" || p.infeasible; }).map(function (p) {
+      return h("p", null, servedName(p) + ": " + (p.status !== "ok" ? "did not run. " + (p.reason || "") : p.infeasible));
+    });
+    return h("div", null, chart, notes, note("Requests arrive at random moments, as from many separate users. Each level counts only after a warm-up."));
+  });
+  add("serving-swaps", "Swapping the model while requests run", 20, "serving", function (test) {
+    var swaps = latest("serving_swaps");
+    if (!swaps.length) return none("No swap test is loaded.");
+    var s = swaps[0];
+    if (s.status !== "ok") return h("p", null, "The swap part did not finish. " + (s.reason || ""));
+    var ms = function (v) { return ITR.num(v) === null ? "not measured" : ITR.fmt(v, "int") + " ms"; };
+    var names = ((test.text || {}).rules || {});
+    return h("div", null, C.table(["Over " + ITR.plural(s.swaps || 0, "swap"), "Value"], [["Requests a second during the test", String(s.qps)], ["Requests in the run with swaps", String(s.requests)],
+      ["Failed requests", String(s.failed)], ["95 in 100 within, no swaps", ms(s.p95_steady_ms)], ["95 in 100 within, during a swap", ms(s.p95_during_ms)],
+      ["Half of swaps took", ms(s.load_p50_ms)], ["95 in 100 swaps took", ms(s.load_p95_ms)]]),
+      h("h3", { class: "fig" }, "Rules set in advance"),
+      C.table(["Rule", "Result"], ["S1", "S2", "S3", "S4"].map(function (id) { return [names[id] || id, s[id.toLowerCase()] ? "Held" : "Did not hold"]; })));
   });
 
   /* ---------------------------------------------------------------- continual updating on an undamaged stream */

@@ -329,6 +329,7 @@ PAGE_TABLES: Dict[str, Optional[Tuple[str, ...]]] = {
     "speed_variants": None, "stream_arms": None, "stream_hypotheses": None, "stream_series": None, "stream_windows": None, "throughput": None,
     "throughput_rounds": None, "train_curves": ("run", "step", "loss"),
     "drift_arms": None, "drift_series": None, "drift_diffs": None, "drift_hypotheses": None, "drift_posthoc": None, "propagation": None, "judged_answers": None, "fit_accuracy": None,
+    "curve_levels": None, "curve_rules": None, "repro_runs": None, "repro_differences": None, "serving_paths": None, "serving_levels": None, "serving_swaps": None,
 }
 
 

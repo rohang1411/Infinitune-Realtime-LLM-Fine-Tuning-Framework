@@ -377,7 +377,9 @@ def ex_gate_cycles(ctx: Ctx, sf: SourceFile) -> bool:
                      "rep": c.get("rep"), "candidate_acc": _f(c.get("candidate_score")), "incumbent_acc": _f(c.get("incumbent_score")),
                      "delta": _f(c.get("delta")), "delta_lo": lo, "delta_hi": hi, "p_value": _f(c.get("p_value")), "promoted": bool(c.get("promoted")),
                      "decision": "promoted" if c.get("promoted") else "refused", "n": c.get("n"), "reason": c.get("reason")})
-    ctx.add("gate_cycles", rows, src)
+    # the operating-curve study (infinitune/credibility/gate_curve.py) has its own tables: its cycles would otherwise be pooled with the earlier studies' counts
+    tables = ("curve_cycles", "curve_cycle_levels") if str(d.get("name") or "").startswith("curve_") else ("gate_cycles", "gate_levels")
+    ctx.add(tables[0], rows, src)
     lv_rows = []
     for s in d.get("summary") or []:
         lo, hi = _ci(s.get("promote_rate_ci95"))
@@ -387,8 +389,8 @@ def ex_gate_cycles(ctx: Ctx, sf: SourceFile) -> bool:
                         "cycles": s.get("cycles"), "promoted": s.get("promoted"), "refused": s.get("refused"), "promote_rate": _f(s.get("promote_rate")),
                         "promote_lo": lo, "promote_hi": hi, "mean_delta": _f(s.get("mean_delta")), "mean_candidate_acc": _f(s.get("mean_candidate_accuracy")),
                         "incumbent_acc": _f(s.get("mean_incumbent_accuracy"))})
-    ctx.add("gate_levels", lv_rows, src)
-    ms = d.get("margin_sweep")
+    ctx.add(tables[1], lv_rows, src)
+    ms = d.get("margin_sweep") if tables[0] == "gate_cycles" else None
     if isinstance(ms, dict):
         sw = []
         for lv in ms.get("levels") or []:
@@ -933,6 +935,108 @@ def ex_fit_accuracy(ctx: Ctx, sf: SourceFile) -> bool:
     return True
 
 
+_CURVE_DATASETS = {"imdb": "IMDb", "yelp": "Yelp"}
+
+
+def ex_gate_curve(ctx: Ctx, sf: SourceFile) -> bool:
+    """The safety check against seven amounts of label damage on two datasets, judged by rules fixed before the run (infinitune/credibility/gate_curve.py)."""
+    d = _done(ctx, sf, "gate_curve")
+    if d is None or not d.get("curves") or not d.get("rules"):
+        return False
+    src = ctx.claim(sf, "safety-check damage curve")
+    cfg = d.get("config") or {}
+    common = {"n_eval": cfg.get("n_eval"), "reps": cfg.get("reps"), "margin": _f(cfg.get("margin")),
+              "hardware": _hardware(ctx, (d.get("environment") or {}).get("gpu"), d.get("device"))}
+    levels = []
+    for ds, rows in d["curves"].items():
+        for i, r in enumerate(rows or []):
+            lo, hi = _ci(r.get("ci95"))
+            flipped = _f(r.get("flipped"))
+            levels.append({**common, "dataset": _CURVE_DATASETS.get(ds, ds), "level": r.get("level"), "level_order": i, "flipped": flipped,
+                           "damage": "No damage" if not flipped else f"{100 * flipped:.0f}% of labels wrong", "cycles": r.get("cycles"), "promoted": r.get("promoted"),
+                           "promote_rate": _f(r.get("promote_rate")), "promote_lo": lo, "promote_hi": hi, "mean_delta": _f(r.get("mean_delta"))})
+    ctx.add("curve_levels", levels, src, key=lambda r: (r["dataset"], r["level"], r["promoted"], r["cycles"], r["mean_delta"]))
+    rules = []
+    for rid, rule in d["rules"].items():
+        for ds, x in (rule.get("per_dataset") or {}).items():
+            value = x.get("value")
+            rules.append({"id": rid, "rule": rule.get("rule"), "dataset": _CURVE_DATASETS.get(ds, ds), "met": bool(x.get("met")), "all_met": bool(rule.get("met")),
+                          "value": _f(value) if not isinstance(value, dict) else None,
+                          "crossing": _f((d.get("crossings") or {}).get(ds))})
+    ctx.add("curve_rules", rules, src, key=lambda r: (r["id"], r["dataset"], r["met"], r["value"], r["crossing"]))
+    return True
+
+
+def ex_e2e_repro(ctx: Ctx, sf: SourceFile) -> bool:
+    """A published LoRA result trained and scored again on the paper's own data (infinitune/credibility/e2e_repro.py)."""
+    d = _done(ctx, sf, "e2e_repro")
+    if d is None:
+        return False
+    cfg = d.get("config") or {}
+    paper, limits = cfg.get("paper") or {}, cfg.get("rules") or {}
+    rows = []
+    for r in d.get("runs") or []:
+        tuned, base = r.get("tuned") or {}, r.get("base") or {}
+        if r.get("status") != "ok" or _f(tuned.get("bleu_multi_ref")) is None:
+            continue
+        rows.append({"seed": r.get("seed"), "bleu": _f(tuned.get("bleu_multi_ref")), "bleu_case_sensitive": _f(tuned.get("bleu_multi_ref_case_sensitive")),
+                     "rouge_l": _f(tuned.get("rouge_l_best_of_refs")), "base_bleu": _f(base.get("bleu_multi_ref")), "verdict": (r.get("verdict") or {}).get("label"),
+                     "n_items": r.get("n_eval_mrs"), "paper_bleu": _f(paper.get("bleu")), "paper_source": paper.get("source"),
+                     "reproduced_within": _f(limits.get("reproduced_within")), "close_within": _f(limits.get("close_within"))})
+    if not rows:
+        return False
+    src = ctx.claim(sf, "published-result check")
+    ctx.add("repro_runs", rows, src, key=lambda r: (r["seed"], r["bleu"]))
+    ctx.add("repro_differences", [{"difference": x} for x in cfg.get("deviations") or []], src, key=lambda r: r["difference"])
+    return True
+
+
+def ex_loadtest(ctx: Ctx, sf: SourceFile) -> bool:
+    """Requests per second within a latency limit, per server, and adapter swaps while requests run (infinitune/bench/load_study.py)."""
+    d = _done(ctx, sf, "loadtest")
+    if d is None or not d.get("engines"):
+        return False
+    src = ctx.claim(sf, "load test")
+    cfg = d.get("config") or {}
+    hw = _hardware(ctx, (d.get("environment") or {}).get("gpu"), d.get("device"))
+    common = {"hardware": hw, "limit_ms": _f(cfg.get("slo_p95_ms")), "max_tokens": cfg.get("max_tokens"), "simulated": False,
+              "model_label": ctx.label("model", (d.get("adapters") or {}).get("base_model"))}
+    paths, levels, swaps = [], [], []
+    for e in d["engines"]:
+        engine = e.get("engine")
+        if e.get("simulated") or engine == "simulated":
+            continue
+        head = {**common, "engine": engine, "version": e.get("version")}
+        if e.get("status") != "ok":
+            paths.append({**head, "path": "-", "status": e.get("status"), "reason": str(e.get("reason") or "")[:400]})
+            continue
+        for path, sw in (e.get("paths") or {}).items():
+            paths.append({**head, "path": path, "status": "ok", "max_qps": _f(sw.get("max_qps_at_slo")), "saturated": sw.get("saturated"),
+                          "infeasible": sw.get("infeasible"), "unloaded_ms": _f(sw.get("unloaded_latency_ms"))})
+            for lv in sw.get("levels") or []:
+                lat = lv.get("latency_ms") or {}
+                levels.append({"engine": engine, "path": path, "qps": _f(lv.get("qps")), "achieved_qps": _f(lv.get("achieved_qps")), "p50_ms": _f(lat.get("p50")),
+                               "p95_ms": _f(lat.get("p95")), "ttft_p95_ms": _f((lv.get("ttft_ms") or {}).get("p95")), "error_rate": _f(lv.get("error_rate")),
+                               "result": (lv.get("slo") or {}).get("verdict")})
+        swap = e.get("swap")
+        if swap:
+            a = swap.get("analysis") or {}
+            if swap.get("status") != "ok" or not a:
+                swaps.append({**head, "status": swap.get("status"), "reason": str(swap.get("reason") or "")[:400]})
+                continue
+            p95, load, rules = a.get("latency_p95_ms") or {}, a.get("load_ms") or {}, a.get("rules") or {}
+            swaps.append({**head, "status": "ok", "qps": _f((swap.get("spec") or {}).get("qps")), "swaps": load.get("n"), "p95_steady_ms": _f(p95.get("steady")),
+                          "p95_during_ms": _f(p95.get("during_swaps")), "p95_outside_ms": _f(p95.get("outside_swaps")), "failed": a.get("failed_requests"),
+                          "load_p50_ms": _f(load.get("p50")), "load_p95_ms": _f(load.get("p95")), "passed": bool(a.get("passed")),
+                          **{k.lower(): bool((rules.get(k) or {}).get("met")) for k in ("S1", "S2", "S3", "S4")},
+                          "p95_ratio": _f((rules.get("S2") or {}).get("value")),
+                          "requests": (a.get("requests") or {}).get("swapping")})
+    ctx.add("serving_paths", paths, src, key=lambda r: (r["engine"], r["path"], r["status"], r.get("max_qps"), r.get("unloaded_ms")))
+    ctx.add("serving_levels", levels, src, key=lambda r: (r["engine"], r["path"], r["qps"], r["p95_ms"], r["achieved_qps"]))
+    ctx.add("serving_swaps", swaps, src, key=lambda r: (r["engine"], r["status"], r.get("p95_during_ms"), r.get("failed")))
+    return True
+
+
 EXTRACTORS: List[Tuple[str, Callable[[Ctx, SourceFile], bool]]] = [
     ("ledger", ex_ledger),                     # first: its rows win the de-duplication over loose result.json copies
     ("gate cycles", ex_gate_cycles),
@@ -944,6 +1048,9 @@ EXTRACTORS: List[Tuple[str, Callable[[Ctx, SourceFile], bool]]] = [
     ("delivery timing", ex_propagation),
     ("judged answers", ex_alpaca_judge),
     ("memory estimate test", ex_fit_accuracy),
+    ("safety-check damage curve", ex_gate_curve),
+    ("published-result check", ex_e2e_repro),
+    ("load test", ex_loadtest),
     ("live verification", ex_live_verification),
     ("stream damage windows", ex_stream_windows),
     ("drift probe", ex_drift_probe),

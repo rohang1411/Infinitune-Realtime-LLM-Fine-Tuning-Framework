@@ -13,6 +13,12 @@ verdicts:
   below_target: Helped, but less than predicted
   design_not_supported: The planned design did not win
   about_equal: About the same
+  reproduced: Matched the paper
+  close: Close to the paper
+  not_reproduced: Below the paper
+  mixed: Runs disagree
+  measured: Measured
+  swaps_failed: Model swaps failed under load
   not_measured: Not measured yet
 
 references:
@@ -76,7 +82,7 @@ tests:
     metric: {key: rouge_l, label: "ROUGE-L, overlap with human text", format: dec3, higher_is_better: true, scale_max: 0.8}
     main_baseline: base_fewshot
     baseline_label: "Prompted, {shots} examples"
-    reference: lora_e2e_rouge_l
+    other_experiments: [e2e-lora-paper]        # the run on the paper's own data has its own card
     published:
       text: "The LoRA paper reports BLEU {lora_e2e_bleu} and ROUGE-L {lora_e2e_rouge_l} for the same model, GPT-2 medium with LoRA. It used the original E2E data; this run used a cleaned copy with other inputs and fewer reference texts, so the two scores cannot be compared."
       refs: [lora_e2e_bleu, lora_e2e_rouge_l]
@@ -84,7 +90,6 @@ tests:
       clear_gain: "Fine-tuning raised overlap with human-written descriptions from {prompted} to {tuned}. The gain held in {runs_phrase}."
     points:
       - {title: Every run gained., text: "Each run beat its own prompted starting point by at least {min_gain}.", when: [clear_gain]}
-      - {title: It is below a published result., text: "The LoRA paper reports {ref_above_tuned} for the same model, trained differently and scored its own way."}
       - {title: Word overlap does not check facts., text: A description can score well and still leave a fact out or invent one.}
     limits:
       - Word overlap does not show that the facts are right.
@@ -175,6 +180,54 @@ tests:
     limits:
       - One small model on one dataset.
       - Each kind of damage was tried only a few times.
+    curve:                             # used instead of the words above when the study with graded damage is loaded
+      dataset: Safety check on IMDb and Yelp
+      question: How much damage does the safety check let through?
+      verdict_labels: {checks_passed: All rules held, below_target: Not every rule held, clear_loss: Lets heavy damage through}
+      bar_labels: {clean: No damage, light: Some labels wrong, heavy: A quarter or more wrong}
+      summary:
+        checks_passed: "On two review datasets the check accepted {clean_k} of {clean_n} clean updates and {heavy_k} of {heavy_n} with a quarter or more of their labels wrong. All rules set in advance held."
+        below_target: "Heavy damage was blocked, but only {rules_met} of {rules_total} rules set in advance held. The check accepted {clean_k} of {clean_n} clean updates and {heavy_k} of {heavy_n} heavily damaged ones."
+        clear_loss: "The check accepted {heavy_k} of {heavy_n} heavily damaged updates, which it was meant to block. Only {rules_met} of {rules_total} rules set in advance held."
+      points:
+        - {title: Where it starts refusing., text: "Half of updates are refused at this much damage. {crossings}."}
+        - {title: What did not hold., text: "{missed}.", when: [below_target, clear_loss]}
+        - {title: Some good updates are turned away., text: "Clean updates were refused {clean_refused} of {clean_n} times."}
+        - {title: Light damage can get through., text: "Updates with some wrong labels were accepted {light_k} of {light_n} times."}
+      text:
+        rules:
+          R1: Clean updates are accepted at least four times in five
+          R2: No update with a quarter or more of its labels wrong is accepted
+          R3: More damage does not get accepted much more often
+          R4: Acceptance falls below half somewhere between a few and a quarter wrong labels
+      limits:
+        - One small model, on two review datasets.
+        - Every update of a dataset is compared with the same first model on the same test reviews, so the ranges shown are too narrow.
+        - Only one kind of damage was tried, wrong labels.
+
+  - id: repro
+    kind: repro
+    hide_until_measured: true
+    group: quality
+    short: Published score
+    name: Reproducing a published result
+    dataset: E2E NLG, original files
+    question: Does our training reach the score the LoRA paper reports?
+    model: GPT-2 medium, 355M parameters
+    metric: {key: bleu, label: "BLEU, overlap with human text", format: dec1, higher_is_better: true, scale_max: 80}
+    summary:
+      reproduced: "Trained and scored on the paper's own data, the model reached {score} BLEU, a word-overlap score. The LoRA paper reports {paper}. That is within the limit set in advance."
+      close: "Trained and scored on the paper's own data, the model reached {score} BLEU, a word-overlap score. The LoRA paper reports {paper}. That is close, but not within the limit for a match."
+      not_reproduced: "Trained and scored on the paper's own data, the model reached {score} BLEU, a word-overlap score. The LoRA paper reports {paper}, so the published result was not reached."
+      mixed: "Runs disagree on whether the paper's result was reached. They averaged {score} BLEU, a word-overlap score, against {paper} published."
+    points:
+      - {title: How much runs differ., text: "{n_runs_many} training runs scored from {lowest} to {highest}."}
+      - {title: Before training., text: "The same model scored {base} before it was trained."}
+      - {title: Not an exact copy., text: Some training settings differ from the paper. Each difference is listed in the details.}
+    limits:
+      - One published result, on one dataset.
+      - Word overlap does not show that the facts in a description are right.
+      - Some training settings differ from the paper, listed in the details.
 
   - id: drift
     kind: clean_stream
@@ -312,6 +365,35 @@ tests:
     limits:
       - This was not a load test.
       - Everything ran on one machine, so the delay leaves out a real network.
+
+  - id: serving
+    kind: serving
+    hide_until_measured: true
+    group: system
+    short: Load
+    name: Serving many requests at once
+    dataset: Alpaca instructions
+    question: How many requests a second can one GPU answer in time?
+    model: Qwen2.5-0.5B, 494M parameters
+    metric: {key: max_qps, label: "Requests a second within the time limit", format: dec2}
+    bar_labels: {via: vLLM through InfiniTune, direct: vLLM alone, builtin: Built-in server}
+    text:
+      rules: {S1: No request fails, S2: Responses stay about as fast during a swap, S3: Every swap succeeds, S4: No answer comes from a model that was not loaded}
+    verdict_labels: {checks_passed: Swaps passed under load, clear_loss: Missed the time limit, measured: "Measured, swaps not tested"}
+    summary:
+      checks_passed: "One GPU answered {rate} requests a second with almost every answer inside {limit}. Swapping the model while requests ran met every rule set in advance."
+      swaps_failed: "One GPU answered {rate} requests a second with almost every answer inside {limit}. Swapping the model while requests ran broke at least one rule set in advance."
+      measured: "One GPU answered {rate} requests a second with almost every answer inside {limit}. Swapping the model while requests ran was not tested."
+      clear_loss: "No request rate tried kept almost every answer inside {limit}."
+    points:
+      - {title: What did not hold., text: "{missed}.", when: [swaps_failed]}
+      - {title: The layer in front., text: "Through InfiniTune it answered {rate_via} requests a second, and vLLM alone {rate_direct}.", when: [checks_passed, swaps_failed, measured]}
+      - {title: Swaps under load., text: "Over {swaps} model swaps {failed} requests failed. The slow end of response time was {p95_during} during swaps and {p95_steady} without."}
+      - {title: The built-in server is too slow for this., text: "A single request on an idle server already takes {builtin_alone}."}
+    limits:
+      - One GPU and one small model.
+      - The load came from the same machine, so network delay is left out.
+      - Every answer had the same fixed length.
 
   - id: speed
     kind: speed
