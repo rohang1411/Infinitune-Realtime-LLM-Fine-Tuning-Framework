@@ -15,6 +15,7 @@ from __future__ import annotations
 import contextlib
 import math
 import os
+import shutil
 import threading
 import time
 from pathlib import Path
@@ -180,6 +181,33 @@ def _latest_checkpoint(d: Path) -> Optional[Path]:
     return cands[-1] if cands else None
 
 
+def _load_checkpoint(d: Path) -> Optional[tuple]:
+    """(folder, adapter weights, trainer state) of the newest checkpoint that can actually be read. A checkpoint cut off by a kill or a full disk is set aside, not fatal."""
+    import torch
+    from safetensors.torch import load_file
+    while True:
+        ck = _latest_checkpoint(d)
+        if ck is None:
+            return None
+        try:
+            return ck, load_file(str(ck / "adapter_model.safetensors")), torch.load(str(ck / "trainer_state.pt"), map_location="cpu", weights_only=False)
+        except Exception as exc:                                    # noqa: BLE001 - any unreadable file means: use the one before it
+            print(f"[train] checkpoint {ck.name} cannot be read ({type(exc).__name__}); using the one before it", flush=True)
+            bad = ck.with_name("damaged_" + ck.name)
+            shutil.rmtree(bad, ignore_errors=True)
+            ck.rename(bad)
+
+
+def _checkpoint_every_s() -> Optional[float]:
+    """INFINITUNE_CHECKPOINT_EVERY_S: also checkpoint after this many seconds without one. An environment variable and not a config field, because it changes how much
+    a killed run loses and nothing about the result."""
+    try:
+        v = float(os.environ.get("INFINITUNE_CHECKPOINT_EVERY_S", "0"))
+    except ValueError:
+        return None
+    return v if v > 0 else None
+
+
 def _train(store, run_id, cfg, d: Path, tokenizer, model, records, max_dev_gen, t_start, resume=False, stop_at_step=None, autocast=None) -> Dict[str, Any]:
     import torch
     from transformers import AutoModelForCausalLM, AutoTokenizer
@@ -261,6 +289,7 @@ def _train(store, run_id, cfg, d: Path, tokenizer, model, records, max_dev_gen, 
     gen = torch.Generator().manual_seed(cfg["splits"]["seed"])
     order: List[int] = []
     swap = SwapWatch()
+    dev_loss_start: Optional[float] = None
     peak_rss, step_times, losses, tokens_seen = _rss_gb(), [], [], 0
     first_loss: List[Optional[float]] = [None]
     step = 0
@@ -279,12 +308,22 @@ def _train(store, run_id, cfg, d: Path, tokenizer, model, records, max_dev_gen, 
         net.train()
         return tot / n
 
+    every_s, last_save, timed = _checkpoint_every_s(), [time.time()], []
+    prior_train_s, t_train = 0.0, time.perf_counter()               # training time of the earlier segments of a resumed run
+
     def save(name: str) -> None:
         out = d / "checkpoints" / name
-        net.save_pretrained(str(out))
+        part = d / "checkpoints" / f".{name}.part"                  # written under another name and renamed: a killed save never looks like a checkpoint
+        shutil.rmtree(part, ignore_errors=True)
+        net.save_pretrained(str(part))
         torch.save({"step": step, "optimizer": opt.state_dict(), "scheduler": sched.state_dict(), "rng": torch.get_rng_state(), "gen": gen.get_state(),
                     "order": list(order), "losses": losses[-200:], "first_loss": first_loss[0], "tokens_seen": tokens_seen,
-                    "cuda_rng": torch.cuda.get_rng_state_all() if device == "cuda" else None}, out / "trainer_state.pt")
+                    "scaler": scaler.state_dict() if scaler is not None else None, "micro_batch": mb, "grad_accum": ga,
+                    "train_seconds": prior_train_s + time.perf_counter() - t_train, "step_times": step_times[-2000:], "dev_loss_start": dev_loss_start,
+                    "cuda_rng": torch.cuda.get_rng_state_all() if device == "cuda" else None}, part / "trainer_state.pt")
+        shutil.rmtree(out, ignore_errors=True)
+        os.replace(part, out)
+        last_save[0] = time.time()
         store.emit(run_id, "checkpoint", {"name": name, "step": step})
 
     # fp16 needs loss scaling or small gradients underflow to zero (bf16 and fp32 do not). Adapter weights are fp32, so unscale_ is legal.
@@ -328,13 +367,16 @@ def _train(store, run_id, cfg, d: Path, tokenizer, model, records, max_dev_gen, 
         return total
 
     if resume:
-        ck = _latest_checkpoint(d)
-        if ck is None:
+        loaded = _load_checkpoint(d)
+        if loaded is None:
             raise RunFailed("cannot resume: no checkpoint with trainer state exists for this run")
         from peft import set_peft_model_state_dict
-        from safetensors.torch import load_file
-        set_peft_model_state_dict(net, load_file(str(ck / "adapter_model.safetensors")))
-        st = torch.load(str(ck / "trainer_state.pt"), map_location="cpu", weights_only=False)
+        ck, weights, st = loaded
+        set_peft_model_state_dict(net, weights)
+        if scaler is not None and st.get("scaler"):                 # without it the loss scale restarts at its maximum and the first steps after a resume are skipped
+            scaler.load_state_dict(st["scaler"])
+        mb, ga = st.get("micro_batch", mb), st.get("grad_accum", ga)
+        prior_train_s, step_times, dev_loss_start = st.get("train_seconds", 0.0), list(st.get("step_times", [])), st.get("dev_loss_start")
         opt.load_state_dict(st["optimizer"]); sched.load_state_dict(st["scheduler"])
         torch.set_rng_state(st["rng"]); gen.set_state(st["gen"])
         if st.get("cuda_rng") is not None and device == "cuda":
@@ -343,7 +385,8 @@ def _train(store, run_id, cfg, d: Path, tokenizer, model, records, max_dev_gen, 
         store.emit(run_id, "resumed", {"from": ck.name, "step": step})
 
     diverge_nats = math.log(max(2, len(tok)))                     # ln(vocabulary): the loss of a uniform guess
-    dev_loss_start = None if resume else dev_loss()               # to tell a run that made the model worse than it started
+    if not resume:
+        dev_loss_start = dev_loss()                                 # to tell a run that made the model worse than it started
     with SleepInhibitor():
         t_train = time.perf_counter()
         while step < tr["max_steps"]:
@@ -389,11 +432,16 @@ def _train(store, run_id, cfg, d: Path, tokenizer, model, records, max_dev_gen, 
                 store.log_metrics(run_id, step, {"loss": loss, "lr": sched.get_last_lr()[0], "step_s": dt, "rss_gb": peak_rss, "path": obj.last_path})
             if ckpt_on and step % save_every == 0:
                 save(f"step_{step:06d}")
+            elif ckpt_on and every_s and time.time() - last_save[0] >= every_s and step < tr["max_steps"]:
+                save(f"step_{step:06d}")
+                for old in timed:                                   # only the newest timed checkpoint is kept
+                    shutil.rmtree(d / "checkpoints" / old, ignore_errors=True)
+                timed = [f"step_{step:06d}"]
             if step % eval_every == 0:
                 dl = dev_loss()
                 if dl is not None:
                     store.log_metrics(run_id, step, {"dev_loss": dl})
-        train_seconds = time.perf_counter() - t_train
+        train_seconds = prior_train_s + time.perf_counter() - t_train
 
     with torch.no_grad():                                          # weights that are NaN/inf can come with a finite logged loss on some devices
         bad = sum(int((~torch.isfinite(p)).any().item()) for p in trainable)

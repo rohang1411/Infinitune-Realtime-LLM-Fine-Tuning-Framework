@@ -7,6 +7,12 @@ Send back each zip named in the last column; I ingest it (`infinitune bench inge
 
 PRs #22, #23 and #24 were merged on 2026-12-17; `main` has everything. Leave `REPO_BRANCH = "main"` in the settings cell. If a newer PR from this thread is open, merge it first (it changes the Alpaca judge, lets row 2 score the HuffPost baseline, and holds the two new results).
 
+## Easiest: everything in one notebook
+
+Open `notebooks/infinitune_run_all_colab.ipynb` in Colab, choose an L4 GPU, `Runtime -> Run all`. It runs all seven rows of the table below by itself, saves progress to your Downloads folder, and can be paused and continued on any machine (`10_Run_All.md`). Send back the newest `infinitune_progress_*.zip`.
+
+The table below is the manual way, one session per row, and stays valid.
+
 ## Colab: one session per row (notebook `notebooks/infinitune_bench_colab.ipynb`)
 
 For every row: open the notebook in Colab, `Runtime -> Change runtime type` (GPU in the second column), edit **only** `CAMPAIGNS` in the first code cell (`# ---- settings`), then `Runtime -> Run all`.

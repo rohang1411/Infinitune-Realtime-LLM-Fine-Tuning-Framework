@@ -116,6 +116,25 @@ def render(res: Dict[str, Any]) -> str:
     return "\n".join(L)
 
 
+def _one_dataset(res: Dict[str, Any], ds: str, t0: float, *, runner, reps: int, steps: int, n_eval: int, device, precision, budget_minutes, loaders, tokenizer, model) -> None:
+    preset = DATASET_PRESETS[ds]
+    left = None if budget_minutes is None else max(0.0, budget_minutes - (time.time() - t0) / 60)
+    if left is not None and left <= 0:
+        res["not_run"][ds] = "the time budget was used up before this dataset started"
+        return
+    excl = previous_trusted_rows(loaders) if ds == "imdb" else None
+    r = runner(Path(res["_out_dir"]) / "cycles", device=device, precision=precision, seed=SEED, reps=reps, levels=CURVE_LEVELS, steps=steps, n_eval=n_eval, margin=MARGIN, quick=False,
+               budget_minutes=left, loaders=loaders, tokenizer=tokenizer, model=model, name=f"curve_{ds}", preset_id=preset, eval_seed=EVAL_SEED, exclude_eval_rows=excl,
+               max_pool_rows=24000 if ds == "imdb" else 110000)
+    res["runs"][ds] = {"status": r["status"], "file": f"cycles/bench/curve_{ds}/gate_result.json", "pool_reused": (r.get("config") or {}).get("pool_reused"),
+                       "eval_rows_removed_as_seen_before": (r.get("config") or {}).get("eval_rows_removed_as_seen_before"), "v1_promoted": (r.get("v1") or {}).get("promoted")}
+    if r.get("summary"):
+        res["curves"][ds] = curve_rows(r["summary"])
+        res["crossings"][ds] = crossing_50(res["curves"][ds])
+    else:
+        res["not_run"][ds] = f"the gate run produced no cycles: {r.get('reason')}"
+
+
 def run(out_dir: Path, *, datasets: Sequence[str] = ("imdb", "yelp"), reps: int = REPS, steps: int = G.CYCLE_STEPS, n_eval: int = N_EVAL, device: Optional[str] = None,
         precision: Optional[str] = None, budget_minutes: Optional[float] = None, quick: bool = False, loaders: Optional[Dict[str, Callable]] = None,
         runner: Callable[..., Dict[str, Any]] = G.run_gate_cycles, tokenizer=None, model=None) -> Dict[str, Any]:
@@ -126,25 +145,15 @@ def run(out_dir: Path, *, datasets: Sequence[str] = ("imdb", "yelp"), reps: int 
     cfg = {"datasets": list(datasets), "margin": MARGIN, "seed": SEED, "eval_seed": EVAL_SEED, "n_eval": n_eval, "reps": reps, "steps_per_cycle": steps, "levels": [vars(lv) for lv in CURVE_LEVELS],
            "rules": RULES, "quick": quick, "budget_minutes": budget_minutes}
     res = new_result(KIND, "gate_curve", config=cfg, seed=SEED, device=device)
-    res.update({"curves": {}, "crossings": {}, "runs": {}, "not_run": {}})
+    res.update({"curves": {}, "crossings": {}, "runs": {}, "not_run": {}, "_out_dir": str(out_dir)})
     try:
         for ds in datasets:
-            preset = DATASET_PRESETS[ds]
-            left = None if budget_minutes is None else max(0.0, budget_minutes - (time.time() - t0) / 60)
-            if left is not None and left <= 0:
-                res["not_run"][ds] = "the time budget was used up before this dataset started"
-                continue
-            excl = previous_trusted_rows(loaders) if ds == "imdb" else None
-            r = runner(out_dir / "cycles", device=device, precision=precision, seed=SEED, reps=reps, levels=CURVE_LEVELS, steps=steps, n_eval=n_eval, margin=MARGIN, quick=False,
-                       budget_minutes=left, loaders=loaders, tokenizer=tokenizer, model=model, name=f"curve_{ds}", preset_id=preset, eval_seed=EVAL_SEED, exclude_eval_rows=excl,
-                       max_pool_rows=24000 if ds == "imdb" else 110000)
-            res["runs"][ds] = {"status": r["status"], "file": f"cycles/bench/curve_{ds}/gate_result.json", "pool_reused": (r.get("config") or {}).get("pool_reused"),
-                               "eval_rows_removed_as_seen_before": (r.get("config") or {}).get("eval_rows_removed_as_seen_before"), "v1_promoted": (r.get("v1") or {}).get("promoted")}
-            if r.get("summary"):
-                res["curves"][ds] = curve_rows(r["summary"])
-                res["crossings"][ds] = crossing_50(res["curves"][ds])
-            else:
-                res["not_run"][ds] = f"the gate run produced no cycles: {r.get('reason')}"
+            try:
+                _one_dataset(res, ds, t0, runner=runner, reps=reps, steps=steps, n_eval=n_eval, device=device, precision=precision, budget_minutes=budget_minutes, loaders=loaders,
+                             tokenizer=tokenizer, model=model)
+            except Exception as exc:                                 # noqa: BLE001 - one dataset failing must not stop the next one; the reason is recorded, never a number
+                res["not_run"][ds] = f"{type(exc).__name__}: {exc}"
+                res["runs"][ds] = {"status": "error", "error": f"{type(exc).__name__}: {exc}"}
         complete = bool(res["curves"]) and not res["not_run"] and all(v["status"] == "ok" for v in res["runs"].values())
         res["rules"] = evaluate_rules(res["curves"]) if complete else {}
         if not complete and res["curves"]:
@@ -157,6 +166,7 @@ def run(out_dir: Path, *, datasets: Sequence[str] = ("imdb", "yelp"), reps: int 
     except Exception as exc:                                         # noqa: BLE001
         res["error"] = f"{type(exc).__name__}: {exc}"
         status = "error"
+    res.pop("_out_dir", None)
     write_result(out_dir, FILENAME, res, render(res), status=status, t0=t0)
     return res
 

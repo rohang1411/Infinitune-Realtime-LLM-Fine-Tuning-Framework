@@ -40,6 +40,14 @@ jobs:
           # the last green macOS runs used 2.15.0. Pinned for CI only until 2.16 is checked on a real Mac (scripts/mac/run_mac_checks.sh).
           python -m pip install "torch<2.16" --index-url https://download.pytorch.org/whl/cpu
           python -m pip install -e ".[train,serve,kafka,dev]"
+      # Some GitHub Windows machines say they have Intel AMX instructions and then refuse to run them (actions/runner-images#14483). oneDNN, the math library inside torch,
+      # uses AMX for bf16, so Python died with 0xc000001d in the first training test on those machines only. This keeps oneDNN one level below AMX; the CPU name is for the next surprise.
+      - name: Keep torch off AMX on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          (Get-CimInstance Win32_Processor | Select-Object -First 1).Name
+          Add-Content -Path $env:GITHUB_ENV -Value "ONEDNN_MAX_CPU_ISA=AVX512_CORE_BF16"
       - name: Unit tests (hermetic, CPU)
         run: python -m pytest tests -q --timeout=600
       # MPS and CUDA are not available on hosted runners: those measurements stay NOT RUN until

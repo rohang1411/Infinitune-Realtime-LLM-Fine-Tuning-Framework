@@ -153,7 +153,9 @@ def default_download(path: Path) -> None:
         from google.colab import files           # type: ignore
     except ImportError:
         return
-    files.download(str(path))
+    from infinitune.runall import browser
+    if not browser.send(Path(path)):             # works while the cell is still running; files.download only starts once the cell has ended
+        files.download(str(path))
 
 
 def run_with_autosave(cmd: Sequence[str], work: Path, *, log_file: Path, save_dir: Path, save_every_s: float = 600.0, download_every_s: float = 600.0,

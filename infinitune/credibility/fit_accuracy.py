@@ -30,6 +30,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence
 
 from infinitune.credibility.common import fmt, md_table, new_result, write_result
+from infinitune.fsio import read_json
 from infinitune.fit.estimator import Calibration
 
 KIND = "fit_accuracy"
@@ -133,12 +134,20 @@ def run(out: Path, *, device_class: Optional[str] = None, steps: int = 3, includ
     res["machine"] = machine.to_dict()
     rows: Dict[str, List[Dict[str, Any]]] = {"calibration": [], "held_out": [], "oom": []}
     pf = probe_fn or probe
+    # a killed run continues: probes that finished on the same device with the same settings are kept (the file is rewritten after every probe)
+    prev = read_json(Path(out) / FILENAME) or {}
+    same = (prev.get("status") != "ok" and prev.get("config") == json.loads(json.dumps(res["config"], default=str)) and ((prev.get("machine") or {}).get("device") or {}).get("name") == (res["machine"].get("device") or {}).get("name"))
+    kept = {(part, r.get("config")): r for part, rs in (prev.get("rows") or {}).items() for r in rs if r.get("status") == "ok" or is_oom(r.get("reason"))} if same else {}
     with tempfile.TemporaryDirectory() as tmp:
         data = write_data(Path(tmp) / "fit_rows.jsonl")
         for part in ("calibration", "held_out", "oom"):
             if part == "oom" and not include_oom:
                 continue
             for item in grid.get(part, []):
+                if (part, label(item)) in kept:
+                    rows[part].append(kept[(part, label(item))])
+                    log(f"[fit-accuracy] {part}: {label(item)} (kept from the interrupted run)")
+                    continue
                 log(f"[fit-accuracy] {part}: {label(item)}")
                 try:
                     r = pf(config_for(item, data), steps=steps, log=None, machine=machine)
