@@ -190,3 +190,16 @@ def test_the_paper_preset_runs_end_to_end_on_a_tiny_gpt2(tmp_path, monkeypatch):
     assert run["tuned"]["bleu_multi_ref"] is not None and run["n_eval_mrs"] == 8 and "beam search" in (run["decoding"] or "")
     assert (tmp_path / "out" / ER.FILENAME).is_file() and "Reproducing" in (tmp_path / "out" / "report.md").read_text()
     assert res["summary_table"]["columns"][0] == "seed"
+
+
+def test_three_seeds_that_agree_give_one_verdict_and_their_mean(tmp_path, monkeypatch):
+    from infinitune.bench import runner as BR
+    scores = {42: 66.0, 43: 67.0, 44: 68.0}
+
+    def bench(preset, *, seed, **kw):
+        return {"status": "ok", "seed": seed, "evaluation": {"n_eval_rows": 630, "tuned": {"bleu_multi_ref_official": {"value": scores[seed]}}, "base": {}}}
+    monkeypatch.setattr(BR, "run_preset", bench)
+    r = ER.run(tmp_path, tmp_path / "a", seeds=(42, 43, 44))
+    assert r["verdict"] == "CLOSE" and "Mean BLEU over 3 seeds 67.0 (lowest 66.0, highest 68.0)" in ER.render_report(r["runs"])
+    scores[43] = 69.0
+    assert ER.run(tmp_path, tmp_path / "b", seeds=(42, 43, 44))["verdict"] == "MIXED"

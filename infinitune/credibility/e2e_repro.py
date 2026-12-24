@@ -76,6 +76,9 @@ def render_report(runs: Sequence[Dict[str, Any]]) -> str:
     L += ["", f"Decoding: {runs[0].get('decoding')}. Scored on {runs[0].get('n_eval_mrs')} distinct meaning representations of the test split, each against all of its references."]
     if len([r for r in runs if r["status"] == "ok"]) < 3:
         L += ["", "Fewer than three seeds finished: this is a single-seed result and the seed-to-seed spread is unknown."]
+    else:
+        b = [r["tuned"]["bleu_multi_ref"] for r in runs if r["status"] == "ok"]
+        L += ["", f"Mean BLEU over {len(b)} seeds {sum(b) / len(b):.1f} (lowest {min(b):.1f}, highest {max(b):.1f}); the paper's {PAPER['bleu']} is a mean of 3 seeds. The verdict is given per seed; it is MIXED when the seeds disagree."]
     return "\n".join(L)
 
 
@@ -93,7 +96,7 @@ def run(root: Path, out_dir: Path, *, seeds: Sequence[int] = (42,), quick: bool 
                                                                                                                                                               "close_within": CLOSE_WITHIN}}, seed=seeds[0] if seeds else None)
     res["runs"] = runs
     ok = [r for r in runs if r["status"] == "ok"]
-    res["verdict"] = ok[0]["verdict"]["label"] if len(ok) == 1 else (("REPRODUCED" if all(r["verdict"]["label"] == "REPRODUCED" for r in ok) else "MIXED") if ok else "NOT RUN")
+    res["verdict"] = (ok[0]["verdict"]["label"] if len({r["verdict"]["label"] for r in ok}) == 1 else "MIXED") if ok else "NOT RUN"          # the seeds agree on one verdict, or they do not
     res["summary_table"] = {"columns": ["seed", "BLEU (multi-ref)", "paper BLEU", "verdict"], "rows": [[r["seed"], "-" if r["tuned"]["bleu_multi_ref"] is None else f"{r['tuned']['bleu_multi_ref']:.1f}", PAPER["bleu"], r["verdict"]["label"]] for r in runs]}
     K.write_result(out_dir, FILENAME, res, render_report(runs), status=K.STATUS_OK if ok else K.STATUS_ERROR, t0=t0)
     return res

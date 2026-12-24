@@ -572,7 +572,7 @@ def safely(fn: Callable[[], Any], default: Any) -> Any:
 
 
 def start(repo: str, *, only: Optional[Sequence[str]] = None, skip: Sequence[str] = (), root: Path = DEFAULT_ROOT, saves: Path = DEFAULT_SAVES, search: Sequence[str] = ("/content",), drive: Optional[str] = None,
-          env: Optional[Dict[str, str]] = None, disconnect_when_done: bool = False, **kw: Any) -> Dict[str, Any]:
+          env: Optional[Dict[str, str]] = None, disconnect_when_done: bool = False, e2e_seeds: Sequence[int] = (42,), **kw: Any) -> Dict[str, Any]:
     """Notebook entry point. Leaving steps out with ``only``/``skip`` hides them from this session; their progress is kept."""
     steps = S.all_steps()
     ids = [s.id for s in steps]
@@ -580,7 +580,7 @@ def start(repo: str, *, only: Optional[Sequence[str]] = None, skip: Sequence[str
     if wrong:
         raise RunAllStop(f"unknown step name(s) {wrong}. The names are: {', '.join(ids)}. Nothing was started.")
     steps = [s for s in steps if (not only or s.id in only) and s.id not in skip]
-    ra = RunAll(S.Ctx(root=Path(root), repo=Path(repo)), steps, saves=saves, search=[Path(p) for p in search], drive=Path(drive) if drive else None, env=env, **kw)
+    ra = RunAll(S.Ctx(root=Path(root), repo=Path(repo), e2e_seeds=tuple(e2e_seeds)), steps, saves=saves, search=[Path(p) for p in search], drive=Path(drive) if drive else None, env=env, **kw)
     st = ra.run()
     if disconnect_when_done and st["ended"] == "finished" and ra.confirmed and time.time() - ra.confirmed < 900:
         from google.colab import runtime                      # type: ignore

@@ -26,6 +26,8 @@ A step is `DONE` only when its result file says `ok`. An exit code alone is neve
 - **Finished steps of older code are checked again from their saved outputs.** If they set off an alarm, the headline is replaced by NOT VALID. This happens to `scale`. Nothing is run again for it.
 - **A step is rehearsed again when the code changed** since its check had a problem, also when the step itself has already run (`loadtest`).
 
+- **`E2E_SEEDS = [42, 43, 44]`** trains the LoRA paper reproduction three times, as the paper did (default: one seed). Choose before the first result is known, not after it.
+
 ## Failures it recognises
 
 | cause | what happens |

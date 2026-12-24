@@ -91,7 +91,7 @@ def test_the_page_is_a_valid_notebook_with_safe_defaults():
     for s in S.all_steps():
         assert f'"{s.id}"' in CELLS["settings"]
     for text in (inspect.getsource(M), CELLS["intro"]):                         # every setting a message tells the reader to change exists
-        for name in ("CONTINUE_OLD_RUN", "ALLOW_GPU_CHANGE", "USE_LATEST_CODE", "SAVE_TO_DRIVE", "SAMPLES_READ", "ACCEPTED_ALARMS"):
+        for name in ("CONTINUE_OLD_RUN", "ALLOW_GPU_CHANGE", "USE_LATEST_CODE", "SAVE_TO_DRIVE", "SAMPLES_READ", "ACCEPTED_ALARMS", "E2E_SEEDS"):
             assert name not in text or name in ns
 
 
@@ -106,9 +106,9 @@ def test_a_first_run_installs_once_and_hands_everything_over(colab):
     assert set(call) <= names, "the notebook passes something the runner does not know"
     assert Path(repo) == colab.content / "infinitune_code" and call["root"] == colab.content / "infinitune_run" and call["drive"] is None
     assert call["env"]["HF_HOME"].endswith("hf_cache") and call["env"]["INFINITUNE_CHECKPOINT_EVERY_S"] == "240" and call["env"]["CUDA_VISIBLE_DEVICES"]
-    assert "samples_read" not in call and "accepted_alarms" not in call         # a run that continues with older code gets nothing it does not know
-    ns = colab.run(SAMPLES_READ="abc123", ACCEPTED_ALARMS={"x/y": "read them"})
-    assert ns["run_all"].CALLS[-1]["samples_read"] == "abc123" and ns["run_all"].CALLS[-1]["accepted_alarms"] == {"x/y": "read them"}
+    assert not {"samples_read", "accepted_alarms", "e2e_seeds"} & set(call)         # a run that continues with older code gets nothing it does not know
+    ns = colab.run(SAMPLES_READ="abc123", ACCEPTED_ALARMS={"x/y": "read them"}, E2E_SEEDS=[42, 43, 44])
+    assert ns["run_all"].CALLS[-1]["samples_read"] == "abc123" and ns["run_all"].CALLS[-1]["accepted_alarms"] == {"x/y": "read them"} and ns["run_all"].CALLS[-1]["e2e_seeds"] == [42, 43, 44]
     assert colab.pips() == 2                                                    # Run all again: nothing is installed twice
 
 
