@@ -198,6 +198,101 @@ def test_a_fresh_run_of_a_revised_step_is_not_repeated_after_a_pause(tmp_path):
     assert "replaces" not in st["steps"]["a"] and not (tmp_path / "run/steps/a.rev1").exists()
 
 
+# ------------------------------------------------------------------------------------------------------------ alarms stop everything, and outputs are read first
+
+ALARM = "ALARM [gsm8k/base/two_scorers] two independent scorers disagree on 93 of 300 answers"
+
+
+def test_an_alarm_stops_the_whole_run_and_only_a_written_reason_gets_past_it(tmp_path):
+    ran = tmp_path / "ran"
+    code = (f"import json, os, sys, pathlib; open({str(ran)!r}, 'a').write('a'); ok = 'gsm8k/base/two_scorers' in json.loads(os.environ.get('INFINITUNE_ACCEPT_ALARMS', '{{}}'))\n"
+            f"pathlib.Path(sys.argv[1], 'r_result.json').write_text(json.dumps({{'status': 'ok'}} if ok else {{'status': 'alarm', 'reason': {ALARM!r}}}))")
+    s = [step("a", script(code), headline=lambda c, b: "+48 points"), step("b", script(f"open({str(ran)!r}, 'a').write('b')"), judge=lambda c, b, k, code: S.Verdict(S.DONE))]
+    ra = make(tmp_path, s)
+    st = ra.run()
+    assert status(st) == {"a": "alarm", "b": "pending"} and ran.read_text() == "a"                 # not retried, and the next step was not started
+    assert st["ended"].startswith("STOPPED") and "two independent scorers" in st["ended"] and 'ACCEPTED_ALARMS = {"gsm8k/base/two_scorers"' in st["ended"] and "headline" not in st["steps"]["a"]
+    with pytest.raises(M.RunAllStop, match="reason"):
+        make(tmp_path, s, accepted_alarms={"gsm8k/base/two_scorers": " "})
+    st = make(tmp_path, s, accepted_alarms={"gsm8k/base/two_scorers": "read all 93"}).run()
+    assert status(st) == {"a": "done", "b": "done"} and "read all 93" in (tmp_path / "run/SUMMARY.md").read_text()
+
+
+def test_an_alarm_in_one_part_or_in_a_crash_log_is_found_too(tmp_path):
+    part = step("a", script("pass"), judge=lambda c, b, k, code: S.Verdict(S.GAPS, f"gsm8k-qwen1.5b: before training: MeasurementStop: {ALARM}"))
+    assert status(make(tmp_path / "1", [part, ok_step("b")]).run()) == {"a": "alarm", "b": "pending"}
+    crash = step("a", script(f"raise RuntimeError({ALARM!r})"))
+    assert status(make(tmp_path / "2", [crash, ok_step("b")]).run()) == {"a": "alarm", "b": "pending"}
+    check = step("a", script(f"raise RuntimeError({ALARM!r})"), check_min=1)
+    ra = make(tmp_path / "3", [ok_step("b"), check])
+    assert status(ra.run()) == {"b": "pending", "a": "alarm"}                                     # an alarm in a small check stops before any long run
+
+
+def test_long_runs_wait_until_the_outputs_were_read(tmp_path):
+    ran = tmp_path / "ran"
+    def ph(ctx, base, check):
+        body = f"open({str(ran)!r}, 'a').write({'c' if check else 'R'!r}); import pathlib, sys; p = pathlib.Path(sys.argv[1]) / 'bench' / 'x_quick'; p.mkdir(parents=True, exist_ok=True); (p / 'SAMPLES.md').write_text('the model wrote: 52'); (pathlib.Path(sys.argv[1]) / 'r_result.json').write_text('{{\"status\": \"ok\"}}')"
+        return [S.Phase("run", [sys.executable, "-c", body.replace("{{", "{").replace("}}", "}"), str(base)])]
+    s = [step("a", ph, check_min=1)]
+    st = make(tmp_path, s).run()
+    page = (tmp_path / "run/READ_ME_FIRST.md").read_text()
+    code = re.search(r'SAMPLES_READ = "(\w{6})"', page).group(1)
+    assert ran.read_text() == "c" and status(st) == {"a": "pending"} and code in st["ended"] and "the model wrote: 52" in page
+    assert {"READ_ME_FIRST.md", "samples/a__x_quick.md"} <= {p.relative_to(tmp_path / "run").as_posix() for p in Z.select(tmp_path / "run", set())}
+    assert make(tmp_path, s, samples_read="000000").run()["steps"]["a"]["status"] == "pending" and ran.read_text() == "c"      # a wrong code is no reading, and the check is not repeated
+    assert make(tmp_path, s, samples_read=code).run()["steps"]["a"]["status"] == "done" and ran.read_text() == "cR"
+    assert make(tmp_path, s).run()["ended"] == "finished"
+
+
+def test_without_the_stop_for_reading_the_run_goes_on_and_says_that_nobody_read_the_outputs(tmp_path):
+    def ph(ctx, base, check):
+        body = "import pathlib, sys; b = pathlib.Path(sys.argv[1]); p = b / 'bench' / 'x_quick'; p.mkdir(parents=True, exist_ok=True); (p / 'SAMPLES.md').write_text('the model wrote: 52'); (b / 'r_result.json').write_text('{\"status\": \"ok\"}')"
+        return [S.Phase("run", [sys.executable, "-c", body, str(base)])]
+    ra = make(tmp_path, [step("a", ph, check_min=1), ok_step("b")], stop_to_read=False)
+    st = ra.run()
+    text = (tmp_path / "run/SUMMARY.md").read_text()
+    assert status(st) == {"a": "done", "b": "done"} and st["ended"] == "finished" and "the model wrote: 52" in "\n".join(ra.said)
+    assert "nobody read these outputs" in text and "a__x_quick.md" in text and (tmp_path / "run/samples/a__x_quick.md").is_file()
+
+
+@pytest.mark.parametrize("ended,answers,gone", [("finished", [True], 1), ("STOPPED: an alarm went off in a", [True], 1), ("finished", [False, False, True], 1), ("finished", [False] * 11, 0),
+                                                ("PAUSED. Press Run all", [True], 0), ("STOPPED by a bug in the run-all code", [True], 0)])
+def test_the_gpu_is_given_back_only_when_the_last_file_has_arrived(tmp_path, monkeypatch, ended, answers, gone):
+    import types
+    calls, answers = [], list(answers)
+    colab = types.ModuleType("google.colab"); colab.runtime = types.SimpleNamespace(unassign=lambda: calls.append(1))
+    monkeypatch.setitem(sys.modules, "google", types.ModuleType("google")); monkeypatch.setitem(sys.modules, "google.colab", colab)
+    monkeypatch.setattr(M.time, "sleep", lambda s: None)
+
+    def run(self):
+        self.confirmed = time.time() - 60                                    # an earlier file arrived; that alone is not enough
+        self.final_sent = answers.pop(0)
+        return {"ended": ended}
+
+    def save(self, **kw):
+        if answers.pop(0):
+            self.confirmed = time.time() + 1
+    monkeypatch.setattr(M.RunAll, "run", run); monkeypatch.setattr(M.RunAll, "save", save)
+    M.start(str(REPO), root=tmp_path / "run", saves=tmp_path / "saves", search=[], disconnect_when_done=True)
+    assert len(calls) == gone
+
+
+def test_a_finished_result_of_older_code_is_checked_again_and_loses_its_headline(tmp_path):
+    assert make(tmp_path, [ok_step("a", headline=lambda c, b: "+48 points"), ok_step("b")]).run()["steps"]["a"]["headline"] == "+48 points"
+    st = make(tmp_path, [ok_step("a", recheck=lambda c, b: [f"gsm8k-qwen1.5b: {ALARM}"]), ok_step("b"), ok_step("c")]).run()
+    text = (tmp_path / "run/SUMMARY.md").read_text()
+    assert status(st) == {"a": "done", "b": "done", "c": "done"} and "+48" not in text and "NOT VALID" in text and "two independent scorers" in text
+
+
+def test_a_step_is_rehearsed_again_when_the_code_changed_after_it_ran(tmp_path):
+    n = tmp_path / "n"
+    s = [step("a", lambda c, b, check: [S.Phase("run", [sys.executable, "-c", f"open({str(n)!r}, 'a').write({'c' if check else 'R'!r})"])], check_min=1,
+              judge=lambda c, b, check, code: S.Verdict(S.GAPS, "no vllm", False, True))]
+    make(tmp_path, s).run()
+    make(tmp_path, s, commit="d" * 40).run()
+    assert n.read_text() == "cRcR"
+
+
 # ------------------------------------------------------------------------------------------------------------ pause and resume
 
 def _interrupt_when(cond, timeout=30):

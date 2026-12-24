@@ -10,6 +10,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 
+from infinitune.bench.guards import check_rows
 from infinitune.bench.presets import Preset
 from infinitune.eval.metrics import compute_metric
 
@@ -82,10 +83,12 @@ def _hf(names, split: str, config: Optional[str] = None):
     for name in ([names] if isinstance(names, str) else list(names)):
         try:
             ds = load_dataset(name, config, split=split) if config else load_dataset(name, split=split)
-            print(f"[bench] dataset {name!r} split {split!r}: {len(ds)} rows", flush=True)
-            return ds
         except Exception as exc:                                    # noqa: BLE001 - try the next id, report all at the end
             tried.append(f"{name}: {type(exc).__name__}: {str(exc)[:200]}")
+            continue
+        print(f"[bench] dataset {name!r} split {split!r}: {len(ds)} rows", flush=True)
+        check_rows(name, split, len(ds))                            # another version of the data stops the run here; the next id is not tried
+        return ds
     raise RuntimeError("could not load dataset split %r; tried -> %s" % (split, " | ".join(tried)))
 
 
@@ -119,6 +122,7 @@ def _e2e_original(split: str, tries: int = 4) -> List[Dict[str, Any]]:
         raise RuntimeError(f"{name} is not the expected file (sha256 {got[:12]}, expected {want[:12]})")
     rows = [{"meaning_representation": r["mr"], "target": r["ref"], "references": [r["ref"]]} for r in csv.DictReader(io.StringIO(data.decode("utf-8-sig"), newline=""))]
     print(f"[bench] original E2E challenge data, split {split!r}: {len(rows)} pairs, {len({r['meaning_representation'] for r in rows})} distinct inputs", flush=True)
+    check_rows("E2E original", split, len(rows))
     return rows
 
 
@@ -126,7 +130,10 @@ def _e2e(split: str) -> List[Dict[str, Any]]:
     import pyarrow.parquet as pq
     from huggingface_hub import hf_hub_download
     f = hf_hub_download("GEM/e2e_nlg", f"default/{split}/0000.parquet", repo_type="dataset", revision="refs/convert/parquet")
-    return pq.read_table(f).to_pylist()
+    rows = pq.read_table(f).to_pylist()
+    print(f"[bench] cleaned E2E corpus (GEM/e2e_nlg), split {split!r}: {len(rows)} rows", flush=True)
+    check_rows("GEM/e2e_nlg (cleaned)", split, len(rows))
+    return rows
 
 
 def _take(rows: Sequence[Any], n: int, seed: int) -> List[Any]:
@@ -254,6 +261,17 @@ def e2e_unique_mr_rows(rows: Sequence[Dict[str, Any]], n_eval: int = 0, eval_see
     return [{"prompt": f"Meaning representation: {mr}\nDescription:", "mr": mr, "refs": list(by_mr[mr])} for mr in mrs]
 
 
+def official_bleu(rows, outputs) -> Optional[float]:
+    """Multi-reference BLEU as the official E2E scorer (github.com/tuetschek/e2e-metrics, NIST mteval) computes it: upper and lower case are ignored, and a row with fewer references is not padded.
+    Compared with that scorer on 2026-12-24 for eight systems of the 2017 challenge: equal within 0.02 points. None when sacrebleu is missing."""
+    try:
+        import sacrebleu
+    except ImportError:
+        return None
+    k = max(len(x["refs"]) for x in rows)
+    return sacrebleu.corpus_bleu(list(outputs), [[x["refs"][j] if j < len(x["refs"]) else None for x in rows] for j in range(k)], lowercase=True).score
+
+
 def score_e2e(rows, outputs):
     first = [{"label": x["refs"][0], "prediction": o} for x, o in zip(rows, outputs)]
     metrics = {"bleu_single_ref": _m("bleu", first, bootstrap_draws=200), "rouge_l": _m("rouge_l", first, bootstrap_draws=200), "chrf": _m("chrf", first, bootstrap_draws=200)}
@@ -270,6 +288,9 @@ def score_e2e(rows, outputs):
         metrics["bleu_multi_ref_sacrebleu"] = {"status": "ok", "value": sacrebleu.corpus_bleu(list(outputs), refs).score, "ci95": None, "reason": None}
     except Exception as exc:                                          # noqa: BLE001
         metrics["bleu_multi_ref_sacrebleu"] = {"status": "not_run", "value": None, "ci95": None, "reason": f"sacrebleu unavailable: {type(exc).__name__}"}
+    official = official_bleu(rows, outputs)
+    metrics["bleu_multi_ref_official"] = {"status": "ok" if official is not None else "not_run", "value": official, "ci95": None, "reason": None if official is not None else "sacrebleu unavailable",
+                                          "note": "case ignored, as the official E2E scorer does; use this one for any comparison with a published E2E score"}
     per_row = []
     best = []
     for x, r, o in zip(rows, first, outputs):

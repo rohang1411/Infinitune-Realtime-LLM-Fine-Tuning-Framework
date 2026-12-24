@@ -54,7 +54,7 @@ def test_run_passes_the_design_to_the_runner_and_writes_the_files(tmp_path, monk
     res = C.run(tmp_path, runner=_stub_runner({"imdb-distilgpt2": GOOD, "yelp-distilgpt2": GOOD}, calls=calls))
     assert res["status"] == "ok" and all(v["met"] for v in res["rules"].values())
     imdb, yelp = calls
-    assert imdb["margin"] == 0.03 and imdb["eval_seed"] == 2026 and imdb["seed"] == 7 and imdb["n_eval"] == 1000 and imdb["reps"] == 10 and imdb["exclude_eval_rows"] == [{"input": "seen before", "label": "positive"}]
+    assert imdb["margin"] == 0.03 and imdb["eval_seed"] == 2026 and imdb["seed"] == 7 and imdb["n_eval"] == 2000 and imdb["min_first_score"] == 0.75 and imdb["reps"] == 10 and imdb["exclude_eval_rows"] == [{"input": "seen before", "label": "positive"}]
     assert yelp["preset_id"] == "yelp-distilgpt2" and yelp["exclude_eval_rows"] is None and yelp["max_pool_rows"] > imdb["max_pool_rows"]
     assert [lv["id"] for lv in res["config"]["levels"]] == ["clean", "flip2", "flip5", "flip10", "flip15", "flip25", "flip40"]
     assert (tmp_path / C.FILENAME).is_file() and "Pass rules" in (tmp_path / "report.md").read_text() and res["summary_table"]["rows"]
@@ -106,3 +106,21 @@ def test_the_real_cycle_runner_takes_a_new_preset_unseen_eval_rows_and_a_pool_ca
     assert res["config"]["eval_rows_removed_as_seen_before"] == 2                 # the two earlier reviews were in the loader's evaluation rows and were dropped
     assert res["cycles"][0]["cycle"] == "v1" and res["cycles"][0]["status"] == "ok"        # the toy model is too small to learn in 20 steps, so v1 may be refused: the plumbing is what is checked here
     assert res["status"] in ("ok", "error") and (res["status"] == "error") == (not res["cycles"][0]["promoted"])
+
+
+def test_a_first_model_that_does_not_work_stops_the_study_instead_of_becoming_the_yardstick(tmp_path, monkeypatch):
+    """It is promoted, because it beats an untuned model that scores 0; that says nothing."""
+    from types import SimpleNamespace as NS
+    from infinitune.bench import guards as GD
+    monkeypatch.setattr(C, "previous_trusted_rows", lambda loaders=None: [])
+    ran = []
+
+    def cycle(store, registry, cfg, *, records, eval_records, **k):
+        ran.append(len(records))
+        n = len(eval_records)
+        good = int(0.6 * n)
+        return NS(ok=True, promoted=True, reason="", run_id=None, version="v1", incumbent="base", candidate_score=good / n, incumbent_score=0.0, decision=NS(promote=True, delta=0.6, ci95=[0.5, 0.7], p_value=0.0, n=n, reasons=[]),
+                  eval_sha="x", candidate_scores=[1.0] * good + [0.0] * (n - good), incumbent_scores=[0.0] * n)
+    monkeypatch.setattr("infinitune.train.cycle.run_cycle", cycle)
+    res = C.run(tmp_path, datasets=("yelp", "imdb"), loaders={"yelp": _yelp_like, "imdb": _yelp_like}, steps=2, n_eval=200, device="cpu", precision="fp32")
+    assert res["status"] == GD.STATUS_ALARM and "gate/first_model" in res["error"] and len(ran) == 1 and not res["curves"]       # no damaged cycle, and not the other dataset

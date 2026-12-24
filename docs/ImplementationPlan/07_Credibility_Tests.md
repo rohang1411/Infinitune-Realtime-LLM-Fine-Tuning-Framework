@@ -46,13 +46,20 @@ Deviations that stay (listed in every report): batch 16 not 8, fused `c_attn` ad
 sacreBLEU instead of the official toolkit, project ROUGE-L, no NIST/METEOR/CIDEr.
 **Correction (2026-12-24):** the first GPU run (BLEU 40.2, "NOT REPRODUCED") trained and scored on `GEM/e2e_nlg`, the cleaned corpus (33,525 training pairs, other test inputs, about 2.5 references each),
 not on the data of the paper (42,061 pairs, 630 inputs, about 7.4 references each). BLEU is not comparable across the two (Dušek et al. 2019, arXiv 1911.03905), so that result says nothing about the reproduction.
-The data was corrected after seeing that number; recipe, decoding and rules are unchanged, and the new result counts whatever it is. Our BLEU has not been compared with the official scoring script. Run one seed first; `E2E_REPRO_SEEDS = [42, 43, 44]` for the spread.
+The data was corrected after seeing that number; recipe, decoding and rules are unchanged, and the new result counts whatever it is. 
+**Scorer change (2026-12-24, after the invalid run and before the run on the right data):** the verdict now uses BLEU with upper and lower case ignored, as the official scorer does. Compared with that scorer on eight systems of the 2017 challenge it is equal
+within 0.02 points (TGen baseline 65.93; published 65.93); the earlier case-sensitive number was 1 to 4 points too low (TGen 62.1). The change can only raise our score, so the case-sensitive number is printed beside it. The limits of 2 and 5 points are the same.
+More deviations now listed in the report: the last checkpoint of one seed is scored (paper: best epoch of each run on validation, mean of 3 seeds), warm-up 657 steps instead of 500, up to 80 new tokens instead of 64, length penalty 0.8 as in the authors' README (the paper's table says 0.9).
+Run one seed first; `E2E_REPRO_SEEDS = [42, 43, 44]` for the spread.
 
 ## Test 4: gate operating curve (`cred-gate-curve`)
 
-`infinitune/credibility/gate_curve.py`: margin 0.03, damage 0, 2, 5, 10, 15, 25, 40% of labels flipped, 10 cycles per level, 1,000 trusted rows drawn with a new seed with every earlier trusted
+`infinitune/credibility/gate_curve.py`: margin 0.03, damage 0, 2, 5, 10, 15, 25, 40% of labels flipped, 10 cycles per level, 2,000 trusted rows (1,000 until 2026-12-24) drawn with a new seed with every earlier trusted
 review removed (IMDb), and Yelp polarity as a second dataset. Rules: R1 clean promote rate at least 0.80 on both datasets; R2 no promotion at 25% or 40%; R3 the promote rate never rises by more
 than 0.20 between consecutive levels; R4 the 50% crossing exists and lies between 2% and 25%. New preset `yelp-distilgpt2` (not part of any benchmark campaign).
+**Changed on 2026-12-24, before any result existed:** 2,000 trusted rows instead of 1,000. In the earlier studies an undamaged update scored 0.9 points lower than the first model on average. With 1,000 rows the gate would refuse such an update often enough that R1
+fails by chance in about one of five studies (simulated from the saved scores); with 2,000 rows that is below 1%. Margin, damage levels, cycles and rules are unchanged. The study now also stops if the first model is not a working sentiment model. All cycles of a dataset share one
+first model and one set of trusted rows, so the intervals in the report are narrower than the truth.
 
 ## Test 2: baselines and scorer calibration (`cred-baselines`, `cred-gsm8k`)
 
@@ -107,6 +114,9 @@ anchor, 0.169 of the fresh pool, ratio 2.4, below the required 3. The GPU experi
 The rule has a flaw that I noticed only after seeing this number: it compares the anchor with the whole fresh POOL (2012 to 2017, old era included), while the gate scores only the newest rows of that pool. At the
 four damaged checks TRAVEL is 8.4%, 8.5%, 3.1% and 2.8% of that window, 4.9 to 15 times less than in the anchor. The verdict is not changed after the fact. A corrected test would need a new rule written down
 first, and new seeds; no model has been trained on this design, so that is still possible. It would show protection of old knowledge only: TRAVEL is 2.5% to 4.2% of the headlines in the next six months.
+
+**Load test, changed on 2026-12-24 before its vLLM half has ever run:** each level now measures about 100 requests (the first PEFT run judged 0.25 req/s by 9 requests), the sweep starts at 1 req/s and goes lower only if that fails, and an engine whose single request on an idle server
+is slower than the limit is reported as "not possible at this limit". The PEFT engine answers streamed requests one at a time, so PEFT against vLLM shows sequential against batched serving; its token rate counted pieces of the stream (106 of 128 tokens), so 10.9 tokens/s was about 17% too low.
 
 **Test 9, serving while adapters swap** (`infinitune/serve/swap_load.py`, swap phase of `bench loadtest`). After the QPS sweep, the vLLM backend keeps a steady load at half the highest
 QPS that met the SLO while a new runtime LoRA adapter is loaded every 10 s and the oldest unloaded (120 s). Rules: S1 no failed request; S2 p95 latency during swap windows at most 1.10

@@ -41,6 +41,10 @@ def colab(tmp_path, monkeypatch):
     (origin / "infinitune" / "__init__.py").write_text("")
     (pkg / "__init__.py").write_text("")
     commits = []
+    (origin / "infinitune" / "bench").mkdir()
+    git(origin, "commit", "-q", "--allow-empty", "-m", "before the corrections of 2026-12-24")
+    before = git(origin, "rev-parse", "HEAD")
+    (origin / "infinitune" / "bench" / "guards.py").write_text("")
     for v in ("one", "second"):               # different lengths: Python re-uses compiled files of the same size and second
         (pkg / "main.py").write_text(STUB.format(v=v))
         git(origin, "add", "-A")
@@ -69,7 +73,7 @@ def colab(tmp_path, monkeypatch):
         exec(compile(CELLS["run"], "run", "exec"), ns)
         return ns
 
-    yield type("Colab", (), dict(run=staticmethod(run), content=content, commits=commits, tmp=tmp_path, pips=staticmethod(lambda: sum(" install " in f" {x} " for x in (tmp_path / "pip.log").read_text().splitlines()))))
+    yield type("Colab", (), dict(run=staticmethod(run), content=content, commits=commits, before=before, tmp=tmp_path, pips=staticmethod(lambda: sum(" install " in f" {x} " for x in (tmp_path / "pip.log").read_text().splitlines()))))
     for m in [m for m in sys.modules if m == "infinitune" or m.startswith("infinitune.")]:
         del sys.modules[m]
     sys.modules.update(saved_mods)
@@ -86,12 +90,13 @@ def test_the_page_is_a_valid_notebook_with_safe_defaults():
     assert nb["nbformat"] == 4 and nb["metadata"]["colab"]["gpuType"] == "L4" and all(not c.get("outputs") for c in nb["cells"])
     ns = {}
     exec(CELLS["settings"], ns)
-    assert ns["SAVE_TO_DRIVE"] is False and ns["USE_LATEST_CODE"] is False and ns["ALLOW_GPU_CHANGE"] is False and ns["ONLY"] == [] and ns["SKIP"] == [] and ns["REPO_BRANCH"] == "main"
+    assert ns["SAVE_TO_DRIVE"] is False and ns["USE_LATEST_CODE"] is False and ns["ALLOW_GPU_CHANGE"] is False and ns["ONLY"] == ["gate_curve", "e2e_repro", "loadtest"] and ns["SKIP"] == [] and ns["REPO_BRANCH"] == "main" and ns["SAMPLES_READ"] == "" and ns["ACCEPTED_ALARMS"] == {}
+    assert ns["CONTINUE_OLD_RUN"] is False and ns["STOP_TO_READ"] is False and ns["E2E_SEEDS"] == [42, 43, 44] and ns["DISCONNECT_WHEN_DONE"] is True          # one click is enough
     assert Z.PREFIX in CELLS["setup"] and Z.MANIFEST in CELLS["setup"]
     for s in S.all_steps():
         assert f'"{s.id}"' in CELLS["settings"]
     for text in (inspect.getsource(M), CELLS["intro"]):                         # every setting a message tells the reader to change exists
-        for name in ("CONTINUE_OLD_RUN", "ALLOW_GPU_CHANGE", "USE_LATEST_CODE", "SAVE_TO_DRIVE"):
+        for name in ("CONTINUE_OLD_RUN", "ALLOW_GPU_CHANGE", "USE_LATEST_CODE", "SAVE_TO_DRIVE", "SAMPLES_READ", "ACCEPTED_ALARMS", "E2E_SEEDS"):
             assert name not in text or name in ns
 
 
@@ -106,7 +111,9 @@ def test_a_first_run_installs_once_and_hands_everything_over(colab):
     assert set(call) <= names, "the notebook passes something the runner does not know"
     assert Path(repo) == colab.content / "infinitune_code" and call["root"] == colab.content / "infinitune_run" and call["drive"] is None
     assert call["env"]["HF_HOME"].endswith("hf_cache") and call["env"]["INFINITUNE_CHECKPOINT_EVERY_S"] == "240" and call["env"]["CUDA_VISIBLE_DEVICES"]
-    colab.run()
+    assert call["only"] == ["gate_curve", "e2e_repro", "loadtest"] and call["e2e_seeds"] == [42, 43, 44] and call["stop_to_read"] is False and call["disconnect_when_done"] is True and call["accepted_alarms"] == {}
+    ns = colab.run(SAMPLES_READ="abc123", ACCEPTED_ALARMS={"x/y": "read them"}, E2E_SEEDS=[42])
+    assert ns["run_all"].CALLS[-1]["samples_read"] == "abc123" and ns["run_all"].CALLS[-1]["accepted_alarms"] == {"x/y": "read them"} and ns["run_all"].CALLS[-1]["e2e_seeds"] == [42]
     assert colab.pips() == 2                                                    # Run all again: nothing is installed twice
 
 
@@ -121,6 +128,12 @@ def test_a_continued_run_keeps_its_code_version(colab):
     (colab.content / "infinitune_run").mkdir()
     (colab.content / "infinitune_run" / "state.json").write_text(json.dumps({"commit": new}))
     assert colab.run()["STATE"]["version"] == "second"                             # the run on this machine outranks any zip
+
+
+@linux
+def test_a_run_from_before_the_corrections_gets_the_newest_code_by_itself(colab, capsys):
+    progress_zip(colab.content, colab.before, 1.0, "20261224_093732_9of10")
+    assert colab.run()["STATE"]["version"] == "second" and "from before the corrections" in capsys.readouterr().out
 
 
 @linux

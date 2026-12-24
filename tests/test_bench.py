@@ -130,11 +130,11 @@ def test_a_full_tiny_classification_run_scores_tuned_against_base_and_resumes_fr
     assert ev["base"]["off_format_rate"]["value"] == 1.0                      # the untuned model never answers with a label word
     assert ev["tuned"]["off_format_rate"]["value"] < 0.2                       # fine-tuning teaches the answer format; 30 quick steps do not guarantee accuracy
     assert ev["tuned"]["accuracy"]["value"] > ev["base"]["accuracy"]["value"]
-    pc = ev["paired_comparison"]
-    assert pc["delta_tuned_minus_base"] > 0.2 and pc["ci95"][0] > 0 and pc["mcnemar_exact_p_two_sided"] < 0.01
+    assert ev["paired_comparison"] is None and "formatting" in ev["base_not_a_result"]       # a model that never writes a label is not a baseline, so nothing is compared with it
     assert res["steps"]["train"]["last_loss"] < res["steps"]["train"]["first_loss"] and res["steps"]["fit_check"]["predicted_peak_gb"] > 0
     out = tmp_path / "bench" / "imdb-distilgpt2_quick"
     assert (out / "result.json").is_file() and "QUICK smoke run: not a result" in (out / "report.md").read_text(encoding="utf-8")
+    assert "NOT A RESULT" in (out / "report.md").read_text(encoding="utf-8") and res["baseline"]["scored_before_training"] and (out / "SAMPLES.md").is_file() and res["guards"]["on"] is False
     again = runner.run_preset("imdb-distilgpt2", root=tmp_path, quick=True, loaders={"imdb": _imdb_like}, tokenizer_override=tok)
     assert again["run_id"] == res["run_id"] and again["wall_seconds"] == res["wall_seconds"]      # reused, not retrained
     # everything needed to say "this exact config gave this result" is in the result
@@ -199,9 +199,9 @@ def test_dataset_loader_falls_back_to_the_second_id_and_reports_every_failed_id(
         calls.append(name)
         if name == "stanfordnlp/imdb":
             raise ValueError("Invalid HF URI")                   # what a new client says about a bare id, mirrored for the namespaced one here
-        return [1, 2, 3]
+        return list(range(25000))                                # the published size: any other is refused
     monkeypatch.setattr(datasets, "load_dataset", fake_load)
-    assert T._hf(T.IMDB_IDS, "train") == [1, 2, 3] and calls == ["stanfordnlp/imdb", "imdb"]
+    assert len(T._hf(T.IMDB_IDS, "train")) == 25000 and calls == ["stanfordnlp/imdb", "imdb"]
     monkeypatch.setattr(datasets, "load_dataset", lambda name, *a, **k: (_ for _ in ()).throw(ValueError("nope " + name)))
     with pytest.raises(RuntimeError) as ei:
         T._hf(T.IMDB_IDS, "test")

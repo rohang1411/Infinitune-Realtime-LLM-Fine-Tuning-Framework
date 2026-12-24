@@ -25,7 +25,7 @@ import time
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence
 
-from infinitune.bench import tasks as T
+from infinitune.bench import guards as GD, tasks as T
 from infinitune.credibility.common import fmt, md_table, new_result, wilson, write_result
 
 KIND = "gsm8k_calibration"
@@ -204,6 +204,7 @@ def run(out_dir: Path, *, model: str = "Qwen/Qwen2.5-0.5B", k: int = 4, limit: O
         scores = score_outputs(gen["outputs"], golds, subset=subset, max_new_tokens=max_new_tokens, tok_len=gen.get("tok_len"))
         res["project_side"] = {"scores": scores, "few_shot": gen.get("few_shot"), "prefix_tokens": gen.get("prefix_tokens"), "device": gen.get("device"), "samples": [{"gold": g, "output": o[:400]} for g, o in list(zip(golds, gen["outputs"]))[:8]]}
         (out_dir / "project_outputs.jsonl").write_text("".join(json.dumps({"i": i, "gold": g, "output": o}) + "\n" for i, (g, o) in enumerate(zip(golds, gen["outputs"]))), encoding="utf-8")
+        GD.write_samples(out_dir / GD.SAMPLES, f"{model}, untuned with {k} examples", rows, {f"untuned with {k} examples": {"raw_outputs": gen["outputs"], "per_row": [float(project_extract(o) == _norm(g)) for o, g in zip(gen["outputs"], golds)]}})
         if skip_harness:
             res["not_run"]["lm_eval"] = "skipped (--skip-harness): the comparison below is against the published figure only, which is context and not a pass or fail"
         else:

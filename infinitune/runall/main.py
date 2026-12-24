@@ -6,6 +6,8 @@ from __future__ import annotations
 
 import contextlib
 import json
+import os
+import re
 import shutil
 import signal
 import subprocess
@@ -16,13 +18,15 @@ from pathlib import Path
 from typing import Any, Callable, Dict, Iterator, Optional, Sequence, Set
 
 from infinitune.fsio import atomic_write_text, read_json
+from infinitune.bench.guards import ACCEPT_ENV, MARK, SAMPLES, samples_code
 from infinitune.runall import browser, diagnose as D, process as P, snapshot as Z, steps as S
 
 STATE_VERSION = 1
 PENDING, RUNNING, BLOCKED, WAITING = "pending", "running", "blocked", "waiting"
 FINISHED = (S.DONE, S.GAPS, S.BUDGET)
-WORDS = {S.DONE: "DONE", S.GAPS: "DONE, one part missing", S.BUDGET: "STOPPED at the GPU-hours ceiling", S.FAILED: "FAILED", PENDING: "not started", RUNNING: "interrupted", BLOCKED: "NOT RUN (its small check failed)",
+WORDS = {S.DONE: "DONE", S.GAPS: "DONE, one part missing", S.BUDGET: "STOPPED at the GPU-hours ceiling", S.FAILED: "FAILED", S.ALARM: "STOPPED BY AN ALARM", PENDING: "not started", RUNNING: "interrupted", BLOCKED: "NOT RUN (its small check failed)",
          WAITING: "NOT RUN (needs an earlier step)"}
+ALARM_LINE = re.compile(re.escape(MARK) + r" \[[^\]\n]+\][^\n]*")
 BACKOFF_S = (60, 120, 300, 600, 1200)
 MAX_ATTEMPTS = 12
 DEFAULT_ROOT = Path("/content/infinitune_run")
@@ -77,12 +81,18 @@ class RunAll:
     def __init__(self, ctx: S.Ctx, steps: Sequence[S.Step], *, saves: Path, search: Sequence[Path], drive: Optional[Path] = None, send: Optional[Callable[[Path], bool]] = browser.send,
                  save_every_s: float = 300.0, download_every_s: float = 600.0, session_h: Optional[float] = None, allow_gpu_change: bool = False, run_checks: bool = True, retry_partial: bool = False,
                  must_resume: bool = False, gpu: Callable[[], Optional[str]] = gpu_name, need_gpu: bool = True, commit: Optional[str] = None, env: Optional[Dict[str, str]] = None,
-                 tick_s: float = 30.0, backoff_s: Sequence[float] = BACKOFF_S, hang_quiet_s: float = 1200.0, say: Callable[[str], None] = lambda m: print(m, flush=True)) -> None:
+                 tick_s: float = 30.0, backoff_s: Sequence[float] = BACKOFF_S, hang_quiet_s: float = 1200.0, samples_read: str = "", stop_to_read: bool = True, accepted_alarms: Optional[Dict[str, str]] = None, say: Callable[[str], None] = lambda m: print(m, flush=True)) -> None:
         self.ctx, self.steps, self.saves, self.search, self.drive, self.send = ctx, list(steps), Path(saves), [Path(p) for p in search], drive, send
         self.save_every_s, self.download_every_s, self.allow_gpu_change, self.run_checks_first = save_every_s, download_every_s, allow_gpu_change, run_checks
         self.retry_partial, self.must_resume, self.gpu, self.need_gpu, self.env = retry_partial, must_resume, gpu, need_gpu, env
         self.commit = commit or git_commit(ctx.repo)
         self.tick_s, self.backoff_s, self.hang_quiet_s, self.say = tick_s, tuple(backoff_s), hang_quiet_s, say
+        self.stop_to_read = stop_to_read
+        self.samples_read, self.accepted = samples_read.strip().lower(), {str(k): str(v).strip() for k, v in (accepted_alarms or {}).items()}
+        if any(not v for v in self.accepted.values()):
+            raise RunAllStop("every entry of ACCEPTED_ALARMS needs the reason why that number can be trusted after all. Nothing was started.")
+        if self.accepted:
+            self.env = {**(env if env is not None else os.environ), ACCEPT_ENV: json.dumps(self.accepted)}
         self.t0 = time.time()
         self.deadline = self.t0 + session_h * 3600 if session_h else None
         self.st: Dict[str, Any] = {}
@@ -90,6 +100,7 @@ class RunAll:
         self.last_beat = time.time()
         self.confirmed: Optional[float] = None               # when a copy last left this machine (browser confirmed, or written to Drive)
         self.confirmed_mark = ""
+        self.final_sent = False                              # the zip made after the last step is confirmed off this machine, not only an earlier one
         self.warned_no_copy = False
         self.now = ""                                         # what is running, for the heartbeat
         self.current: Optional[tuple] = None                  # (record, seconds of earlier attempts, start) of the step that is running
@@ -135,7 +146,7 @@ class RunAll:
             r = self.rec(s.id)
             if r["status"] == RUNNING:
                 r["reason"] = "it was running when the machine or the notebook stopped; it continues from its last save"
-            if r["status"] in (RUNNING, S.FAILED, BLOCKED, WAITING) or (self.retry_partial and r["status"] == S.GAPS):
+            if r["status"] in (RUNNING, S.FAILED, S.ALARM, BLOCKED, WAITING) or (self.retry_partial and r["status"] == S.GAPS):
                 r["status"] = PENDING
                 r["attempts"] = 0
         if self.st["commit"] != self.commit:
@@ -147,6 +158,21 @@ class RunAll:
             self.st["commit"] = self.commit
         for s in self.steps:
             self._set_aside_if_invalid(s)
+            self._recheck(s)
+        for code, why in self.accepted.items():
+            if (self.st.get("accepted_alarms") or {}).get(code) != why:
+                self.st.setdefault("accepted_alarms", {})[code] = why
+                self.event(f"the alarm '{code}' was accepted by hand. Reason given: {why}")
+
+    def _recheck(self, s: S.Step) -> None:
+        """A finished result of older code can hold a number that today's alarms would have stopped. It stays on disk, but it is marked and its headline is taken away. It does not block other steps."""
+        r = self.st["steps"].get(s.id) or {}
+        if r.get("status") not in FINISHED or r.get("not_valid"):
+            return
+        found = safely(lambda: s.recheck(self.ctx, self.ctx.base(s.id)), [])
+        if found:
+            r.update(not_valid=found, headline="NOT VALID, do not quote (see below)")
+            self.event(f"{s.id} is finished, but its saved outputs set off {len(found)} alarm(s), so its result is marked NOT VALID. First: {found[0]}")
 
     def _set_aside_if_invalid(self, s: S.Step) -> None:
         """A result made by a version of the step that had a defect in the test itself is kept beside the new one, and the step runs again."""
@@ -234,6 +260,10 @@ class RunAll:
         base.mkdir(parents=True, exist_ok=True)
         log = self.ctx.root / "logs" / f"{'check_' if check else ''}{step.id}.log"
         phases = step.phases(self.ctx, base, check)
+
+        def alarm(*texts: str) -> Optional[S.Verdict]:
+            hits = [m for t in texts for m in ALARM_LINE.findall(t or "")]
+            return S.Verdict(S.ALARM, hits[0], False, True) if hits else None
         limit = time.time() + (5400 if check else step.timeout_h * 3600)
         r = P.ProcResult(0, "exit", "", 0.0)
         for i, ph in enumerate(phases):
@@ -246,12 +276,16 @@ class RunAll:
                 r = P.ProcResult(0, "exit", r.tail, r.seconds)
                 continue
             if r.why != "exit" or (bad and i < len(phases) - 1):
+                if alarm(r.tail):
+                    return alarm(r.tail), None
                 v = S.Verdict(S.FAILED)
                 return v, D.diagnose(r.code, r.why, r.tail)
         try:
             v = step.judge(self.ctx, base, check, r.code)
         except Exception as exc:                              # noqa: BLE001
             v = S.Verdict(S.FAILED, f"its result could not be read: {type(exc).__name__}: {exc}")
+        if v.state in (S.FAILED, S.GAPS) and alarm(v.note, r.tail if v.state == S.FAILED else ""):
+            return alarm(v.note, r.tail), None
         if v.state in (S.DONE, S.BUDGET) or v.explained:
             return v, None
         return v, D.diagnose(r.code, r.why, r.tail, v.note)
@@ -301,6 +335,47 @@ class RunAll:
         if d:
             r.update(cause=d.cause, what=d.what, do=d.do.replace(D.NOTHING, "It was retried and still failed. Run all again later: only what is not finished runs."))
 
+    # -------------------------------------------------------------------------------------------------------------------------------- alarms and reading
+
+    def _stop_for_alarm(self, s: S.Step, v: S.Verdict, where: str) -> None:
+        r = self.rec(s.id)
+        r.update(status=S.ALARM, reason=v.note, do="Do not quote any number of this step. Send the newest progress zip back.")
+        r.pop("headline", None)
+        code = v.note.split("[", 1)[1].split("]", 1)[0]
+        raise RunAllStop(f"an alarm went off in {where} of {s.id}: this measurement cannot be trusted.\n\n  {v.note}\n\nNothing after it was started, and no GPU time is being used for it now. Everything is saved. Send back the "
+                         f"newest progress zip and disconnect the GPU. To run the other steps meanwhile, add \"{s.id}\" to SKIP. Only if you have read the outputs and know why the number is right: "
+                         f"ACCEPTED_ALARMS = {{\"{code}\": \"your reason\"}}. The reason is then stored with the result.")
+
+    def _keep_samples(self, s: S.Step) -> None:
+        for f in sorted(self.ctx.base(s.id, True).rglob(SAMPLES)):
+            out = self.ctx.root / "samples" / f"{s.id}__{f.parent.name}.md"
+            out.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(f, out)
+
+    def read_first(self) -> None:
+        """The long runs start only after a person has said that they read real outputs of the untuned models. The GSM8K mistake was visible in every saved output for three weeks; nobody looked."""
+        ids = {s.id for s in self.steps if self.rec(s.id)["status"] == PENDING}
+        texts = {f.name: f.read_text(encoding="utf-8") for f in sorted((self.ctx.root / "samples").glob("*.md")) if f.name.split("__")[0] in ids}
+        seen = self.st.setdefault("samples_read", {})
+        new = {n: t for n, t in texts.items() if seen.get(n) != samples_code([t])}
+        if not new:
+            return
+        code = samples_code(list(new.values()))
+        if self.samples_read == code:
+            seen.update({n: samples_code([t]) for n, t in new.items()})
+            self.event(f"the outputs of {', '.join(sorted(new))} were read (code {code}); the long runs start")
+            return
+        if not self.stop_to_read:
+            self.st["samples_not_read"] = sorted(new)
+            self.say("\n\n".join(new.values()))
+            self.event(f"the stop for reading is switched off, so the long runs start without it. The outputs above ({', '.join(sorted(new))}) are kept in samples/ and have to be read before any number is quoted. Alarms still stop the run")
+            return
+        body = "\n\n".join(new.values()) + f"\n\n# If the scores above fit what you read\n\nPut this into the settings cell and press Run all:\n\n    SAMPLES_READ = \"{code}\"\n"
+        atomic_write_text(self.ctx.root / "READ_ME_FIRST.md", body)
+        self.say(body)
+        raise RunAllStop(f"the small checks are over. Before the long runs, read the outputs printed above (also in {self.ctx.root / 'READ_ME_FIRST.md'} and in the progress zip); it takes a few minutes. "
+                         f"If a score does not fit its text, don't go on and send the zip back. If they fit, set SAMPLES_READ = \"{code}\" and Run all. The checks are not repeated.")
+
     # -------------------------------------------------------------------------------------------------------------------------------- the two passes
 
     def checks(self) -> None:
@@ -308,7 +383,7 @@ class RunAll:
         for s in self.steps:
             c = self.rec(s.id).get("check") or {}
             passed = c.get("status") == S.DONE and c.get("gpu") == self.st["gpu"] and (c.get("commit") == self.commit or not c.get("gap"))   # new code repeats only a check that had a problem
-            if self.rec(s.id)["status"] == PENDING and s.check_min and not passed and not self.rec(s.id).get("gpus"):          # a step that has already run needs no rehearsal
+            if self.rec(s.id)["status"] == PENDING and s.check_min and not passed and (not self.rec(s.id).get("gpus") or c.get("commit") != self.commit):          # a step that has already run needs a rehearsal only when the code changed
                 todo.append(s)
         if not todo:
             return
@@ -322,6 +397,9 @@ class RunAll:
             r = self.rec(s.id)
             ok = v.state == S.DONE
             r["check"] = {"status": v.state, "commit": self.commit, "gpu": self.st["gpu"], "note": v.note, "seconds": round(time.time() - t)}
+            safely(lambda: self._keep_samples(s), None)
+            if v.state == S.ALARM:
+                self._stop_for_alarm(s, v, "the small check")
             if ok:
                 r.pop("reason", None)
             elif v.state == S.GAPS:                           # part of it works: worth running, and the gap is known before spending
@@ -335,7 +413,7 @@ class RunAll:
             shutil.rmtree(self.ctx.base(s.id, True), ignore_errors=True)
             self.save(offer=i == len(todo), why="checks")
         bad = [x for x in lines if not x.startswith("  ok")]
-        self.say(f"\n{'=' * 90}\nCHECK REPORT\n" + "\n".join(lines) + ("\n\nEvery small check passed. You can leave now; keep the tab open so the progress files reach your computer." if not bad else
+        self.say(f"\n{'=' * 90}\nCHECK REPORT\n" + "\n".join(lines) + ("\n\nEvery small check passed. Keep the tab open so the progress files reach your computer." if not bad else
                  "\n\nThe steps marked FAIL are left out of this run; everything else goes on without you. Send the progress zip back to get them fixed: nothing that finishes is lost.") + f"\n{'=' * 90}")
 
     def main_pass(self) -> None:
@@ -370,6 +448,8 @@ class RunAll:
             finally:
                 r["wall_s"], self.current = round(self.current[1] + time.time() - self.current[2], 1), None
             r.update(status=v.state, finished=_utc())
+            if v.state == S.ALARM:
+                self._stop_for_alarm(s, v, "the run")
             if v.state != S.DONE or v.note:
                 self._failed(r, v, d)
             if v.state in FINISHED:
@@ -413,10 +493,14 @@ class RunAll:
             L.append(f"| {s.id}: {s.title} | {WORDS[r['status']]} | {dur(r['wall_s']) if r.get('wall_s') else '-'} | {r.get('headline') or ''} |")
             if r["status"] not in (S.DONE, PENDING, RUNNING):
                 problems.append(f"- **{s.id}**: {WORDS[r['status']]}. {(r.get('what') + ' ') if r.get('what') else ''}{str(r.get('reason') or '')[:500]}{' What to do: ' + r['do'] if r.get('do') else ''}")
+            problems += [f"- **{s.id}**, NOT VALID: {w}" for w in r.get("not_valid") or []]
             problems += [f"- **{s.id}**, check this: {w}" for w in r.get("warnings") or []]
             problems += [f"- **{s.id}**: an earlier result ({o.get('headline') or 'no headline'}) is not valid and is replaced by a new run, because {s.revision_why}" for o in r.get("replaces") or []]
             if r["status"] == S.DONE and r.get("reason"):
                 problems.append(f"- **{s.id}**: {r['reason']}")
+        if self.st.get("samples_not_read"):
+            problems.append(f"- nobody read these outputs of the untuned models before the long runs, because the stop for reading was switched off: {', '.join(self.st['samples_not_read'])}. Read them in `samples/` before a number of these steps is quoted")
+        problems += [f"- the alarm `{c}` was accepted by hand, because: {w}" for c, w in (self.st.get("accepted_alarms") or {}).items()]
         return "\n".join(L + (["", "## Needs a look", ""] + problems if problems else [])) + "\n"
 
     # -------------------------------------------------------------------------------------------------------------------------------- the whole run
@@ -450,6 +534,7 @@ class RunAll:
             self.write_state()
             if self.run_checks_first:
                 self.checks()
+            self.read_first()
             self.main_pass()
             self.second_chance()
         except KeyboardInterrupt:
@@ -469,7 +554,9 @@ class RunAll:
                     r.update(status=PENDING, reason="paused; it continues from its last save" if s.resumable else "paused; this live run starts again from its beginning")
             if end:
                 self.event(end)
+            t_end = time.time()
             z = self.save(offer=True, why="end")
+            self.final_sent = bool(self.confirmed and self.confirmed >= t_end)
             open_ = [s.id for s in self.steps if self.rec(s.id)["status"] not in FINISHED]
             self.say("\n" + "=" * 90 + "\n" + self.summary() + "=" * 90)
             if end:
@@ -482,7 +569,7 @@ class RunAll:
                 self.say(f"Newest progress file: {z}" + ("" if self.confirmed and time.time() - self.confirmed < 900 else
                          "\nIt has NOT been confirmed on your computer: before you disconnect, right-click it in the Files panel and choose Download."))
             if not end:
-                self.say("The GPU still costs compute units: Runtime -> Disconnect and delete runtime, once you have the file.")
+                self.say("While this machine is connected, the GPU costs compute units: Runtime -> Disconnect and delete runtime, once you have the file.")
         self.st["ended"] = end or "finished"
         return self.st
 
@@ -496,7 +583,7 @@ def safely(fn: Callable[[], Any], default: Any) -> Any:
 
 
 def start(repo: str, *, only: Optional[Sequence[str]] = None, skip: Sequence[str] = (), root: Path = DEFAULT_ROOT, saves: Path = DEFAULT_SAVES, search: Sequence[str] = ("/content",), drive: Optional[str] = None,
-          env: Optional[Dict[str, str]] = None, disconnect_when_done: bool = False, **kw: Any) -> Dict[str, Any]:
+          env: Optional[Dict[str, str]] = None, disconnect_when_done: bool = False, e2e_seeds: Sequence[int] = (42,), **kw: Any) -> Dict[str, Any]:
     """Notebook entry point. Leaving steps out with ``only``/``skip`` hides them from this session; their progress is kept."""
     steps = S.all_steps()
     ids = [s.id for s in steps]
@@ -504,9 +591,22 @@ def start(repo: str, *, only: Optional[Sequence[str]] = None, skip: Sequence[str
     if wrong:
         raise RunAllStop(f"unknown step name(s) {wrong}. The names are: {', '.join(ids)}. Nothing was started.")
     steps = [s for s in steps if (not only or s.id in only) and s.id not in skip]
-    ra = RunAll(S.Ctx(root=Path(root), repo=Path(repo)), steps, saves=saves, search=[Path(p) for p in search], drive=Path(drive) if drive else None, env=env, **kw)
+    ra = RunAll(S.Ctx(root=Path(root), repo=Path(repo), e2e_seeds=tuple(e2e_seeds)), steps, saves=saves, search=[Path(p) for p in search], drive=Path(drive) if drive else None, env=env, **kw)
     st = ra.run()
-    if disconnect_when_done and st["ended"] == "finished" and ra.confirmed and time.time() - ra.confirmed < 900:
+    over = st["ended"] == "finished" or st["ended"].startswith("STOPPED: an alarm")          # after an alarm nothing can go on without a person either, and an idle GPU costs the same as a busy one
+    if not (disconnect_when_done and over):
+        return st
+    for _ in range(10):                                       # the browser may have missed the last file; the machine is given back only when it has it
+        if ra.final_sent:
+            break
+        time.sleep(60)
+        t = time.time()
+        ra.save(offer=True, why="end")
+        ra.final_sent = bool(ra.confirmed and ra.confirmed >= t)
+    if ra.final_sent:
+        ra.say("The browser has the final file, so the GPU is given back now.")
         from google.colab import runtime                      # type: ignore
         runtime.unassign()
+    else:
+        ra.say("The final file has NOT reached your computer, so this machine stays connected. Download the newest progress zip from the Files panel, then Runtime -> Disconnect and delete runtime.")
     return st

@@ -11,7 +11,9 @@ For loss metrics (Alpaca) the paired difference is on the negated loss, so a pos
 | alpaca-qwen0.5b | Tesla T4 | 300 | heldout_loss | 1.3702 [1.2970, 1.4434] | 1.5512 | - | +0.1811 [+0.1547, +0.2115] | - | 6.2 | 9.654 | Colab T4 session A: core campaign (protocol v2: few-shot baseline, cut outputs, full config) |
 | e2e-gpt2-medium | Tesla T4 | 400 | rouge_l | 0.5138 [0.4989, 0.5287] | 0.2334 | 0.3153 [0.3056, 0.3250] | +0.2803 [+0.2637, +0.2962] | +0.1985 [+0.1820, +0.2143] | 9.3 | 5.716 | Colab T4 session A: core campaign (protocol v2: few-shot baseline, cut outputs, full config) |
 | gsm8k-qwen0.5b | Tesla T4 | 300 | numeric_answer_accuracy | 0.3433 [0.2919, 0.3987] | 0.3567 | 0.3400 [0.2887, 0.3953] | - | +0.0033 [-0.0500, +0.0567] | 21.4 | 9.654 | Colab T4 session A: core campaign (protocol v2: few-shot baseline, cut outputs, full config) |
-| imdb-distilgpt2 | Tesla T4 | 1000 | accuracy | 0.9190 [0.9004, 0.9344] | 0.0000 | 0.5650 [0.5341, 0.5954] | +0.9190 [+0.9020, +0.9360] | +0.3540 [+0.3190, +0.3900] | 6.9 | 1.959 | Colab T4 session A: core campaign (protocol v2: few-shot baseline, cut outputs, full config) |
+| imdb-distilgpt2 | Tesla T4 | 1000 | accuracy | 0.9190 [0.9004, 0.9344] | not a result (1) | 0.5650 [0.5341, 0.5954] | - | +0.3540 [+0.3190, +0.3900] | 6.9 | 1.959 | Colab T4 session A: core campaign (protocol v2: few-shot baseline, cut outputs, full config) |
+
+(1) The untuned model without examples does not write a label word at all, so its accuracy of 0 counts formatting and not sentiment. No difference is computed from it. With 2 examples it does write labels, but it gives the same label to nearly every review in seeds 43 and 44, so that column is a weak baseline too. The fair baseline is TF-IDF with logistic regression on the same reviews, which is as good as the tuned model (docs/ImplementationPlan/07_Credibility_Tests.md, test 2a).
 
 ## Seed summary (same settings, different training seed; the evaluation rows are identical in every run)
 

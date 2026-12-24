@@ -76,7 +76,7 @@ tests:
     baseline_label: "Prompted, {shots} examples"
     reference: lora_e2e_rouge_l
     published:
-      text: "The LoRA paper reports BLEU {lora_e2e_bleu} and ROUGE-L {lora_e2e_rouge_l} for the same model, GPT-2 medium with LoRA. It trained differently and scored with a different program, so these are not like for like."
+      text: "The LoRA paper reports BLEU {lora_e2e_bleu} and ROUGE-L {lora_e2e_rouge_l} for the same model, GPT-2 medium with LoRA. It used the original E2E data; this run used a cleaned copy with other inputs and fewer reference texts, so the two scores cannot be compared."
       refs: [lora_e2e_bleu, lora_e2e_rouge_l]
     summary:
       clear_gain: "Fine-tuning raised overlap with human-written descriptions from {prompted} to {tuned}. The gain held in {runs_phrase}."

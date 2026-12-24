@@ -109,6 +109,42 @@ def test_sweep_stops_at_the_first_failure_and_bisects_between_pass_and_fail():
     assert none["max_qps_at_slo"] is None and none["max_qps_per_gpu_at_slo"] is None and "No level met the SLO" in render_markdown(none)
 
 
+def test_every_level_measures_enough_requests_and_low_rates_are_tried_only_when_needed():
+    seen = []
+
+    def run(cap):
+        inner = _fake_runner(cap)
+        return lambda spec, slo: seen.append((spec.qps, spec.duration_s)) or inner(spec, slo)
+    base = LoadSpec(url="http://x", prompts=["p"], duration_s=30, warmup_s=5, min_requests=100)
+    r = sweep(base, [0.25, 0.5, 1, 2, 4, 8], SLO(), refine_steps=0, cooldown_s=0, runner=run(3), start_at=1.0)
+    assert seen == [(1, 105.0), (2, 55.0), (4, 30)] and r["max_qps_at_slo"] == 2 and "about 100 requests" in render_markdown(r)      # 0.25 and 0.5 would have cost 10 minutes and said nothing
+    seen.clear()
+    r = sweep(base, [0.25, 0.5, 1, 2], SLO(), refine_steps=0, cooldown_s=0, runner=run(0.3), start_at=1.0)
+    assert [q for q, _ in seen] == [1, 0.5, 0.25] and r["max_qps_at_slo"] == 0.25 and r["first_failing_qps"] == 0.5 and r["saturated"] is True
+
+
+def test_a_limit_below_one_unloaded_request_is_said_without_sending_load(monkeypatch):
+    from infinitune.bench import load_study as LS
+    ctx = {"prompts": ["p"], "duration_s": 1, "warmup_s": 0, "max_tokens": 4, "seed": 0, "timeout_s": 5, "slo_p95_ms": 2000.0, "max_error_rate": 0.01, "prime_requests": 3, "gpus": 1, "levels": [1]}
+    monkeypatch.setattr(LS, "_prime", lambda spec, n: [20.0, 8.1, 7.9])                             # the first request of a fresh server does not count
+    monkeypatch.setattr("infinitune.serve.loadtest.sweep", lambda *a, **k: pytest.fail("load was sent"))
+    r = LS._sweep("http://x", ctx, "v1", "PEFT")
+    assert r["max_qps_at_slo"] is None and r["unloaded_latency_ms"] == 7900.0 and "no request rate can meet it" in r["infeasible"]
+    row = LS.summary_rows({"engines": [{"engine": "peft", "status": "ok", "paths": {"via_infinitune": r}}]})[0]
+    assert row["infeasible"] and row["max_qps_at_slo"] is None
+
+
+def test_answers_of_another_length_than_asked_are_an_alarm(monkeypatch):
+    from infinitune.bench import guards as GD, load_study as LS
+    ctx = {"prompts": ["p"], "duration_s": 1, "warmup_s": 0, "max_tokens": 128, "seed": 0, "timeout_s": 5, "slo_p95_ms": 2000.0, "max_error_rate": 0.01, "gpus": 1, "levels": [1], "refine_steps": 0, "cooldown_s": 0}
+
+    def fake(spec, levels, slo, on_level=None, **k):
+        on_level({"qps": 1, "achieved_qps": 1.0, "latency_ms": {"p95": 1}, "error_rate": 0, "slo": {"verdict": "pass"}, "mean_completion_tokens": 40.0, "tokens_counted_as": "reported by the server"})
+    monkeypatch.setattr("infinitune.serve.loadtest.sweep", fake)
+    rec = LS._record("vllm", lambda: LS._sweep("http://x", ctx, "v1", "vLLM"))
+    assert rec["status"] == GD.STATUS_ALARM and GD.is_alarm(rec["reason"]) and "40.0 tokens" in rec["reason"]
+
+
 @pytest.fixture
 def sim_server():
     backend = SimBackend(FAST, adapters=["v1"])

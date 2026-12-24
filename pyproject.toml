@@ -29,7 +29,7 @@ kafka = ["kafka-python>=2.1,<4"]
 eval = ["sacrebleu>=2.4", "rouge-score>=0.1.2", "sentence-transformers>=3", "matplotlib>=3.8", "plotly>=5.20"]
 dpo = ["trl>=0.9"]
 mlx = ["mlx>=0.16; sys_platform == 'darwin'", "mlx-lm>=0.16; sys_platform == 'darwin'"]
-dev = ["pytest>=8", "pytest-timeout>=2", "jsonschema>=4"]
+dev = ["pytest>=8", "pytest-timeout>=2", "jsonschema>=4", "sacrebleu>=2.4"]          # without sacrebleu every test of the BLEU scorer is skipped
 
 [project.scripts]
 infinitune = "infinitune.cli:main"
@@ -41,7 +41,7 @@ include = ["infinitune*", "utils*", "benchmarks*"]
 py-modules = ["trainer", "producer", "inference", "evaluate"]
 
 [tool.setuptools.package-data]
-infinitune = ["catalogs/*.yaml", "results/*.yaml", "service/static/*"]
+infinitune = ["catalogs/*.yaml", "results/*.yaml", "bench/known_answers/*", "service/static/*"]
 
 [tool.pytest.ini_options]
 pythonpath = ["."]
