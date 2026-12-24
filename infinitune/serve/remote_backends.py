@@ -56,14 +56,17 @@ class OpenAICompatBackend(ServingBackend):
             h["Authorization"] = f"Bearer {self.api_key}"
         return h
 
-    def _call(self, path: str, payload: Optional[Any] = None, *, method: str = "POST", stream: bool = False):
+    def _call(self, path: str, payload: Optional[Any] = None, *, method: str = "POST", stream: bool = False, want_json: bool = True):
         data = None if payload is None else json.dumps(payload).encode("utf-8")
         last: Optional[Exception] = None
         for attempt in range(self.retries + 1):
             req = urllib.request.Request(self.base_url + path, data=data, method=method, headers=self._headers())
             try:
                 resp = urllib.request.urlopen(req, timeout=self.timeout)                         # noqa: S310 - the operator chose base_url
-                return resp if stream else json.loads(resp.read().decode("utf-8") or "null")
+                if stream:
+                    return resp
+                body = resp.read().decode("utf-8")
+                return json.loads(body or "null") if want_json else body        # vLLM's adapter endpoints answer 200 with a plain sentence
             except urllib.error.HTTPError as exc:
                 body = exc.read().decode("utf-8", "replace")[:300]
                 if exc.code < 500 and exc.code != 429:
@@ -180,13 +183,13 @@ class VllmBackend(OpenAICompatBackend):
 
     def _register(self, version: str, uri: str) -> None:
         try:
-            self._call("/v1/load_lora_adapter", {"lora_name": version, "lora_path": str(uri)})
+            self._call("/v1/load_lora_adapter", {"lora_name": version, "lora_path": str(uri)}, want_json=False)
         except ServerError as exc:
             hint = " (start vLLM with --enable-lora and VLLM_ALLOW_RUNTIME_LORA_UPDATING=True)" if exc.status in (400, 404) else ""
             raise AdapterRejected(f"vLLM refused to load the adapter: {exc}{hint}") from exc
 
     def unload(self, version: str) -> None:
-        self._call("/v1/unload_lora_adapter", {"lora_name": version})
+        self._call("/v1/unload_lora_adapter", {"lora_name": version}, want_json=False)
         self._adapters.pop(version, None)
 
 

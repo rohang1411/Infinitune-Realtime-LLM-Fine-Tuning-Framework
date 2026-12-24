@@ -56,7 +56,7 @@ def slot_value_rate(mr: str, text: str) -> Tuple[int, int]:
 # ------------------------------------------------------------------ data loading
 
 IMDB_IDS = ("stanfordnlp/imdb", "imdb")            # namespaced id first: current Hub clients reject bare ids
-YELP_IDS = ("Yelp/yelp_polarity", "yelp_polarity")      # the second binary-sentiment dataset of the gate operating curve (restaurant reviews, 560k train / 38k test)
+YELP_IDS = ("fancyzhx/yelp_polarity", "yelp_polarity")      # the Hub moved the old bare id there; the second binary-sentiment dataset of the gate operating curve (restaurant reviews, 560k train / 38k test)
 GSM8K_IDS = ("openai/gsm8k", "gsm8k")
 ALPACA_IDS = ("tatsu-lab/alpaca",)
 

@@ -11,7 +11,7 @@ import math
 
 import pytest
 from fastapi import FastAPI, Body
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import JSONResponse, Response, StreamingResponse
 
 from infinitune.serve import swap_load as SW
 from infinitune.serve.loadtest import LoadSpec, RequestRecord
@@ -26,16 +26,22 @@ def fake_vllm(*, load_s: float = 0.05, slow_during_load_s: float = 0.0, token_s:
 
     @app.post("/v1/load_lora_adapter")
     async def load(body=Body(...)):
+        name = body["lora_name"]
+        if name in loaded:
+            return JSONResponse({"error": {"message": f"The lora adapter '{name}' has already been loaded."}}, status_code=400)
         loading["n"] += 1
         await asyncio.sleep(load_s)
-        loaded.add(body["lora_name"])
+        loaded.add(name)
         loading["n"] -= 1
-        return JSONResponse({"ok": True})
+        return Response(status_code=200, content=f"Success: LoRA adapter '{name}' added successfully.")          # vLLM 0.35 answers with a sentence, not JSON
 
     @app.post("/v1/unload_lora_adapter")
     async def unload(body=Body(...)):
-        loaded.discard(body["lora_name"])
-        return JSONResponse({"ok": True})
+        name = body["lora_name"]
+        if name not in loaded:
+            return JSONResponse({"error": {"message": f"The lora adapter '{name}' cannot be found."}}, status_code=404)
+        loaded.discard(name)
+        return Response(status_code=200, content=f"Success: LoRA adapter '{name}' removed successfully.")
 
     @app.post("/v1/completions")
     async def completions(body=Body(...)):
@@ -53,7 +59,7 @@ def fake_vllm(*, load_s: float = 0.05, slow_during_load_s: float = 0.0, token_s:
 
     @app.get("/health")
     async def health():
-        return {"ok": True}
+        return Response(status_code=200)
 
     return app
 
@@ -108,7 +114,6 @@ def test_failed_loads_fail_s3():
         raise RuntimeError("vLLM refused")
     with BackgroundServer(fake_vllm()) as srv:
         b = VllmBackend(srv.url, base_model="base")
-        b._register("v1", "/a/v1")
         spec = LoadSpec(url=srv.url, prompts=["hi"], qps=10, duration_s=3, warmup_s=0.2, max_tokens=4, timeout_s=10)
         res = SW.run_swap_study(spec, adapters=[("v1", "/a/v1"), ("v2", "/a/v2")], load=lambda n, p: b._register(n, p) if n == "v1" else load(n, p),
                                 unload=b.unload, swap=SW.SwapSpec(swap_every_s=1.0, min_swaps=1), cooldown_s=0, log=lambda m: None)

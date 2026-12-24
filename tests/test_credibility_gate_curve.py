@@ -102,7 +102,7 @@ def test_the_real_cycle_runner_takes_a_new_preset_unseen_eval_rows_and_a_pool_ca
     levels = (G.Level("clean", "clean"), G.Level("flip25", "flip", 0.25))
     res = G.run_gate_cycles(tmp_path / "run", device="cpu", precision="fp32", reps=1, levels=levels, steps=20, n_eval=40, loaders={"yelp": _yelp_like}, tokenizer=tok, preset_id="yelp-distilgpt2",
                             eval_seed=5, exclude_eval_rows=seen, max_pool_rows=500, name="curve_test")
-    assert res["config"]["preset"] == "yelp-distilgpt2" and "Yelp" in res["config"]["dataset"] and res["config"]["n_eval"] == 40 and res["config"]["eval_seed"] == 5
+    assert res["config"]["preset"] == "yelp-distilgpt2" and "fancyzhx/yelp_polarity" in res["config"]["dataset"] and res["config"]["n_eval"] == 40 and res["config"]["eval_seed"] == 5
     assert res["config"]["eval_rows_removed_as_seen_before"] == 2                 # the two earlier reviews were in the loader's evaluation rows and were dropped
     assert res["cycles"][0]["cycle"] == "v1" and res["cycles"][0]["status"] == "ok"        # the toy model is too small to learn in 20 steps, so v1 may be refused: the plumbing is what is checked here
     assert res["status"] in ("ok", "error") and (res["status"] == "error") == (not res["cycles"][0]["promoted"])

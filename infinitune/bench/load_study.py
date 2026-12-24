@@ -39,6 +39,26 @@ class _NotRun(Exception):
     pass
 
 
+def _prime(spec, n: int) -> List[float]:
+    """``n`` requests one after another before anything is measured, and how long each took. A fresh process answers its first request much more slowly than the rest (GPU kernels, caches), and
+    at 0.25 req/s that one request alone would decide the p95 of the first level, which would end the sweep."""
+    import http.client
+    import urllib.request
+    from infinitune.serve.loadtest import _body
+    took = []
+    for i in range(n):
+        t = time.perf_counter()
+        req = urllib.request.Request(spec.url.rstrip("/") + "/v1/completions", data=json.dumps(_body(spec, spec.prompts[i % len(spec.prompts)])).encode(), headers={"Content-Type": "application/json"})
+        try:
+            with urllib.request.urlopen(req, timeout=max(120.0, spec.timeout_s)) as r:               # noqa: S310 - the server this study started
+                r.read()
+        except (OSError, http.client.HTTPException) as exc:          # a server that cannot answer shows in the sweep, with its error
+            _say(f"warm-up request failed: {type(exc).__name__}: {exc}"[:200])
+            break
+        took.append(round(time.perf_counter() - t, 3))
+    return took
+
+
 def _sweep(url: str, ctx: Dict[str, Any], model: str, label: str) -> Dict[str, Any]:
     from infinitune.serve.loadtest import SLO, LoadSpec, render_markdown, sweep
     spec = LoadSpec(url=url, prompts=ctx["prompts"], model=model, duration_s=ctx["duration_s"], warmup_s=ctx["warmup_s"], max_tokens=ctx["max_tokens"],
@@ -48,8 +68,12 @@ def _sweep(url: str, ctx: Dict[str, Any], model: str, label: str) -> Dict[str, A
     def show(r: Dict[str, Any]) -> None:
         _say(f"{label} {r['qps']:g} req/s: achieved {r['achieved_qps']:.2f}, p95 {r['latency_ms']['p95']} ms, TTFT p95 {(r.get('ttft_ms') or {}).get('p95')} ms, "
              f"errors {r['error_rate']} -> {r['slo']['verdict']}")
+    primed = _prime(spec, int(ctx.get("prime_requests", 0)))
+    if primed:
+        _say(f"{label}: {len(primed)} unmeasured warm-up requests took {primed} s")
     res = sweep(spec, ctx["levels"], slo, refine_steps=ctx["refine_steps"], gpus=ctx["gpus"], cooldown_s=ctx["cooldown_s"], on_level=show)
     res["markdown"] = render_markdown(res, title=label)
+    res["warm_up_request_s"] = primed
     return res
 
 
@@ -260,7 +284,7 @@ def run_load_study(root: Path, *, engines: Sequence[str] = ENGINES, levels: Sequ
     cfg = {"engines": list(engines), "levels": list(levels), "slo_p95_ms": slo_p95_ms, "slo_ttft_p95_ms": slo_ttft_p95_ms, "max_error_rate": max_error_rate,
            "duration_s": duration_s, "warmup_s": warmup_s, "max_tokens": max_tokens, "refine_steps": refine_steps, "adapter_steps": steps, "gpus": n_gpus,
            "max_inflight": max_inflight, "peft_max_batch": peft_max_batch, "vllm_gpu_util": vllm_gpu_util, "arrival": "poisson", "stream": True, "ignore_eos": True,
-           "swap_every_s": swap_every_s, "swap_duration_s": swap_duration_s, "swap_qps": swap_qps}
+           "swap_every_s": swap_every_s, "swap_duration_s": swap_duration_s, "swap_qps": swap_qps, "prime_requests": 3}
     t0 = time.time()
     res: Dict[str, Any] = {"status": "error", "kind": "loadtest", "loadtest_result_version": LOADTEST_RESULT_VERSION, "name": name, "quick": quick, "seed": seed,
                            "device": dev, "environment": env, "config": cfg, "engines": []}
@@ -357,7 +381,8 @@ def render_report(res: Dict[str, Any]) -> str:
     L = [f"# Load test: maximum request rate at a p95 latency SLO ({res['status']}{', QUICK smoke run: not a result' if res.get('quick') else ''})", "",
          f"Base model {(res.get('adapters') or {}).get('base_model', '-')} with one LoRA adapter. Hardware: {hw}; {cfg['gpus']} GPU(s). Open-loop Poisson arrivals, "
          f"{cfg['duration_s']:.0f} s per level, {cfg['max_tokens']} output tokens per request (ignore_eos), streaming. SLO: p95 end-to-end latency <= {cfg['slo_p95_ms']:.0f} ms"
-         + (f" and p95 TTFT <= {cfg['slo_ttft_p95_ms']:.0f} ms" if cfg.get("slo_ttft_p95_ms") else "") + f", errors (429, failures, timeouts) <= {cfg['max_error_rate']:.0%}.", ""]
+         + (f" and p95 TTFT <= {cfg['slo_ttft_p95_ms']:.0f} ms" if cfg.get("slo_ttft_p95_ms") else "") + f", errors (429, failures, timeouts) <= {cfg['max_error_rate']:.0%}."
+         + (f" Each server first answered {cfg['prime_requests']} unmeasured warm-up requests." if cfg.get("prime_requests") else ""), ""]
     if res.get("reason"):
         L += [f"FAILED: {res['reason']}", ""]
     L += ["| engine | path | status | max req/s at SLO | per GPU | p95 ms there | TTFT p95 ms there | tok/s there | saturated |", "|---|---|---|---|---|---|---|---|---|"]

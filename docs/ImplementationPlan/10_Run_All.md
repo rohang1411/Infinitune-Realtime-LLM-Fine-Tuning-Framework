@@ -1,10 +1,10 @@
 # One notebook that runs every planned test (2026-12-23)
 
-`notebooks/infinitune_run_all_colab.ipynb` runs the ten planned Colab tests one after another without anyone watching. Code: `infinitune/runall/`. The tests, their rules and their settings are unchanged: this only starts them, saves their progress, and explains what went wrong. **It has not run on a GPU yet**, and no result in this repository came from it.
+`notebooks/infinitune_run_all_colab.ipynb` runs the ten planned Colab tests one after another without anyone watching. Code: `infinitune/runall/`. The tests, their rules and their settings are unchanged: this only starts them, saves their progress, and explains what went wrong. **First Colab run (L4, 2026-12-24):** its small checks passed for six of eight steps and found two defects before any long run was spent on them (last section). No result in this repository came from it yet.
 
 ## What it does
 
-1. **Setup.** Refuses to start without a GPU or on one below 20 GB, installs the pinned packages, and checks out the code version an earlier run used (a continued run never changes code by itself).
+1. **Setup.** Refuses to start without a GPU or on one below 20 GB, installs the pinned packages, and checks out the code version an earlier run used (a continued run never changes code by itself). To pick up a fix, set `USE_LATEST_CODE = True`: finished steps keep their results, only the small checks that failed or had a missing part are repeated, and a step that finished with a part missing runs again for that part.
 2. **Small checks**, about 40 minutes: a tiny version of eight steps, on the real models and data. `clean_stream` checks itself on the real model before its first long run, and `baselines` takes minutes on the CPU. A step whose check fails is left out, and the others run.
 3. **The steps**, most important first: `clean_stream`, `clean_kafka`, `baselines`, `gsm8k`, `gate_curve`, `e2e_repro`, `scale`, `fit_accuracy`, `alpaca_judge`, `loadtest`. About 12 to 14 GPU hours together (planning estimate).
 4. **A second chance** at the end for steps that failed for a reason that may have passed, such as a download server that was down.
@@ -44,3 +44,12 @@ Tested here (Linux, CPU, tiny models built on the spot):
 - The Kafka check ran against a real local broker. The real commands of the other steps were started here and stopped where expected, at the first Hugging Face download, which this environment blocks.
 
 Not tested, because it needs Colab: fp16 training and its loss scaling across a resume on a GPU, 4-bit models, the vLLM install, the real browser transfer, and the time estimates. The small checks exercise fp16 training, the 4-bit models, the vLLM install and the browser transfer before any long run; they do not exercise a resume on a GPU, and the times stay estimates. On a GPU a resumed run is not promised to be bit-identical, because some GPU kernels are not deterministic.
+
+## First run on a GPU: what the small checks found (2026-12-24, L4)
+
+Six steps passed their check, `clean_stream` passed its own preflight and speed probe, and progress files reached the browser while a cell was running. Two checks found defects, both fixed since:
+
+- `gate_curve`: IMDb worked, Yelp could not be downloaded. The dataset is `fancyzhx/yelp_polarity` on the Hub; the code asked for `Yelp/yelp_polarity`, which does not exist. The step was left out of that run.
+- `loadtest`: the PEFT half worked, the vLLM half stopped at the first adapter load. vLLM answers that request with a plain sentence and our client expected JSON. The fake servers in the tests had answered with JSON, so the tests agreed with the mistake; they now answer as vLLM 0.35's source does, and `tests/test_loadtest_vllm.py` runs the whole path with real processes.
+
+The PEFT half also showed a time to first token above 3 s at 0.25 req/s with very short answers. A fresh process answers its first request slowly, and at that rate one slow request decides the p95 of the first level, which ends the sweep. That this was the cause is likely but not measured. Each server now answers 3 warm-up requests first; they are not counted, and how long each took is stored with the result (`warm_up_request_s`). Rates, durations and limits are unchanged.
