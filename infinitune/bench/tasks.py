@@ -14,6 +14,11 @@ from infinitune.bench.presets import Preset
 from infinitune.eval.metrics import compute_metric
 
 SCORER_VERSION = 2          # 2: outputs are cut at a run-on next-example marker before scoring (see clean_output); 1: no cutting
+TASK_SCORER_VERSION = {"gsm8k": 3}          # 3: an answer that is stated counts before later numbers, and '[Question]' ends the text (see gsm8k_extract)
+
+
+def scorer_version(task: str) -> int:
+    return TASK_SCORER_VERSION.get(task, SCORER_VERSION)
 SEED = 42
 
 
@@ -28,16 +33,24 @@ def gsm8k_gold(answer: str) -> str:
     return tail.replace(",", "")
 
 
+_NEXT_QUESTION = re.compile(r"\n\s*(?:\[\s*Question\s*\]|Question\s*:)", re.I)
+_STATED_ANSWER = re.compile(r"\banswer\s*(?:is|:|=)\s*[^\d\n.-]{0,20}(-?\d[\d,]*(?:\.\d+)?)", re.I)
+
+
 def gsm8k_extract(text: str) -> str:
-    """The model's final answer: the number after '####' if present, else the last number in the text; '' when there is none.
-    An untuned base model does not stop after answering: it goes on to invent the next 'Question: ...' and its answer, which would otherwise be
-    scored as this question's answer. So the text is cut at the first sign of a new question (this only ever affects models that run on)."""
-    text = text.split("\nQuestion:")[0].split("\n\n\n")[0]
-    seg = text.split("####")[-1] if "####" in text else text
-    nums = _NUM.findall(seg if "####" in text else text)
-    if not nums:
-        return ""
-    return (nums[0] if "####" in text else nums[-1]).replace(",", "")
+    """The model's final answer: the number after '####' if present, else the first number the text states as the answer ("The answer is 52"), else the last number; '' when there is none.
+    An untuned base model does not stop after answering: it goes on to invent the next question, as 'Question: ...' or '[Question]...', and its numbers would otherwise be scored as this
+    question's answer. So the text is cut at the first sign of a new question, and an answer that is stated counts before any later number. Until version 3 only 'Question:' was cut and the last
+    number was taken, which scored correct answers of untuned Qwen2.5 models as wrong (5-9% instead of 36-67%)."""
+    text = _NEXT_QUESTION.split(text)[0].split("\n\n\n")[0]
+    if "####" in text:
+        nums = _NUM.findall(text.split("####")[-1])
+        return nums[0].replace(",", "") if nums else ""
+    stated = _STATED_ANSWER.search(text)
+    if stated:
+        return stated.group(1).replace(",", "")
+    nums = _NUM.findall(text)
+    return nums[-1].replace(",", "") if nums else ""
 
 
 def parse_mr(mr: str) -> List[Tuple[str, str]]:
@@ -74,6 +87,39 @@ def _hf(names, split: str, config: Optional[str] = None):
         except Exception as exc:                                    # noqa: BLE001 - try the next id, report all at the end
             tried.append(f"{name}: {type(exc).__name__}: {str(exc)[:200]}")
     raise RuntimeError("could not load dataset split %r; tried -> %s" % (split, " | ".join(tried)))
+
+
+# The original E2E challenge files (the ones the LoRA paper and most published numbers use), at a fixed commit. GEM/e2e_nlg is the CLEANED corpus (Dusek et al. 2019, arXiv 1911.03905): other
+# inputs, 33,525 training pairs instead of 42,061 and far fewer references per test input, so a BLEU measured on it cannot be compared with those numbers.
+E2E_ORIGINAL_URL = "https://raw.githubusercontent.com/tuetschek/e2e-dataset/ab0d967dd5729ce455ef14ba9ffafc456a335264/"
+E2E_ORIGINAL = {"train": ("trainset.csv", "f27d48df45815288ab15619d47a79028c300fbb7f42e373668aba0b98c1d57c6"),                  # 42,061 pairs
+                "validation": ("devset.csv", "fc26b78cdb849c80545f513b223d1e051138b43882eeb79e3eb153e689c864f9"),              # 4,672 pairs, 547 inputs
+                "test": ("testset_w_refs.csv", "edc8db685e39bb9824d5bd70c18b1c9b0412d14b527aa960e2d1c8251ee15ccd")}            # 4,693 pairs, 630 inputs
+
+
+def _e2e_original(split: str, tries: int = 4) -> List[Dict[str, Any]]:
+    """One row per (input, reference) pair of the original challenge files; refused when a file is not byte for byte the expected one."""
+    import csv
+    import http.client
+    import io
+    import time
+    import urllib.request
+    name, want = E2E_ORIGINAL[split]
+    for n in range(1, tries + 1):
+        try:
+            with urllib.request.urlopen(E2E_ORIGINAL_URL + name, timeout=60) as r:                   # noqa: S310 - a constant https address
+                data = r.read()
+            break
+        except (OSError, http.client.HTTPException) as exc:
+            if n == tries:
+                raise ConnectionError(f"could not download {E2E_ORIGINAL_URL + name}: {type(exc).__name__}: {exc}") from exc
+            time.sleep(5 * n)
+    got = hashlib.sha256(data).hexdigest()
+    if got != want:
+        raise RuntimeError(f"{name} is not the expected file (sha256 {got[:12]}, expected {want[:12]})")
+    rows = [{"meaning_representation": r["mr"], "target": r["ref"], "references": [r["ref"]]} for r in csv.DictReader(io.StringIO(data.decode("utf-8-sig"), newline=""))]
+    print(f"[bench] original E2E challenge data, split {split!r}: {len(rows)} pairs, {len({r['meaning_representation'] for r in rows})} distinct inputs", flush=True)
+    return rows
 
 
 def _e2e(split: str) -> List[Dict[str, Any]]:
@@ -126,7 +172,7 @@ def load_task(p: Preset, seed: int = SEED, loaders: Optional[Dict[str, Any]] = N
         ev = [{"prompt": f"Question: {r['question']}\nAnswer:", "gold": gsm8k_gold(r["answer"])} for r in _take(te, n_eval, eval_seed)]
         return train, ev
     if p.task == "e2e":
-        tr, va = _e2e("train"), _e2e(p.eval_split)
+        tr, va = (_e2e_original("train"), _e2e_original(p.eval_split.split(":")[1])) if p.eval_split.startswith("original:") else (_e2e("train"), _e2e(p.eval_split))
         train = [{"prompt": f"Meaning representation: {r['meaning_representation']}\nDescription:", "completion": " " + r["target"]} for r in _take(tr, n_train, seed)]
         ev = []
         if p.unique_mr:

@@ -12,7 +12,7 @@ def test_harness_rules_match_their_definitions():
 
 
 def test_oracle_is_an_upper_bound_of_the_project_scorer_and_counts_misses():
-    outs = ["Tom has 3 apples. 3 + 4 = 7 #### 7", "the answer is 12 but then 99", "#### 5\n\nQuestion: x\nAnswer: 12 #### 12"]
+    outs = ["Tom has 3 apples. 3 + 4 = 7 #### 7", "it comes to 12 but then 99", "#### 5\n\nQuestion: x\nAnswer: 12 #### 12"]
     golds = ["7", "12", "12"]
     s = G.score_outputs(outs, golds)
     assert s["all"]["project"]["k"] == 1 and s["all"]["oracle"]["k"] == 2          # row 2: the gold number is in the text but is not the last one
@@ -51,7 +51,7 @@ def test_run_passes_when_within_three_points_and_fails_otherwise(tmp_path):
     assert ok["status"] == "ok" and ok["comparison"]["passes"] and abs(ok["comparison"]["gap_points"]) < 3
     bad = G.run(tmp_path / "b", loaders=_loaders(), generate=_gen(0.34), harness=lambda *a, **k: G.parse_harness_results(_harness_file(tmp_path / "h2", 0.40, 0.416)))
     assert bad["comparison"]["passes"] is False and bad["comparison"]["gap_points"] < -3
-    assert (tmp_path / "b" / G.FILENAME).is_file() and "FAIL" in (tmp_path / "b" / "report.md").read_text()
+    assert (tmp_path / "b" / G.FILENAME).is_file() and "FAIL" in (tmp_path / "b" / "report.md").read_text() and "(incomplete)" not in (tmp_path / "b" / "report.md").read_text()
     assert bad["project_side"]["scores"]["subset"]["project"]["n"] == 300 and (tmp_path / "b" / "project_outputs.jsonl").is_file()
 
 

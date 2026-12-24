@@ -143,11 +143,11 @@ def run_preset(preset_id: str, *, root: Path, quick: bool = False, device: Optio
     cfg = resolve(raw=raw).data
     from infinitune.bench.env import capture_environment
     environment = capture_environment()
-    config_hash = hashlib.sha256(json.dumps({"preset": dataclasses.asdict(p), "config": cfg, "seed": seed, "scorer": T.SCORER_VERSION}, sort_keys=True, default=str).encode()).hexdigest()
+    config_hash = hashlib.sha256(json.dumps({"preset": dataclasses.asdict(p), "config": cfg, "seed": seed, "scorer": T.scorer_version(p.task)}, sort_keys=True, default=str).encode()).hexdigest()
     result: Dict[str, Any] = {"status": STATUS_ERROR, "result_version": RESULT_VERSION, "preset": p.id, "title": p.title, "task": p.task, "quick": quick,
                               "model": p.model, "seed": seed, "device": dev, "est_minutes_t4": p.est_minutes_t4, "notes": p.notes, "variant": variant, "overrides": overrides,
                               "provenance": Provenance.capture(seed=seed, config_hash=config_hash).to_dict(), "environment": environment,
-                              "config": {"preset": dataclasses.asdict(p), "resolved": cfg, "seed": seed, "eval_seed": T.SEED, "scorer_version": T.SCORER_VERSION,
+                              "config": {"preset": dataclasses.asdict(p), "resolved": cfg, "seed": seed, "eval_seed": T.SEED, "scorer_version": T.scorer_version(p.task),
                                          "config_hash": config_hash, "overrides": overrides}, "steps": {}}
 
     def fail(step: str, exc: BaseException) -> Dict[str, Any]:

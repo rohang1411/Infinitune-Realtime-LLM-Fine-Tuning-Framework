@@ -57,7 +57,7 @@ def harness_flexible(text: str) -> str:
 
 
 def project_extract(text: str) -> str:
-    """The project's scorer: cut at the next invented question, then '####' number or the last number."""
+    """The project's scorer: cut at the next invented question, then the '####' number, a stated answer ("The answer is 52"), or the last number."""
     return _norm(T.gsm8k_extract(T.clean_output("gsm8k", text)))
 
 
@@ -222,6 +222,7 @@ def run(out_dir: Path, *, model: str = "Qwen/Qwen2.5-0.5B", k: int = 4, limit: O
     except Exception as exc:                                            # noqa: BLE001
         res["error"] = f"{type(exc).__name__}: {exc}"
         status = "error"
+    res["status"] = status                                          # before rendering: the report's title names it
     write_result(out_dir, FILENAME, res, render(res), status=status, t0=t0)
     return res
 

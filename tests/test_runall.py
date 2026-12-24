@@ -174,6 +174,30 @@ def test_new_code_runs_a_step_with_a_missing_part_again_and_leaves_finished_step
     assert status(st) == {"x": "done", "y": "done"} and ran.read_text() == "y"
 
 
+def test_a_result_of_a_test_that_had_a_defect_is_kept_aside_and_the_step_runs_again_once(tmp_path):
+    ran = tmp_path / "ran"
+    code = script(f"import sys, pathlib; b = pathlib.Path(sys.argv[1]); open({str(ran)!r}, 'a').write('x'); (b / 'r_result.json').write_text('{{\"status\": \"ok\"}}'); (b / 'adapter.safetensors').write_text('w')")
+    one, two = step("a", code, headline=lambda c, b: "OLD"), step("a", code, headline=lambda c, b: "NEW", revision=2, revision_why="it used the wrong data")
+    st = make(tmp_path, [one, ok_step("b")]).run()
+    del st["steps"]["a"]["revision"]                                                        # a state written before revisions existed
+    (tmp_path / "run/state.json").write_text(json.dumps(st))
+    assert make(tmp_path, [one, ok_step("b")]).run()["steps"]["a"]["headline"] == "OLD" and ran.read_text() == "x"
+    st = make(tmp_path, [two, ok_step("b")], commit="d" * 40).run()
+    a, old = st["steps"]["a"], tmp_path / "run/steps/a.rev1"
+    assert status(st) == {"a": "done", "b": "done"} and a["headline"] == "NEW" and [r["headline"] for r in a["replaces"]] == ["OLD"] and ran.read_text() == "xx"
+    assert (old / "r_result.json").is_file() and "wrong data" in (old / "NOT_VALID.txt").read_text() and "wrong data" in (tmp_path / "run/SUMMARY.md").read_text()
+    names = {p.relative_to(tmp_path / "run").as_posix() for p in Z.select(tmp_path / "run", {"a", "b"})}
+    assert {"steps/a.rev1/r_result.json", "steps/a.rev1/NOT_VALID.txt", "steps/a/r_result.json"} <= names and "steps/a.rev1/adapter.safetensors" not in names
+    assert make(tmp_path, [two, ok_step("b")], commit="d" * 40).run()["steps"]["a"]["headline"] == "NEW" and ran.read_text() == "xx"      # not a third time
+
+
+def test_a_fresh_run_of_a_revised_step_is_not_repeated_after_a_pause(tmp_path):
+    s = [ok_step("a", revision=2, revision_why="x")]
+    assert status(make(tmp_path, s).run()) == {"a": "done"}
+    st = make(tmp_path, s).run()
+    assert "replaces" not in st["steps"]["a"] and not (tmp_path / "run/steps/a.rev1").exists()
+
+
 # ------------------------------------------------------------------------------------------------------------ pause and resume
 
 def _interrupt_when(cond, timeout=30):

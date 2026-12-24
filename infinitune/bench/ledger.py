@@ -2,6 +2,7 @@
 
 * ``reports/ledger/runs.jsonl``      one JSON line per ingested result (never edited, never deleted)
 * ``reports/ledger/artifacts/<id>/`` the original ``result.json`` (and ``report.md``) the line was built from
+* ``reports/ledger/corrections.jsonl`` numbers that a fixed scorer changed, computed from the saved outputs (``rescore``); shown instead of the recorded ones, which stay
 * ``reports/RESULTS.md``             regenerated from the ledger: latest result per preset, then the full history with the change between runs
 
 An entry is keyed by the SHA-256 of the result file, so ingesting the same file twice does nothing. The numbers in an entry are copied from the
@@ -19,7 +20,10 @@ import zipfile
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
+from infinitune.fsio import atomic_write_text, read_json
+
 LEDGER_VERSION = 1
+CORRECTIONS = "corrections.jsonl"
 
 
 def _flat(metrics: Dict[str, Any]) -> Dict[str, Any]:
@@ -129,9 +133,64 @@ def ingest(path: Path, ledger_dir: Path, label: str = "", tags: Optional[List[st
     return {"added": added, "skipped_duplicates": skipped}
 
 
+def _lines(path: Path) -> List[Dict[str, Any]]:
+    return [json.loads(l) for l in path.read_text(encoding="utf-8").splitlines() if l.strip()] if path.is_file() else []
+
+
+def corrected(entry: Dict[str, Any], corrections: Dict[str, Dict[str, Any]]) -> Dict[str, Any]:
+    """The entry with the fields of its correction in place of the recorded ones. ``runs.jsonl`` and the result files are never changed; ``corrected`` says what was done and why."""
+    c = corrections.get(entry.get("entry_id") or "")
+    return {**entry, **c["fields"], "corrected": {k: c.get(k) for k in ("scorer_version", "reason", "how")}} if c else entry
+
+
 def load(ledger_dir: Path) -> List[Dict[str, Any]]:
-    jl = Path(ledger_dir) / "runs.jsonl"
-    return [json.loads(l) for l in jl.read_text(encoding="utf-8").splitlines() if l.strip()] if jl.is_file() else []
+    fixes = {c["entry_id"]: c for c in _lines(Path(ledger_dir) / CORRECTIONS)}
+    return [corrected(e, fixes) for e in _lines(Path(ledger_dir) / "runs.jsonl")]
+
+
+def rescore(ledger_dir: Path, task: str, reason: str) -> List[Dict[str, Any]]:
+    """Score the saved raw outputs of every run of ``task`` with today's scorer and write what changed to ``corrections.jsonl`` (the recorded entries stay as they are).
+
+    The untuned model decodes greedily, so its outputs on the same rows are the same in every run. A run that kept no raw outputs therefore gets the untuned score of another run, but only when
+    every untuned sample it did keep equals that run's output for the same question. Its paired difference is dropped: it needs the tuned answer to each question."""
+    from infinitune.bench import tasks as T
+    from infinitune.bench.runner import _paired
+    ledger_dir = Path(ledger_dir)
+    entries = [e for e in _lines(ledger_dir / "runs.jsonl") if e.get("task") == task and e["status"] == "ok"]
+    out: List[Dict[str, Any]] = []
+    donors: List[Tuple[Dict[str, Any], Dict[str, str], Dict[str, Any]]] = []
+    version = T.scorer_version(task)
+
+    def note(e: Dict[str, Any], fields: Dict[str, Any], how: str) -> None:
+        changed = {k: v for k, v in fields.items() if v != e.get(k)}
+        if changed:
+            out.append({"entry_id": e["entry_id"], "task": task, "scorer_version": version, "reason": reason, "how": how, "fields": changed})
+
+    without = []
+    for e in entries:
+        rows = _lines(ledger_dir / "artifacts" / e["entry_id"] / "telemetry" / "predictions.jsonl")
+        if not rows or "output_raw" not in (rows[0].get("base") or {}):
+            without.append(e)
+            continue
+        refs, fields, per_row = [r["reference"] for r in rows], {}, {}
+        for system, key in (("tuned", "metrics_tuned"), ("base", "metrics_base"), ("base_fewshot", "metrics_base_fewshot")):
+            if system in rows[0]:
+                _, per_row[system], metrics = T.SCORERS[task](refs, [T.clean_output(task, r[system]["output_raw"]) for r in rows])
+                fields[key] = _flat(metrics)
+        for system, key in (("base", "paired_comparison"), ("base_fewshot", "paired_vs_fewshot")):
+            if system in per_row and e.get(key):
+                fields[key] = {k: v for k, v in (_paired(per_row[system], per_row["tuned"]) or {}).items() if k in e[key]}
+        note(e, fields, "scored again from the saved outputs of every question")
+        donors.append((e, {r["reference"]["prompt"]: r["base"]["output_raw"] for r in rows}, fields["metrics_base"]))
+    for e in without:
+        samples = ((read_json(ledger_dir / "artifacts" / e["entry_id"] / "result.json") or {}).get("evaluation") or {}).get("samples") or []
+        for d, base_out, metrics in donors:
+            if samples and (d["model"], d["n_eval_rows"]) == (e["model"], e["n_eval_rows"]) and all(base_out.get(s["prompt"], "\0")[:600] == s["base_output"] for s in samples):
+                note(e, {"metrics_base": metrics, "paired_comparison": None}, f"this run kept only {len(samples)} answers; all of its untuned ones equal those of run {d['entry_id']}, whose untuned score is used")
+                break
+    kept = [c for c in _lines(ledger_dir / CORRECTIONS) if c.get("task") != task]
+    atomic_write_text(ledger_dir / CORRECTIONS, "".join(json.dumps(c, sort_keys=True) + "\n" for c in kept + out))
+    return out
 
 
 def _v(m: Dict[str, Any], name: Optional[str]) -> Optional[float]:
@@ -206,7 +265,7 @@ def _stats(vals: List[float]) -> Tuple[float, float, float, float]:
 def render_results_md(entries: List[Dict[str, Any]]) -> str:
     L = ["# Benchmark results", "",
          "Generated from `reports/ledger/runs.jsonl` by `infinitune bench ledger`; do not edit by hand. Every history row links to the original result file kept in the ledger.",
-         "Numbers come from the result files as recorded. One run per row; intervals are 95% over evaluation-sample noise only (not training variance) unless a row says otherwise.",
+         "Numbers come from the result files as recorded, except in runs listed under Corrections. One run per row; intervals are 95% over evaluation-sample noise only (not training variance) unless a row says otherwise.",
          "For loss metrics (Alpaca) the paired difference is on the negated loss, so a positive value means the tuned model is better. QUICK rows are 30-step smoke runs, not results.", ""]
     full = [e for e in entries if not e["quick"]]
     presets = list(dict.fromkeys(e["preset"] for e in entries))
@@ -286,6 +345,11 @@ def render_results_md(entries: List[Dict[str, Any]]) -> str:
                      f"{e.get('variant') or e['preset']} | {_cfg_cell(e)} | {_fmt(t)} | {_fmt(_v(e['metrics_base'], pm))} | {_fmt(_v(fs, pm)) if fs else '-'} | {ch} | {f'{tps:.0f}' if tps else '-'} | "
                      f"{(e['wall_seconds'] or 0) / 60:.1f} | `{(e['code_sha'] or '')[:7]}` | {diff} | {e['label']} {' '.join('#' + x for x in e['tags'])} |")
         L.append("")
+    fixed = [e for e in entries if e.get("corrected")]
+    if fixed:
+        L += ["## Corrections (the recorded files are unchanged; see `ledger/corrections.jsonl`)", ""]
+        for why in dict.fromkeys(e["corrected"]["reason"] for e in fixed):
+            L += [why, ""] + [f"- `{e['entry_id']}` ({e.get('variant') or e['preset']}): {e['corrected']['how']}." for e in fixed if e["corrected"]["reason"] == why] + [""]
     return "\n".join(L) + "\n"
 
 

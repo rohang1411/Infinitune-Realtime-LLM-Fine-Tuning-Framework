@@ -68,6 +68,8 @@ class Step:
     warnings: Callable[[Ctx, Path], List[str]] = lambda ctx, base: []
     headline: Callable[[Ctx, Path], str] = lambda ctx, base: ""
     reports: Tuple[str, ...] = ()                             # relative to the step's folder; glob patterns
+    revision: int = 1                                         # raised when a defect in the test itself makes older results of this step invalid: they are set aside and it runs again
+    revision_why: str = ""
 
 
 # ------------------------------------------------------------------------------------------------------------------------------------------------ judging result files
@@ -309,9 +311,10 @@ def _warn_scale(ctx: Ctx, base: Path) -> List[str]:
 def _head_scale(ctx: Ctx, base: Path) -> str:
     out = []
     for p in SCALE:
-        pc = (((read_json(_scale_file(base, p)) or {}).get("evaluation") or {}).get("paired_comparison") or {})
-        if pc.get("delta_tuned_minus_base") is not None:
-            out.append(f"{p} tuned minus base {100 * pc['delta_tuned_minus_base']:+.1f} points")
+        ev = (read_json(_scale_file(base, p)) or {}).get("evaluation") or {}
+        d = [(ev.get(k) or {}).get("delta_tuned_minus_base") for k in ("paired_comparison_vs_fewshot", "paired_comparison")]
+        if any(x is not None for x in d):                     # the prompted model first: it is the fair comparison
+            out.append(f"{p} tuned minus " + ", ".join(f"{name} {100 * x:+.1f}" for name, x in zip(("untuned with examples", "untuned without"), d) if x is not None) + " points")
     return "; ".join(out)
 
 
@@ -362,12 +365,13 @@ def all_steps() -> List[Step]:
              warnings=lambda c, b: look_twice(_prop(c)), reports=("../clean_stream/work/kafka/seed_*/propagation/report.md", "../clean_stream/work/kafka/seed_*/LIVE_REPORT.md")),
         Step("baselines", "Simple TF-IDF classifiers on the same rows (no GPU work)", 0.2, 1.5, _baselines, _credibility("baselines_result.json", need=("imdb", "huffpost")), gpu=False, needs=_need_clean_data,
              reports=_reports()),
-        Step("gsm8k", "Our GSM8K scorer against the standard evaluation harness", 0.8, 3.0, _gsm8k, _credibility("gsm8k_calibration_result.json", gaps=("lm_eval",)), check_min=5, warnings=_warn_gsm8k,
+        Step("gsm8k", "Our GSM8K scorer against the standard evaluation harness", 1.8, 4.0, _gsm8k, _credibility("gsm8k_calibration_result.json", gaps=("lm_eval",)), check_min=5, stall_min=180, warnings=_warn_gsm8k,
              headline=_head_gsm8k, reports=_reports()),
         Step("gate_curve", "How much label damage the promotion gate lets through (IMDb and Yelp)", 2.0, 8.0, _gate_curve, _judge_gate_curve, check_min=4,
              warnings=lambda c, b: look_twice(read_json(b / "gate_curve_result.json")), headline=_head_gate_curve, reports=_reports()),
-        Step("e2e_repro", "Reproduce the LoRA paper's E2E result (BLEU 70.4)", 2.5, 8.0, _e2e, _judge_e2e, check_min=3, warnings=lambda c, b: look_twice(read_json(b / "e2e_repro_result.json")),
-             headline=lambda c, b: str((read_json(b / "e2e_repro_result.json") or {}).get("verdict") or ""), reports=_reports()),
+        Step("e2e_repro", "Reproduce the LoRA paper's E2E result (BLEU 70.4)", 1.0, 8.0, _e2e, _judge_e2e, check_min=3, warnings=lambda c, b: look_twice(read_json(b / "e2e_repro_result.json")),
+             headline=lambda c, b: str((read_json(b / "e2e_repro_result.json") or {}).get("verdict") or ""), reports=_reports(), revision=2,
+             revision_why="the first version trained and scored on a cleaned copy of the E2E dataset, not on the original data of the LoRA paper, so its score could not be compared with the paper's"),
         Step("scale", "Larger models on GSM8K: Qwen 1.5B LoRA and 3B 4-bit QLoRA", 1.8, 8.0, _scale, _judge_scale, check_min=6, warnings=_warn_scale, headline=_head_scale,
              reports=tuple(f"bench/{p}/report.md" for p in SCALE)),
         Step("fit_accuracy", "Is the memory estimate right on this GPU?", 0.4, 2.0, _fit, _judge_fit, check_min=2, warnings=_warn_fit,

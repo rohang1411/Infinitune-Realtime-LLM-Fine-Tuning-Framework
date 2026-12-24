@@ -101,7 +101,7 @@ class RunAll:
         return {sid for sid, r in self.st["steps"].items() if r["status"] in FINISHED}
 
     def rec(self, sid: str) -> Dict[str, Any]:
-        return self.st["steps"].setdefault(sid, {"status": PENDING, "wall_s": 0.0, "attempts": 0})
+        return self.st["steps"].setdefault(sid, {"status": PENDING, "wall_s": 0.0, "attempts": 0, "revision": next((s.revision for s in self.steps if s.id == sid), 1)})
 
     def write_state(self) -> None:
         self.st["updated"] = _utc()
@@ -145,6 +145,24 @@ class RunAll:
                     r.update(status=PENDING, attempts=0)
                     self.event(f"{i} finished with one part missing, so it runs again with the new code")
             self.st["commit"] = self.commit
+        for s in self.steps:
+            self._set_aside_if_invalid(s)
+
+    def _set_aside_if_invalid(self, s: S.Step) -> None:
+        """A result made by a version of the step that had a defect in the test itself is kept beside the new one, and the step runs again."""
+        r = self.st["steps"].get(s.id)
+        if r is None or int(r.get("revision") or 1) >= s.revision:
+            return
+        old = int(r.get("revision") or 1)
+        base = self.ctx.base(s.id)
+        if r.get("gpus") and base.is_dir():
+            keep = base.with_name(f"{s.id}{Z.OLD_REVISION}{old}")
+            shutil.rmtree(keep, ignore_errors=True)
+            base.replace(keep)
+            atomic_write_text(keep / "NOT_VALID.txt", f"Results of revision {old} of this step, kept for the record. Do not use them: {s.revision_why}.\n")
+            self.event(f"{s.id} runs again: {s.revision_why}. The earlier result is kept in {keep.name}")
+        self.st["steps"][s.id] = {"status": PENDING, "wall_s": 0.0, "attempts": 0, "revision": s.revision,
+                                  "replaces": [*(r.get("replaces") or []), {k: r.get(k) for k in ("status", "headline", "finished", "wall_s")}] if r.get("gpus") else r.get("replaces") or []}
 
     # -------------------------------------------------------------------------------------------------------------------------------- saving
 
@@ -396,6 +414,7 @@ class RunAll:
             if r["status"] not in (S.DONE, PENDING, RUNNING):
                 problems.append(f"- **{s.id}**: {WORDS[r['status']]}. {(r.get('what') + ' ') if r.get('what') else ''}{str(r.get('reason') or '')[:500]}{' What to do: ' + r['do'] if r.get('do') else ''}")
             problems += [f"- **{s.id}**, check this: {w}" for w in r.get("warnings") or []]
+            problems += [f"- **{s.id}**: an earlier result ({o.get('headline') or 'no headline'}) is not valid and is replaced by a new run, because {s.revision_why}" for o in r.get("replaces") or []]
             if r["status"] == S.DONE and r.get("reason"):
                 problems.append(f"- **{s.id}**: {r['reason']}")
         return "\n".join(L + (["", "## Needs a look", ""] + problems if problems else [])) + "\n"

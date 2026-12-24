@@ -227,6 +227,53 @@ def test_gsm8k_extract_ignores_a_made_up_next_question_after_the_answer():
     assert gsm8k_extract("so 2 + 2 = 4\n#### 4") == "4" and gsm8k_extract("no digits here") == ""
 
 
+def test_gsm8k_extract_reads_the_answer_an_untuned_model_states_before_it_runs_on():
+    """The outputs Qwen2.5 really produced on 2026-12-24: right answers that scorer version 2 marked wrong, which made fine-tuning look 48 points better than it was."""
+    out = "The average of the three tests is (47 + 52 + 57) / 3 = 156 / 3 = 52 WPM. The answer is 52.\n[Question]A school has 100 students. Half of the students are girls"
+    assert T.gsm8k_extract(T.clean_output("gsm8k", out)) == "52"
+    assert T.gsm8k_extract("So the answer is $1,250.\nHere are 3 more problems: 7 + 7") == "1250"
+    assert T.gsm8k_extract("The final answer is: -4.5 degrees, as 2 of 3 agree") == "-4.5"
+    assert T.gsm8k_extract("The answer is 7.\n#### 9") == "9"                                    # the marker the training data uses still decides
+    assert T.gsm8k_extract("[Question]\nstarts with it, then 12") == "12"
+    assert T.scorer_version("gsm8k") == 3 and T.scorer_version("imdb") == T.scorer_version("e2e") == T.SCORER_VERSION == 2      # other tasks stay comparable with their earlier runs
+
+
+def _gsm_run(led, eid, *, rows, seed, keep_rows=True, samples_from=None):
+    import json
+    art = led / "artifacts" / eid
+    (art / "telemetry").mkdir(parents=True)
+    if keep_rows:
+        (art / "telemetry" / "predictions.jsonl").write_text("".join(json.dumps(
+            {"row": i, "reference": {"prompt": q, "gold": g}, "tuned": {"score": 0, "output_raw": t}, "base": {"score": 0, "output_raw": b}}) + "\n" for i, (q, g, t, b) in enumerate(rows)))
+    (art / "result.json").write_text(json.dumps({"evaluation": {"samples": [{"prompt": q, "base_output": b[:600]} for q, _, _, b in (samples_from or rows)[:2]]}}))
+    wrong = {"numeric_answer_accuracy": {"status": "ok", "value": 0.0, "ci95": None}}
+    return {"ledger_version": 1, "entry_id": eid, "preset": "gsm8k-qwen0.5b", "task": "gsm8k", "model": "m", "status": "ok", "seed": seed, "n_eval_rows": len(rows), "primary_metric": "numeric_answer_accuracy",
+            "metrics_tuned": {"numeric_answer_accuracy": {"status": "ok", "value": 0.5, "ci95": None}}, "metrics_base": wrong, "metrics_base_fewshot": None, "paired_vs_fewshot": None,
+            "paired_comparison": {"delta_tuned_minus_base": 0.5, "ci95": [0.4, 0.6], "n": len(rows), "higher_is_better": True, "mcnemar_exact_p_two_sided": 0.1}}
+
+
+def test_saved_outputs_are_scored_again_without_touching_the_record(tmp_path):
+    import json
+    from infinitune.bench import ledger as L
+    rows = [(f"q{i}", str(i), "#### " + str(i if i < 2 else 99), f"The answer is {i}.\n[Question]Another 7") for i in range(4)]
+    other = [("q0", "0", "", "The answer is 5.")] * 2
+    entries = [_gsm_run(tmp_path, "full", rows=rows, seed=1), _gsm_run(tmp_path, "same", rows=rows, seed=2, keep_rows=False),
+               _gsm_run(tmp_path, "differs", rows=rows, seed=3, keep_rows=False, samples_from=other)]
+    jl = tmp_path / "runs.jsonl"
+    jl.write_text("".join(json.dumps(e) + "\n" for e in entries))
+    before = jl.read_bytes()
+    assert {c["entry_id"] for c in L.rescore(tmp_path, "gsm8k", "why")} == {"full", "same"}        # other untuned answers: nothing is assumed about that run
+    assert jl.read_bytes() == before
+    got = {e["entry_id"]: e for e in L.load(tmp_path)}
+    base = lambda e: got[e]["metrics_base"]["numeric_answer_accuracy"]["value"]                      # noqa: E731
+    assert base("full") == base("same") == 1.0 and base("differs") == 0.0
+    assert got["full"]["paired_comparison"]["delta_tuned_minus_base"] == -0.5 and got["same"]["paired_comparison"] is None
+    assert got["full"]["corrected"]["scorer_version"] == 3 and "corrected" not in got["differs"]
+    first = (tmp_path / L.CORRECTIONS).read_bytes()
+    L.rescore(tmp_path, "gsm8k", "why")
+    assert (tmp_path / L.CORRECTIONS).read_bytes() == first                                          # running it twice changes nothing
+
+
 def test_the_notebook_restores_finished_runs_from_a_results_zip_or_an_unpacked_folder(tmp_path):
     """Progress can move to another account or machine: the restore function in the notebook is run on a made-up zip and folder."""
     import zipfile

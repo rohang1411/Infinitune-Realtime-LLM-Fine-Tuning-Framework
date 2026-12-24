@@ -20,6 +20,8 @@ import statistics
 from pathlib import PurePosixPath
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
+from infinitune.bench.ledger import CORRECTIONS, corrected
+
 from .readers import SourceFile, parse_json, parse_jsonl
 
 Row = Dict[str, Any]
@@ -292,7 +294,11 @@ def ex_ledger(ctx: Ctx, sf: SourceFile) -> bool:
     if not rows or not isinstance(rows[0], dict) or "ledger_version" not in rows[0] or "entry_id" not in rows[0]:
         return False
     src = ctx.claim(sf, "ledger")
-    for d in rows:
+    fixes_file = ctx.near(sf, CORRECTIONS)
+    fixes = {c["entry_id"]: c for c in (ctx.json(fixes_file) or []) if isinstance(c, dict) and "fields" in c and "entry_id" in c} if fixes_file is not None else {}
+    if fixes:
+        ctx.claim(fixes_file, "ledger (corrections)")
+    for d in (corrected(x, fixes) for x in rows):
         r = _bench_row(ctx, d, entry_id=d.get("entry_id"), src_label=d.get("label"))
         if r is None:
             continue

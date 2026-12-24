@@ -53,3 +53,11 @@ Six steps passed their check, `clean_stream` passed its own preflight and speed 
 - `loadtest`: the PEFT half worked, the vLLM half stopped at the first adapter load. vLLM answers that request with a plain sentence and our client expected JSON. The fake servers in the tests had answered with JSON, so the tests agreed with the mistake; they now answer as vLLM 0.35's source does, and `tests/test_loadtest_vllm.py` runs the whole path with real processes.
 
 The PEFT half also showed a time to first token above 3 s at 0.25 req/s with very short answers. A fresh process answers its first request slowly, and at that rate one slow request decides the p95 of the first level, which ends the sweep. That this was the cause is likely but not measured. Each server now answers 3 warm-up requests first; they are not counted, and how long each took is stored with the result (`warm_up_request_s`). Rates, durations and limits are unchanged.
+
+## A result that had to be replaced (`e2e_repro`, 2026-12-24)
+
+The first `e2e_repro` result compared a score on the cleaned E2E corpus with the paper's score on the original one (see test 3 in `07_Credibility_Tests.md`). A step now carries a revision number. When a continued run
+finds a result of an older revision, it moves the folder to `steps/<step>.rev1` with a `NOT_VALID.txt` that says why, repeats the small check and runs the step again; `SUMMARY.md` says so. Other finished steps
+are not touched. The revision is only raised for a defect in the test itself, never because of an unwelcome number.
+
+`gsm8k` was stopped once by the 90-minute silence limit although it was working: the evaluation harness printed nothing for that long. It continued from its saved answers. The limit for this step is now 3 hours.
