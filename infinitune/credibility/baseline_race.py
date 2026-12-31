@@ -365,7 +365,7 @@ def summary_table(per_seed: Dict[int, Dict[str, Any]]) -> Dict[str, Any]:
         eq = [get(s, "equal")["equal"] for s in seeds]
         pl = [get(s, "plain")["plain"] for s in seeds]
         rows.append([label, " / ".join(map(_pct, eq)), _pct(float(np.mean(eq))), " / ".join(map(_pct, pl)), _pct(float(np.mean(pl))),
-                     _pct(float(np.mean([get(s, "equal")["old_news"] for s in seeds])))])
+                     _pct(float(np.mean(old)) if (old := [v for s in seeds if (v := get(s, "equal")["old_news"]) is not None]) else None)])
     for arm, label in ((CONTINUAL, "LoRA, continual (recorded run)"), (YEARLY_PUSH, "LoRA, pushed yearly (recorded run)"), (FROZEN, "LoRA, frozen (recorded run)")):
         row(label, lambda s, m, arm=arm: per_seed[s]["recorded"][arm])
     for name in METHODS:
