@@ -65,4 +65,6 @@ The rules are the ones already in [07_Credibility_Tests.md](07_Credibility_Tests
 
 ## Changes after writing
 
-None yet.
+* **2026-12-31, about 07:10 local, after test A and before any local model run.** Added one rule to test B. Test A showed the continual LoRA only 0.3 to 0.7 points ahead of `embed_knn` in equal-category accuracy, and the LoRA model was the only method with no setting aimed at that metric. So:
+  * **`local_continual_balanced`** (new arm, scoring only): the same adapters as `local_continual`, with `log(recent prior)` subtracted from the class log-probabilities (recent prior as defined for `local_frozen_prior`, weight fixed at 1).
+  * **B4.** `local_continual_balanced` beats `embed_knn` (equal-tuned, rerun on the same rows) by at least 2.0 points of equal-category accuracy in every seed run. B4 does not replace A1, which stays failed.

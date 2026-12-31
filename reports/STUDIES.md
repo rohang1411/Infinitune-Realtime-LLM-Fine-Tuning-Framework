@@ -222,3 +222,26 @@ No automatic verdict; read the table with the report.
 | lm_eval flexible-extract | 0.354 | 1319 |
 
 Full report: `report.md` next to the result file.
+
+## Cheap alternatives against the continual LoRA on the same test rows: 2026-12-31 Windows laptop: cheap alternatives against the recorded continual LoRA [e4c97aa50ac332e8](studies/e4c97aa50ac332e8/baseline_race_result.json)
+
+Hardware CPU; code `270e7998459a6dd769d4fd60e91dd72f6685cfb6`; status ok; wall 6 s.
+
+Verdict: **A1 DOES NOT HOLD; A2 HOLDS**.
+
+| method | equal-category per seed | mean | plain per seed | mean | old news |
+|---|---|---|---|---|---|
+| LoRA, continual (recorded run) | 70.2 / 70.5 / 70.6 | 70.4 | 75.1 / 75.6 / 75.5 | 75.4 | 75.4 |
+| embed_knn | 69.8 / 69.8 / 69.9 | 69.8 | 68.1 / 68.1 / 68.1 | 68.1 | 80.3 |
+| embed_full | 68.0 / 68.0 / 68.0 | 68.0 | 67.7 / 67.7 / 67.7 | 67.7 | 77.9 |
+| LoRA, pushed yearly (recorded run) | 68.0 / 67.5 / 67.1 | 67.5 | 72.9 / 73.5 / 72.9 | 73.1 | 75.6 |
+| LoRA, frozen (recorded run) | 67.5 / 67.5 / 66.8 | 67.3 | 69.1 / 67.6 / 66.9 | 67.9 | 85.1 |
+| tfidf_full | 61.7 / 61.8 / 61.7 | 61.7 | 64.5 / 64.4 / 64.4 | 64.4 | 76.6 |
+| tfidf_decay | 60.4 / 60.4 / 60.6 | 60.4 | 63.1 / 63.1 / 63.2 | 63.1 | 72.2 |
+| tfidf_yearly | 58.7 / 58.9 / 58.7 | 58.8 | 61.3 / 61.5 / 61.3 | 61.3 | 76.2 |
+| tfidf_window | 55.2 / 55.4 / 55.3 | 55.3 | 60.0 / 59.9 / 59.8 | 59.9 | 58.0 |
+| sgd_online | 54.9 / 54.7 / 54.7 | 54.8 | 62.5 / 62.6 / 62.6 | 62.6 | 50.1 |
+| tfidf_frozen | 52.0 / 51.9 / 52.2 | 52.0 | 49.3 / 49.3 / 49.4 | 49.3 | 73.8 |
+| recent_majority | 9.3 / 9.3 / 9.3 | 9.3 | 28.9 / 28.9 / 28.9 | 28.9 | 14.4 |
+
+Full report: `report.md` next to the result file.
