@@ -1,6 +1,6 @@
 # Credibility tests: what was built, the rules written before any run, how to run each one
 
-Status on 2026-12-15 (tests 6 to 10 added 2026-12-17, same status): **all tests are built and pass their unit tests on tiny models. Two CPU parts have run on real data (2026-12-23, results below): the IMDb half of test 2a and step 1 of test 8. Nothing has run on a GPU, so nothing else below is a finding.** Every
+Status on 2026-12-15 (tests 6 to 10 added 2026-12-17, same status): **all tests are built and pass their unit tests on tiny models. Two CPU parts ran on real data on 2026-12-23 (the IMDb half of test 2a and step 1 of test 8) and test 7 ran on the Windows laptop's CPU on 2026-12-31 (results below). Tests run on Colab since are reported in `Infinitune_Project_Context_v2.md`.** Every
 result file records `status: ok | error | not_run`; a test that did not run says NOT RUN, never a number.
 
 Why these tests: `docs/` and the dashboard already show what the system does; a reviewer's first questions are (1) is the headline gain against a weak baseline, (2) is the evaluation
@@ -101,6 +101,11 @@ prompting grows with size. Run after `cred-gsm8k`, so the scorer is calibrated f
 checker called "runs" ran out of memory; F3 at least 5 of 6 held-out configs finished. The probe measures the training device (CUDA peak allocated, MPS driver memory sampled every 50 ms,
 process RSS on CPU). On a Mac, `run_mac_checks.sh` also trains `imdb-distilgpt2` on MPS (compare with the T4's 0.919; the same seed, different hardware, so expect small differences) and
 runs the TF-IDF baseline. Send back `mac_results_*.zip` / `laptop_results_*.zip`.
+
+**Result, Windows laptop CPU (MEASURED 2026-12-31; `reports/studies/`, kind `fit_accuracy`): F1 FAILED.** The median relative error of the calibrated estimate on the six held-out
+configs was 27.6% (limit 15%), and calibration made it worse than no calibration (20.5%). F2 held (nothing judged "runs" ran out of memory) and F3 held (6 of 6 finished). The one
+correction factor (1.25) was fitted on distilgpt2 and gpt2 only: it then pushed the two Qwen2.5-0.5B estimates from within 3% to 27-29% high, while the two large-batch GPT-2 configs
+stayed 29-30% low. The estimator should not be claimed as accurate to 15% on CPU. One device, one run.
 
 **Test 8, anchor-only damage** (`infinitune/streaming/injections.py` kind `anchor_era_rotate`, `prep.py --plan anchor_only`). The first two experiments injected damage that the fresh
 window also saw, so they could not show what the anchor adds. This damage replaces two windows of the 2014-2017 stream with OLD-era (before 2014) rows of the category most over-represented
