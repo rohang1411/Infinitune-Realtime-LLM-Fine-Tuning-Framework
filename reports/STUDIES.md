@@ -245,3 +245,20 @@ Verdict: **A1 DOES NOT HOLD; A2 HOLDS**.
 | recent_majority | 9.3 / 9.3 / 9.3 | 9.3 | 28.9 / 28.9 / 28.9 | 28.9 | 14.4 |
 
 Full report: `report.md` next to the result file.
+
+## The gate's burden of proof, re-judged on recorded candidates (post hoc): 2026-12-31 Post hoc: both burdens of proof on recorded candidates [21a42fd774558e58](studies/21a42fd774558e58/gate_rule_result.json)
+
+Hardware CPU; code `eb50bea6f74716b3abc7b00fa737ade21233ffeb`; status ok; wall 49 s.
+
+Verdict: **post hoc; no rule was fixed in advance**.
+
+| rule | margin | updates refused | good updates refused | harmful updates promoted |
+|---|---|---|---|---|
+| prove_ok | 0.0 | 72 of 84 | 31 of 43 | 0 of 5 |
+| refuse_worse | 0.0 | 27 of 84 | 10 of 43 | 0 of 5 |
+| prove_ok | 0.01 | 63 of 84 | 24 of 43 | 0 of 5 |
+| refuse_worse | 0.01 | 19 of 84 | 7 of 43 | 1 of 5 |
+| prove_ok | 0.03 | 43 of 84 | 16 of 43 | 0 of 5 |
+| refuse_worse | 0.03 | 9 of 84 | 2 of 43 | 3 of 5 |
+
+Full report: `report.md` next to the result file.
