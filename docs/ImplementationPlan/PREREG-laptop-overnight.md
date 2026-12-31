@@ -68,3 +68,10 @@ The rules are the ones already in [07_Credibility_Tests.md](07_Credibility_Tests
 * **2026-12-31, about 07:10 local, after test A and before any local model run.** Added one rule to test B. Test A showed the continual LoRA only 0.3 to 0.7 points ahead of `embed_knn` in equal-category accuracy, and the LoRA model was the only method with no setting aimed at that metric. So:
   * **`local_continual_balanced`** (new arm, scoring only): the same adapters as `local_continual`, with `log(recent prior)` subtracted from the class log-probabilities (recent prior as defined for `local_frozen_prior`, weight fixed at 1).
   * **B4.** `local_continual_balanced` beats `embed_knn` (equal-tuned, rerun on the same rows) by at least 2.0 points of equal-category accuracy in every seed run. B4 does not replace A1, which stays failed.
+
+* **2026-12-31, about 14:04 local, after seed 51's replay run and before any replay run on seeds 52 or 53.** On seed 51, `local_replay` scored 72.5 equal-category (2.7 above `embed_knn`), 75.3 plain and 84.2 on old news. That comparison was not pre-registered, so it counts for nothing by itself. Rules for confirming it, judged on seeds 52 and 53 only, each needing to hold in both:
+  * **D1.** `local_replay` beats every cheap method of test A by at least 2.0 points of equal-category accuracy.
+  * **D2.** `local_replay` plain accuracy is no more than 1.0 point below the recorded continual run.
+  * **D3.** `local_replay` old-news accuracy is at least 5.0 points above the recorded continual run.
+
+  The comparison in D2 and D3 is with the recorded Colab run, which B0 found the laptop matched to 0.2 plain points on seed 51.

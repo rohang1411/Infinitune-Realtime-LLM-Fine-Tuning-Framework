@@ -80,7 +80,7 @@ def step_rows(stream: Sequence[Dict[str, Any]], step: int, seed: int, replay: bo
     return [rows[i:i + MICRO_BATCH] for i in range(0, len(rows), MICRO_BATCH)]
 
 
-# Rows scored at once. Each row is repeated once per label (27 here), so 32 rows need about 7 GB; the batch size does not change the scores.
+# Rows scored at once. Each row is repeated once per label (11 here), so large batches need several GB; the batch size does not change the scores.
 SCORE_BATCH = 8
 
 
@@ -284,8 +284,9 @@ def probe(model: Model, seed: Seed, *, steps: int = 24, warm: int = 4, batch_siz
             "loss_first": round(float(np.mean(losses[:8])), 3), "loss_last": round(float(np.mean(losses[-8:])), 3), "finite": bool(np.isfinite(losses).all())}
 
 
-# ------------------------------------------------------------------------------------------------ analysis (rules B0 to B4)
+# ------------------------------------------------------------------------------------------------ analysis (rules B0 to B4, D1 to D3)
 KIND, FILENAME = "local_arms", "local_arms_result.json"
+CONFIRM_SEEDS = (52, 53)                          # D1 to D3 were written after seed 51's replay result, so seed 51 does not count towards them
 PRIOR_WINDOW, TRAIN_PRIOR_RECORDS = 5000, FREEZE_STEP * RECORDS_PER_STEP
 ARM_LABELS = {"local_continual": "continual", "local_continual_balanced": "continual, prior divided out", "local_replay": "continual with replay",
               "local_frozen": "frozen", "local_frozen_prior": "frozen + label-shift correction", "local_yearly": "pushed yearly"}
@@ -319,9 +320,9 @@ def arm_predictions(seed: Seed, folder: Path) -> Dict[str, Dict[str, List[np.nda
 
 
 def judge(per_seed: Dict[int, Dict[str, Any]]) -> Dict[str, Any]:
-    """B0 to B4 of the pre-registration. A rule is judged only on seeds that have every arm it needs; with none it is ``None`` (not judged). Pure function of the numbers."""
-    def rule(text: str, need: Sequence[str], diff, ok) -> Dict[str, Any]:
-        rows = [{"seed": s, "diff": diff(r)} for s, r in sorted(per_seed.items()) if all(n in r["arms"] for n in need)]
+    """B0 to B4 and D1 to D3 of the pre-registration. A rule is judged only on seeds that have every arm it needs; with none it is ``None`` (not judged). Pure function of the numbers."""
+    def rule(text: str, need: Sequence[str], diff, ok, seeds: Optional[Sequence[int]] = None) -> Dict[str, Any]:
+        rows = [{"seed": s, "diff": diff(r)} for s, r in sorted(per_seed.items()) if (seeds is None or s in seeds) and all(n in r["arms"] for n in need)]
         return {"rule": text, "holds": all(ok(x["diff"]) for x in rows) if rows else None, "per_seed": rows}
 
     def alternatives(r: Dict[str, Any]) -> float:
@@ -338,6 +339,12 @@ def judge(per_seed: Dict[int, Dict[str, Any]]) -> Dict[str, Any]:
                    lambda r: r["arms"]["local_continual"]["equal"] - alternatives(r), lambda d: d >= 0.02),
         "B4": rule("local continual with the prior divided out beats embed_knn by >= 2 equal-category points (added after test A)", ["local_continual_balanced"],
                    lambda r: r["arms"]["local_continual_balanced"]["equal"] - r["methods"]["embed_knn"]["equal"], lambda d: d >= 0.02),
+        "D1": rule("local replay beats every cheap method of test A by >= 2 equal-category points (seeds 52 and 53)", ["local_replay"],
+                   lambda r: r["arms"]["local_replay"]["equal"] - max(m["equal"] for m in r["methods"].values()), lambda d: d >= 0.02, CONFIRM_SEEDS),
+        "D2": rule("local replay loses at most 1 point of plain accuracy against the recorded continual run (seeds 52 and 53)", ["local_replay"],
+                   lambda r: r["arms"]["local_replay"]["plain"] - r["recorded_plain"], lambda d: d >= -0.01, CONFIRM_SEEDS),
+        "D3": rule("local replay keeps at least 5 more points on old news than the recorded continual run (seeds 52 and 53)", ["local_replay"],
+                   lambda r: r["arms"]["local_replay"]["old_news"] - r["recorded_old_news"], lambda d: d >= 0.05, CONFIRM_SEEDS),
     }
 
 
@@ -358,7 +365,7 @@ def analyze(work: Path, recorded: Path, out: Path, race: Path, seeds: Sequence[i
         done = {a: json.loads((folder / a / "done.json").read_text(encoding="utf-8")) for a in ARMS if (folder / a / "done.json").is_file()}
         methods = {m: {metric: v[metric][metric] for metric in B.METRICS} for m, v in others[str(s)]["methods"].items()}
         per_seed[s] = {"arms": arms, "methods": methods, "runs": done, "recorded_plain": others[str(s)]["recorded"][B.CONTINUAL]["plain"],
-                       "recorded_equal": others[str(s)]["recorded"][B.CONTINUAL]["equal"]}
+                       "recorded_equal": others[str(s)]["recorded"][B.CONTINUAL]["equal"], "recorded_old_news": others[str(s)]["recorded"][B.CONTINUAL]["old_news"]}
     res = K.new_result(KIND, "local_arms_huffpost", config={"seeds": list(per_seed), "seeds_planned": list(seeds), "prereg_doc": B.PREREG_DOC, "prior_window": PRIOR_WINDOW}, seed=None)
     res["per_seed"] = per_seed
     res["hypotheses"] = judge(per_seed)

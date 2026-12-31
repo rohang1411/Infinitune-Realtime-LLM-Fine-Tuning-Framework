@@ -114,6 +114,16 @@ def test_rules_are_judged_only_on_seeds_that_have_the_arms():
     assert L.judge({})["B3"]["holds"] is None
 
 
+def test_the_replay_confirmation_skips_the_seed_that_suggested_it():
+    def seed(equal, plain, old):
+        return {"arms": {"local_replay": {"equal": equal, "plain": plain, "old_news": old}}, "methods": {"embed_knn": {"equal": 0.70}, "tfidf_full": {"equal": 0.62}},
+                "recorded_plain": 0.755, "recorded_old_news": 0.75}
+    out = L.judge({51: seed(0.60, 0.60, 0.60), 52: seed(0.725, 0.750, 0.84), 53: seed(0.71, 0.749, 0.79)})
+    assert [x["seed"] for x in out["D1"]["per_seed"]] == [52, 53] and out["D1"]["holds"] is False      # seed 53 is only 1 point ahead
+    assert out["D2"]["holds"] is True and out["D3"]["holds"] is False                                   # seed 53 keeps only 4 more points of old news
+    assert L.judge({51: seed(0.9, 0.9, 0.9)})["D1"]["holds"] is None
+
+
 def test_prior_correction_moves_predictions_towards_the_recent_categories(tmp_path):
     seed = _Seed([{"target": "CAT00"}] * 40 + [{"target": "CAT01"}] * 200, [2])
     seed.points[0]["n_records"] = 240
