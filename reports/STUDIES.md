@@ -262,3 +262,24 @@ Verdict: **post hoc; no rule was fixed in advance**.
 | refuse_worse | 0.03 | 9 of 84 | 2 of 43 | 3 of 5 |
 
 Full report: `report.md` next to the result file.
+
+## Fit checker memory estimate against measured peaks (held-out configs): 2026-12-31 Windows laptop: fit checker on CPU (failed F1) [332de906ff311629](studies/332de906ff311629/fit_accuracy_result.json)
+
+Hardware CPU; code `934e81e64ccf4e942db959ac3ab3de578ac1d30c`; status ok; wall 980 s.
+
+Verdict: **FAIL**.
+
+| set | config | status | predicted GB | calibrated GB | measured GB | error raw | error calibrated |
+|---|---|---|---|---|---|---|---|
+| calibration | distilgpt2 fp32 seq128 mb4 r8 | ok | 1.41 | - | 1.59 | - | - |
+| calibration | distilgpt2 fp32 seq256 mb8 r8 | ok | 3.18 | - | 4.02 | - | - |
+| calibration | gpt2 fp32 seq256 mb4 r8 | ok | 2.69 | - | 3.59 | - | - |
+| calibration | gpt2 fp32 seq128 mb8 r16 | ok | 2.72 | - | 3.35 | - | - |
+| held_out | distilgpt2 fp32 seq512 mb8 r16 | ok | 3.47 | 4.34 | 6.19 | 0.438 | 0.298 |
+| held_out | gpt2 fp32 seq512 mb4 r32 ckpt | ok | 1.66 | 2.07 | 1.95 | 0.150 | 0.063 |
+| held_out | gpt2 fp32 seq384 mb8 r64 | ok | 4.82 | 6.02 | 8.50 | 0.433 | 0.291 |
+| held_out | Qwen2.5-0.5B fp32 seq256 mb2 r8 | ok | 5.59 | 6.99 | 5.52 | 0.012 | 0.265 |
+| held_out | Qwen2.5-0.5B fp32 seq256 mb4 r16 ckpt | ok | 5.08 | 6.35 | 4.94 | 0.030 | 0.287 |
+| held_out | distilgpt2 fp32 seq1024 mb4 r8 ckpt | ok | 1.53 | 1.92 | 2.07 | 0.260 | 0.075 |
+
+Full report: `report.md` next to the result file.
