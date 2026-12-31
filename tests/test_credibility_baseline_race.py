@@ -5,6 +5,7 @@ import random
 import numpy as np
 import pytest
 
+from infinitune.bench import studies
 from infinitune.credibility import baseline_race as B
 
 LABELS = ["SPORTS", "TECH", "TRAVEL"]
@@ -94,6 +95,8 @@ def test_toy_run_scores_every_method_and_is_resumable(toy):
     assert r["methods"]["tfidf_full"]["plain"]["plain"] > 0.95 and r["methods"]["recent_majority"]["plain"]["plain"] < 0.5
     assert r["recorded"][B.CONTINUAL]["equal"] == 1.0
     assert (out / B.FILENAME).is_file() and "A1" in (out / "report.md").read_text(encoding="utf-8")
+    entry = studies.ingest_studies(out, work.parent / "studies", label="toy")
+    assert entry["added"] and "DOES NOT HOLD" in (work.parent / "studies" / "index.jsonl").read_text(encoding="utf-8")
     again = B.run(work, rec, out, [1], methods=METHODS, draws=100)                       # predictions come from disk
     assert again["per_seed"][1]["methods"]["tfidf_window"]["equal"]["equal"] == r["methods"]["tfidf_window"]["equal"]["equal"]
 

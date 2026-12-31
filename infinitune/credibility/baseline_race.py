@@ -368,7 +368,7 @@ def summary_table(per_seed: Dict[int, Dict[str, Any]]) -> Dict[str, Any]:
                      _pct(float(np.mean(old)) if (old := [v for s in seeds if (v := get(s, "equal")["old_news"]) is not None]) else None)])
     for arm, label in ((CONTINUAL, "LoRA, continual (recorded run)"), (YEARLY_PUSH, "LoRA, pushed yearly (recorded run)"), (FROZEN, "LoRA, frozen (recorded run)")):
         row(label, lambda s, m, arm=arm: per_seed[s]["recorded"][arm])
-    for name in METHODS:
+    for name in [m for m in METHODS if all(m in per_seed[s]["methods"] for s in seeds)]:
         row(name, lambda s, m, name=name: per_seed[s]["methods"][name][m])
     rows.sort(key=lambda r: -float(r[2]))
     return {"columns": ["method", "equal-category per seed", "mean", "plain per seed", "mean", "old news"], "rows": rows}
@@ -427,6 +427,7 @@ def run(work: Path, recorded: Path, out: Path, seeds: Sequence[int], *, methods:
     res["per_seed"] = per_seed
     res["hypotheses"] = judge(per_seed)
     res["summary_table"] = summary_table(per_seed)
+    res["verdict"] = "; ".join(f"{k} {'HOLDS' if h['holds'] else 'DOES NOT HOLD'}" for k, h in res["hypotheses"].items())
     K.write_result(out, FILENAME, res, render_report(res), status=K.STATUS_OK, t0=t0)
     return res
 
