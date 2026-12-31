@@ -230,10 +230,10 @@ def stage_clean_streams(work: Path, s: Settings, log=print) -> Dict[str, Any]:
         rows = J.shuffle_within_day(train, seed)
         sha = P.write_jsonl(out / f"clean_seed{seed}.jsonl", rows)
         side = {"windows": [], "changed": [], "note": "clean stream: no injected damage"}
-        (out / f"clean_seed{seed}.injections.json").write_text(json.dumps(side, indent=1, sort_keys=True), encoding="utf-8")
+        (out / f"clean_seed{seed}.injections.json").write_text(json.dumps(side, indent=1, sort_keys=True), encoding="utf-8", newline="\n")
         files[f"clean_streams/clean_seed{seed}.jsonl"] = {"sha256": sha, "rows": len(rows), "seed": seed}
     man = {"kind": "gate_stream_clean_streams_v1", "source": "streams/train_clean.jsonl", "source_sha256": _prep(work)["files"]["streams/train_clean.jsonl"]["sha256"], "seeds": list(s.seeds), "files": files}
-    (work / "data" / "clean_manifest.json").write_text(json.dumps(man, indent=2, sort_keys=True), encoding="utf-8")
+    (work / "data" / "clean_manifest.json").write_text(json.dumps(man, indent=2, sort_keys=True), encoding="utf-8", newline="\n")
     log(f"[clean] wrote {len(files)} clean streams under {out}")
     return man
 

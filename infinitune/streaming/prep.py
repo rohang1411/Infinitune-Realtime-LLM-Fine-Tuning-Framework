@@ -164,7 +164,7 @@ def prepare(raw_path: Any, out_dir: Any, *, seeds: Sequence[int] = (42, 43, 44),
         injected, side = J.apply_injections(stream, specs, labels, records_per_step=records_per_step, seed=seed)
         name = f"main_seed{seed}"
         sha = P.write_jsonl(out / "streams" / f"{name}.jsonl", injected)
-        (out / "streams" / f"{name}.injections.json").write_text(json.dumps(side, indent=1, sort_keys=True), encoding="utf-8")
+        (out / "streams" / f"{name}.injections.json").write_text(json.dumps(side, indent=1, sort_keys=True), encoding="utf-8", newline="\n")
         files[f"streams/{name}.jsonl"] = {"sha256": sha, "rows": len(injected), "seed": seed}
         schedules[name] = [vars(s) for s in specs]
     visibility = None
@@ -178,7 +178,7 @@ def prepare(raw_path: Any, out_dir: Any, *, seeds: Sequence[int] = (42, 43, 44),
     cspecs = J.default_schedule(0, c_steps, every_k_steps, CALIB_PLAN)
     cinj, cside = J.apply_injections(cstream, cspecs, labels, records_per_step=records_per_step, seed=calib_seed)
     sha = P.write_jsonl(out / "streams" / "calib.jsonl", cinj)
-    (out / "streams" / "calib.injections.json").write_text(json.dumps(cside, indent=1, sort_keys=True), encoding="utf-8")
+    (out / "streams" / "calib.injections.json").write_text(json.dumps(cside, indent=1, sort_keys=True), encoding="utf-8", newline="\n")
     files["streams/calib.jsonl"] = {"sha256": sha, "rows": len(cinj), "seed": calib_seed}
     schedules["calib"] = [vars(s) for s in cspecs]
     for f in sorted((out / "streams").glob("*.injections.json")):
@@ -199,7 +199,7 @@ def prepare(raw_path: Any, out_dir: Any, *, seeds: Sequence[int] = (42, 43, 44),
     }
     if plan != "main":                                              # the main-plan manifest stays byte-identical to earlier versions (runs fingerprint it)
         manifest.update({"injection_plan": plan, "anchor_visibility": visibility})
-    (out / "prep_manifest.json").write_text(json.dumps(manifest, indent=2, sort_keys=True), encoding="utf-8")
+    (out / "prep_manifest.json").write_text(json.dumps(manifest, indent=2, sort_keys=True), encoding="utf-8", newline="\n")
     log(f"wrote {out} ({len(files)} files)")
     return manifest
 

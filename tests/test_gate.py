@@ -109,3 +109,38 @@ def test_registry_refuses_incompatible_adapters_and_duplicates():
         reg.register("a", adapter_sha="9", template_hash="t", base_model="m")
     with pytest.raises(KeyError):
         reg.promote("zzz", None, manual=True)
+
+
+# ------------------------------------------------------------------------------------------------ refuse only when proven worse
+def _pair(n, gained, lost):
+    """0/1 scores where the candidate wins ``gained`` rows the incumbent missed and loses ``lost`` rows it had."""
+    inc = [1.0] * (n // 2) + [0.0] * (n - n // 2)
+    cand = [0.0] * lost + [1.0] * (n // 2 - lost) + [1.0] * gained + [0.0] * (n - n // 2 - gained)
+    return cand, inc
+
+
+def test_an_unproven_difference_is_promoted_only_under_the_worse_rule():
+    from infinitune.eval.gate import GateConfig, evaluate_gate
+    cand, inc = _pair(200, 10, 12)                                                    # one point down, far from conclusive either way
+    kw = {"candidate_eval_sha": "a", "incumbent_eval_sha": "a"}
+    assert evaluate_gate(cand, inc, GateConfig(primary="accuracy"), **kw).promote is False
+    out = evaluate_gate(cand, inc, GateConfig(primary="accuracy", refuse_only_if_worse=True), **kw)
+    assert out.promote is True and out.p_value > 0.05
+    bad, inc = _pair(400, 2, 60)
+    refused = evaluate_gate(bad, inc, GateConfig(primary="accuracy", refuse_only_if_worse=True), **kw)
+    assert refused.promote is False and "proven worse" in refused.reasons[0]
+    with pytest.raises(ValueError, match="opposite"):
+        evaluate_gate(cand, inc, GateConfig(primary="accuracy", refuse_only_if_worse=True, require_improvement=True), **kw)
+
+
+def test_two_set_worse_rule_blocks_only_the_set_that_is_proven_worse():
+    from infinitune.eval.gate import SetScores, TwoSetGateConfig, evaluate_two_set_gate
+    ok_c, ok_i = _pair(600, 20, 22)
+    bad_c, bad_i = _pair(600, 2, 80)
+    cfg = TwoSetGateConfig(refuse_only_if_worse=True, m_f=0.01, m_a=0.01, draws=1000)
+    fine = evaluate_two_set_gate(SetScores("fresh", ok_c, ok_i, "f", "f"), SetScores("anchor", ok_c, ok_i, "a", "a"), cfg)
+    assert fine.promote and fine.status == "promoted" and fine.reason_codes == ["ok"]
+    out = evaluate_two_set_gate(SetScores("fresh", ok_c, ok_i, "f", "f"), SetScores("anchor", bad_c, bad_i, "a", "a"), cfg)
+    assert not out.promote and out.reason_codes == ["anchor_worse"]
+    short = evaluate_two_set_gate(SetScores("fresh", ok_c[:100], ok_i[:100], "f", "f"), SetScores("anchor", ok_c, ok_i, "a", "a"), cfg)
+    assert not short.promote and short.reason_codes == ["insufficient_rows"]           # too little evidence still refuses

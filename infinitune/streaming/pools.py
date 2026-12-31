@@ -236,7 +236,7 @@ def write_eval_sets(directory: Any, *, fresh: Sequence[Dict[str, Any]], anchor: 
         sha = write_jsonl(d / f"{name}.jsonl", rows)
         files[f"{name}.jsonl"] = {"sha256": sha, "rows": len(rows), "ids_sha256": rows_sha256(rows)}
     manifest = {"labels": list(labels), "files": files, "anchor_ready_after": anchor_ready_after(anchor), **(extra or {})}
-    (d / "manifest.json").write_text(json.dumps(manifest, indent=2, sort_keys=True), encoding="utf-8")
+    (d / "manifest.json").write_text(json.dumps(manifest, indent=2, sort_keys=True), encoding="utf-8", newline="\n")
     return manifest
 
 
