@@ -3,6 +3,7 @@
     python -m infinitune.credibility.local_arms probe  --workdir W --recorded R --out OUT --device xpu --precision fp16
     python -m infinitune.credibility.local_arms train  --workdir W --recorded R --out OUT --device xpu --precision fp16 --seed 51 --arm continual
     python -m infinitune.credibility.local_arms held   --workdir W --recorded R --out OUT --device xpu --precision fp16 --seed 51
+    python -m infinitune.credibility.local_arms analyze --workdir W --recorded R --out OUT --race RACE_OUT
 
 The recipe is the trainer's own (its tokenization, padding, learning-rate schedule and optimizer step) driven by a small loop, because the trainer has no Intel GPU path.
 ``train`` scores the newest adapter on every check's test rows and the old-news rows, and keeps the class log-probabilities. ``held`` scores the adapters that the frozen and
@@ -251,9 +252,106 @@ def probe(model: Model, seed: Seed, *, steps: int = 24, warm: int = 4, batch_siz
             "loss_first": round(float(np.mean(losses[:8])), 3), "loss_last": round(float(np.mean(losses[-8:])), 3), "finite": bool(np.isfinite(losses).all())}
 
 
+# ------------------------------------------------------------------------------------------------ analysis (rules B0 to B4)
+KIND, FILENAME = "local_arms", "local_arms_result.json"
+PRIOR_WINDOW, TRAIN_PRIOR_RECORDS = 5000, FREEZE_STEP * RECORDS_PER_STEP
+ARM_LABELS = {"local_continual": "continual", "local_continual_balanced": "continual, prior divided out", "local_replay": "continual with replay",
+              "local_frozen": "frozen", "local_frozen_prior": "frozen + label-shift correction", "local_yearly": "pushed yearly"}
+
+
+def log_prior(seed: Seed, records: Sequence[Dict[str, Any]]) -> np.ndarray:
+    counts = np.bincount(seed.y(records), minlength=len(seed.labels)) + 1.0
+    return np.log(counts / counts.sum())
+
+
+def arm_predictions(seed: Seed, folder: Path) -> Dict[str, Dict[str, List[np.ndarray]]]:
+    """Predictions of every local arm that finished, from the stored log-probabilities. An arm with a missing check is left out."""
+    def load(arm: str) -> Optional[List[Any]]:
+        paths = [folder / arm / f"scores_{p['step']:05d}.npz" for p in seed.points]
+        return [np.load(x) for x in paths] if all(x.is_file() for x in paths) else None
+
+    def pred(logp: np.ndarray) -> np.ndarray:
+        return logp.argmax(axis=1).astype(np.int16)
+    out: Dict[str, Dict[str, List[np.ndarray]]] = {}
+    base = log_prior(seed, seed.stream[:TRAIN_PRIOR_RECORDS])
+    recent = [log_prior(seed, seed.stream[max(0, p["n_records"] - PRIOR_WINDOW):p["n_records"]]) for p in seed.points]
+    shifts = {"local_continual": [0.0] * len(recent), "local_continual_balanced": [-r for r in recent], "local_frozen_prior": [r - base for r in recent]}
+    for arm, source in (("local_continual", "continual"), ("local_continual_balanced", "continual"), ("local_replay", "replay"), ("local_frozen", "frozen"),
+                        ("local_frozen_prior", "frozen"), ("local_yearly", "yearly")):
+        z = load(source)
+        if z is None:
+            continue
+        shift = shifts.get(arm, [0.0] * len(z))
+        out[arm] = {part: [pred(x[part] + shift[i]) for i, x in enumerate(z)] for part in ("monitor", "anchor")}
+    return out
+
+
+def judge(per_seed: Dict[int, Dict[str, Any]]) -> Dict[str, Any]:
+    """B0 to B4 of the pre-registration. A rule is judged only on seeds that have every arm it needs; with none it is ``None`` (not judged). Pure function of the numbers."""
+    def rule(text: str, need: Sequence[str], diff, ok) -> Dict[str, Any]:
+        rows = [{"seed": s, "diff": diff(r)} for s, r in sorted(per_seed.items()) if all(n in r["arms"] for n in need)]
+        return {"rule": text, "holds": all(ok(x["diff"]) for x in rows) if rows else None, "per_seed": rows}
+
+    def alternatives(r: Dict[str, Any]) -> float:
+        others = [r["methods"][m]["equal"] for m in r["methods"]] + [r["arms"][a]["equal"] for a in ("local_frozen", "local_frozen_prior", "local_yearly")]
+        return max(others)
+    return {
+        "B0": rule("local continual is within 2 points of plain accuracy of the recorded continual run", ["local_continual"],
+                   lambda r: r["arms"]["local_continual"]["plain"] - r["recorded_plain"], lambda d: abs(d) <= 0.02),
+        "B1": rule("local continual beats frozen + label-shift correction by >= 2 equal-category points", ["local_continual", "local_frozen_prior"],
+                   lambda r: r["arms"]["local_continual"]["equal"] - r["arms"]["local_frozen_prior"]["equal"], lambda d: d >= 0.02),
+        "B2": rule("replay adds >= 1 equal-category point to continual", ["local_continual", "local_replay"],
+                   lambda r: r["arms"]["local_replay"]["equal"] - r["arms"]["local_continual"]["equal"], lambda d: d >= 0.01),
+        "B3": rule("local continual beats the best alternative by >= 2 equal-category points", ["local_continual", "local_frozen", "local_frozen_prior", "local_yearly"],
+                   lambda r: r["arms"]["local_continual"]["equal"] - alternatives(r), lambda d: d >= 0.02),
+        "B4": rule("local continual with the prior divided out beats embed_knn by >= 2 equal-category points (added after test A)", ["local_continual_balanced"],
+                   lambda r: r["arms"]["local_continual_balanced"]["equal"] - r["methods"]["embed_knn"]["equal"], lambda d: d >= 0.02),
+    }
+
+
+def analyze(work: Path, recorded: Path, out: Path, race: Path, seeds: Sequence[int] = (51, 52, 53)) -> Dict[str, Any]:
+    from infinitune.credibility import baseline_race as B
+    from infinitune.credibility import common as K
+    t0 = time.time()
+    others = json.loads((race / B.FILENAME).read_text(encoding="utf-8"))["per_seed"]
+    per_seed: Dict[int, Dict[str, Any]] = {}
+    for s in seeds:
+        folder = out / f"seed_{s}"
+        if not folder.is_dir():
+            continue
+        seed = Seed(work / "data", recorded, s)
+        arms = {a: B.score(seed, p["monitor"], p["anchor"]) for a, p in arm_predictions(seed, folder).items()}
+        if not arms:
+            continue
+        done = {a: json.loads((folder / a / "done.json").read_text(encoding="utf-8")) for a in ARMS if (folder / a / "done.json").is_file()}
+        methods = {m: {metric: v[metric][metric] for metric in B.METRICS} for m, v in others[str(s)]["methods"].items()}
+        per_seed[s] = {"arms": arms, "methods": methods, "runs": done, "recorded_plain": others[str(s)]["recorded"][B.CONTINUAL]["plain"],
+                       "recorded_equal": others[str(s)]["recorded"][B.CONTINUAL]["equal"]}
+    res = K.new_result(KIND, "local_arms_huffpost", config={"seeds": list(per_seed), "seeds_planned": list(seeds), "prereg_doc": B.PREREG_DOC, "prior_window": PRIOR_WINDOW}, seed=None)
+    res["per_seed"] = per_seed
+    res["hypotheses"] = judge(per_seed)
+    res["verdict"] = "; ".join(f"{k} {'NOT JUDGED' if h['holds'] is None else 'HOLDS' if h['holds'] else 'DOES NOT HOLD'}" for k, h in res["hypotheses"].items())
+    ran = sorted(per_seed)
+    rows = []
+    for arm, label in ARM_LABELS.items():
+        got = [per_seed[s]["arms"][arm] for s in ran if arm in per_seed[s]["arms"]]
+        if got:
+            rows.append([label, str(len(got)), " / ".join(f"{100 * g['equal']:.1f}" for g in got), " / ".join(f"{100 * g['plain']:.1f}" for g in got),
+                         " / ".join(f"{100 * g['old_news']:.1f}" for g in got)])
+    res["summary_table"] = {"columns": ["arm (retrained on this machine)", "seeds", "equal-category per seed", "plain per seed", "old news per seed"], "rows": rows}
+    lines = ["# Local model arms (HuffPost 2014-2017, same test rows)", "", f"Seeds run: {ran} of {list(seeds)}. Rules: {B.PREREG_DOC}.", ""]
+    for k, h in res["hypotheses"].items():
+        state = "NOT JUDGED" if h["holds"] is None else "HOLDS" if h["holds"] else "DOES NOT HOLD"
+        lines.append(f"- **{k}** {state}: {h['rule']}. " + "; ".join(f"{x['seed']}: {100 * x['diff']:+.1f}" for x in h["per_seed"]))
+    lines += ["", K.md_table(res["summary_table"]["columns"], rows)]
+    K.write_result(out, FILENAME, res, "\n".join(lines), status=K.STATUS_OK if ran == sorted(seeds) else "partial", t0=t0)
+    return res
+
+
 def main(argv: Optional[Sequence[str]] = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("command", choices=("probe", "train", "held"))
+    ap.add_argument("command", choices=("probe", "train", "held", "analyze"))
+    ap.add_argument("--race", help="output folder of the baseline race (for analyze)")
     ap.add_argument("--workdir", required=True)
     ap.add_argument("--recorded", required=True)
     ap.add_argument("--out", required=True)
@@ -268,6 +366,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     from infinitune.streaming import experiment as E
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
+    if a.command == "analyze":
+        print((analyze(Path(a.workdir), Path(a.recorded), out, Path(a.race)) and (out / "report.md")).read_text(encoding="utf-8"))
+        return 0
     seed = Seed(Path(a.workdir) / "data", Path(a.recorded), a.seed)
     wait_for_memory(a.min_free_gb)
     model = Model(E.Settings(design="clean"), a.device, a.precision, seed.labels, a.seed, a.checkpointing)

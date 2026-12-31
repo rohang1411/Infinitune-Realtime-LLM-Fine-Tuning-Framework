@@ -98,3 +98,36 @@ def test_a_stopped_run_resumes_to_the_same_scores_and_held_arms_are_scored(tiny,
     assert np.array_equal(get("frozen", 2), get("continual", 2)) and np.array_equal(get("yearly", 4), get("continual", 4))
     assert not np.allclose(get("frozen", 6), get("continual", 6))
     assert np.allclose(get("yearly", 5), get("yearly", 5)) and not np.allclose(get("yearly", 5), get("continual", 5))
+
+
+def test_rules_are_judged_only_on_seeds_that_have_the_arms():
+    def seed(cont, frozen_prior=None, replay=None):
+        arms = {"local_continual": {"equal": cont, "plain": cont}}
+        if frozen_prior is not None:
+            arms.update({"local_frozen": {"equal": 0.5}, "local_frozen_prior": {"equal": frozen_prior}, "local_yearly": {"equal": 0.5}, "local_continual_balanced": {"equal": cont}})
+        if replay is not None:
+            arms["local_replay"] = {"equal": replay}
+        return {"arms": arms, "methods": {"embed_knn": {"equal": 0.69, "plain": 0.68}}, "recorded_plain": 0.75}
+    out = L.judge({51: seed(0.74, 0.70, 0.76), 52: seed(0.70)})
+    assert out["B0"]["holds"] is False and [x["seed"] for x in out["B0"]["per_seed"]] == [51, 52]
+    assert out["B1"]["holds"] is True and len(out["B1"]["per_seed"]) == 1 and out["B2"]["holds"] is True and out["B3"]["holds"] is True and out["B4"]["holds"] is True
+    assert L.judge({})["B3"]["holds"] is None
+
+
+def test_prior_correction_moves_predictions_towards_the_recent_categories(tmp_path):
+    seed = _Seed([{"target": "CAT00"}] * 40 + [{"target": "CAT01"}] * 200, [2])
+    seed.points[0]["n_records"] = 240
+    seed.y = lambda rows: np.array([LABELS.index(r["target"]) for r in rows])
+    logp = np.log(np.array([[0.45, 0.35, 0.20], [0.35, 0.45, 0.20]])).astype(np.float32)
+    for arm in ("continual", "frozen"):
+        (tmp_path / arm).mkdir()
+        np.savez(tmp_path / arm / "scores_00002.npz", monitor=logp, anchor=logp)
+    L_window, L_train = L.PRIOR_WINDOW, L.TRAIN_PRIOR_RECORDS
+    try:
+        L.PRIOR_WINDOW, L.TRAIN_PRIOR_RECORDS = 100, 40
+        got = L.arm_predictions(seed, tmp_path)
+    finally:
+        L.PRIOR_WINDOW, L.TRAIN_PRIOR_RECORDS = L_window, L_train
+    say = lambda arm: got[arm]["monitor"][0].tolist()                                   # noqa: E731
+    assert say("local_continual") == [0, 1] and say("local_frozen_prior") == [1, 1]          # the recent stream is nearly all CAT01
+    assert say("local_continual_balanced") == [0, 0] and "local_replay" not in got
