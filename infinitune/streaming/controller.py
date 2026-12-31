@@ -63,10 +63,11 @@ class PolicySpec:
     anchor: str = "fixed"            # "fixed": the early anchor set; "lagged": a moving window of the recent past, just before the fresh window (pools.lagged_window)
     first_at: int = 0                # schedule policies only: first step at which a candidate may be promoted
     every: int = 0                   # schedule policies only: promote again after this many steps (0 = never again)
+    refuse_only_if_worse: bool = False   # two_set / anchor_only / fresh_only: block only a candidate PROVEN worse by more than the margin
 
     def two_set_config(self, s: "GateSettings") -> TwoSetGateConfig:
         return TwoSetGateConfig(m_f=self.m_f, m_a=self.m_a, alpha=s.alpha, min_n_fresh=s.n_fresh, min_n_anchor=s.n_anchor, draws=s.draws, seed=s.seed,
-                                multiplicity=s.multiplicity, use_fresh=self.type in ("two_set", "fresh_only"), use_anchor=self.type in ("two_set", "anchor_only"))
+                                multiplicity=s.multiplicity, refuse_only_if_worse=self.refuse_only_if_worse, use_fresh=self.type in ("two_set", "fresh_only"), use_anchor=self.type in ("two_set", "anchor_only"))
 
 
 @dataclass
@@ -173,6 +174,8 @@ def parse_gate_config(raw: Optional[Dict[str, Any]], *, default_out_dir: str = "
             problems.append(f"policy {p.name}: margins must be >= 0")
         if p.type == "schedule" and (p.first_at < 1 or p.every < 0):
             problems.append(f"policy {p.name}: a schedule policy needs first_at >= 1 and every >= 0")
+        if p.refuse_only_if_worse and p.type not in ("two_set", "anchor_only", "fresh_only"):
+            problems.append(f"policy {p.name}: refuse_only_if_worse only applies to two_set, anchor_only and fresh_only policies")
         if p.type != "schedule" and (p.first_at or p.every):
             problems.append(f"policy {p.name}: first_at and every only apply to schedule policies")
     if problems:

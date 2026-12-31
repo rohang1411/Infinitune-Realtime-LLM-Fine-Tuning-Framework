@@ -28,6 +28,7 @@ class GateConfig:
     higher_is_better: bool = True
     noninferiority_margin: float = 0.0        # allowed loss in the primary metric; 0 means no regression tolerated
     require_improvement: bool = False        # True: superiority, not just non-inferiority
+    refuse_only_if_worse: bool = False       # True: promote unless the candidate is PROVEN worse by more than the margin (default: promote only if proven not to be)
     alpha: float = 0.05
     min_n: int = 200
     guardrail_tolerance: Dict[str, float] = field(default_factory=dict)   # metric -> allowed regression (same units)
@@ -60,6 +61,8 @@ def evaluate_gate(candidate_scores: Sequence[float], incumbent_scores: Sequence[
     ``guardrail_values`` maps metric -> {"candidate": v, "incumbent": v}."""
     reasons: List[str] = []
     checks: List[Dict[str, Any]] = []
+    if cfg.refuse_only_if_worse and cfg.require_improvement:
+        raise ValueError("require_improvement and refuse_only_if_worse ask for opposite burdens of proof")
     a = np.asarray(incumbent_scores, dtype=float)
     b = np.asarray(candidate_scores, dtype=float)
     if candidate_eval_sha != incumbent_eval_sha:
@@ -89,10 +92,16 @@ def evaluate_gate(candidate_scores: Sequence[float], incumbent_scores: Sequence[
         nd = wins + losses
         p_one = float(sum(math.comb(nd, k) for k in range(wins, nd + 1)) / 2 ** nd) if nd else 1.0
     passed_primary = p_one < cfg.alpha
+    null_text = "no improvement" if cfg.require_improvement else f"drop >= {cfg.noninferiority_margin}"
+    if cfg.refuse_only_if_worse:
+        p_one = float((1 + int((means >= null).sum())) / (cfg.draws + 1))          # H0: the drop is NOT larger than the margin
+        passed_primary = p_one >= cfg.alpha
+        null_text = f"drop <= {cfg.noninferiority_margin} (refused only if rejected)"
     checks.append({"check": f"primary:{cfg.primary}", "passed": passed_primary, "delta": delta, "ci95": [lo, hi], "p_one_sided": p_one,
-                   "test": "exact one-sided McNemar" if exact else "paired bootstrap",
-                   "null": "no improvement" if cfg.require_improvement else f"drop >= {cfg.noninferiority_margin}"})
-    if not passed_primary:
+                   "test": "exact one-sided McNemar" if exact else "paired bootstrap", "null": null_text})
+    if not passed_primary and cfg.refuse_only_if_worse:
+        reasons.append(f"primary metric {cfg.primary}: delta {delta:+.4f} (95% CI [{lo:+.4f}, {hi:+.4f}]), proven worse by more than {cfg.noninferiority_margin} (p={p_one:.3f})")
+    elif not passed_primary:
         reasons.append(f"primary metric {cfg.primary}: delta {delta:+.4f} (95% CI [{lo:+.4f}, {hi:+.4f}]), one-sided p={p_one:.3f} "
                        f"does not reject '{'no improvement' if cfg.require_improvement else 'regressed by the margin'}' at alpha={cfg.alpha}")
     guards_ok = True
@@ -146,6 +155,7 @@ class TwoSetGateConfig:
     draws: int = 4000
     seed: int = 0
     multiplicity: str = "holm"         # "holm" | "none"
+    refuse_only_if_worse: bool = False # True: a set blocks only when the candidate is PROVEN worse on it by more than the margin
     use_fresh: bool = True
     use_anchor: bool = True
 
@@ -167,7 +177,7 @@ def promote_from_pvalues(pvalues: Dict[str, float], alpha: float, multiplicity: 
     return bool(names) and all(v < alpha for v in adj), adjusted
 
 
-def _noninferiority(cand: np.ndarray, inc: np.ndarray, margin: float, draws: int, seed: int) -> Dict[str, Any]:
+def _noninferiority(cand: np.ndarray, inc: np.ndarray, margin: float, draws: int, seed: int, worse: bool = False) -> Dict[str, Any]:
     """One-sided paired bootstrap test of H0: mean(cand - inc) <= -margin (higher scores are better).
 
     The p-value is (1 + #{resampled mean <= -margin}) / (draws + 1), so it is never exactly 0. For 0/1 scores the exact
@@ -191,6 +201,10 @@ def _noninferiority(cand: np.ndarray, inc: np.ndarray, margin: float, draws: int
         nd = wins + losses
         mcn = float(sum(math.comb(nd, k) for k in range(wins, nd + 1)) / 2 ** nd) if nd else 1.0
     use_mcnemar = binary and margin == 0
+    if worse:                                                      # H0: mean(cand - inc) >= -margin; a small p means "proven worse"
+        p_worse = float((1 + int((means >= -margin).sum())) / (draws + 1))
+        return {"n": n, "delta": float(diff.mean()), "ci95": [float(ci_lo), float(ci_hi)], "p_raw": p_worse, "test": "paired bootstrap", "p_bootstrap": p_worse,
+                "mcnemar_p_superiority": mcn, "candidate_only_correct": wins, "incumbent_only_correct": losses}
     return {"n": n, "delta": float(diff.mean()), "ci95": [float(ci_lo), float(ci_hi)],
             "p_raw": mcn if use_mcnemar else p_boot, "test": "exact one-sided McNemar" if use_mcnemar else "paired bootstrap",
             "p_bootstrap": p_boot, "mcnemar_p_superiority": mcn, "candidate_only_correct": wins, "incumbent_only_correct": losses}
@@ -242,23 +256,29 @@ def evaluate_two_set_gate(fresh: Optional[SetScores], anchor: Optional[SetScores
     results: Dict[str, Dict[str, Any]] = {}
     for off, (name, ss, margin, _) in zip((11, 23), active):
         b, a = arrays[name]
-        r = _noninferiority(b, a, margin, cfg.draws, cfg.seed + off)
-        r.update({"check": name, "margin": margin, "eval_sha": ss.candidate_eval_sha, "null": f"drop >= {margin}"})
+        r = _noninferiority(b, a, margin, cfg.draws, cfg.seed + off, worse=cfg.refuse_only_if_worse)
+        r.update({"check": name, "margin": margin, "eval_sha": ss.candidate_eval_sha, "null": f"drop <= {margin}" if cfg.refuse_only_if_worse else f"drop >= {margin}"})
         results[name] = r
     promote, adjusted = promote_from_pvalues({n: r["p_raw"] for n, r in results.items()}, cfg.alpha, cfg.multiplicity)
     checks, reasons, codes = [], [], []
     for name, r in results.items():
         r["p_adjusted"] = adjusted[name]
-        r["passed"] = bool(adjusted[name] < cfg.alpha)
+        r["passed"] = bool(adjusted[name] >= cfg.alpha) if cfg.refuse_only_if_worse else bool(adjusted[name] < cfg.alpha)
         checks.append(r)
         lo, hi = r["ci95"]
         line = (f"{name}: delta {r['delta']:+.4f} (95% CI [{lo:+.4f}, {hi:+.4f}], n={r['n']}), one-sided p={r['p_raw']:.4f}"
                 f" (adjusted {adjusted[name]:.4f}, {cfg.multiplicity}), margin {r['margin']}")
-        if r["passed"]:
+        if cfg.refuse_only_if_worse:
+            reasons.append(line + (": not proven worse" if r["passed"] else ": proven worse by more than the margin"))
+            if not r["passed"]:
+                codes.append(f"{name}_worse")
+        elif r["passed"]:
             reasons.append(line + ": non-inferior")
         else:
             reasons.append(line + f": does not reject 'worse by the margin' at alpha={cfg.alpha}")
             codes.append(f"{name}_inferior")
+    if cfg.refuse_only_if_worse:
+        promote = not codes
     first = results.get("fresh") or results["anchor"]
     return StreamGateDecision(promote, reasons, checks, n=int(min(r["n"] for r in results.values())), delta=first["delta"], ci95=first["ci95"],
                               p_value=float(max(adjusted.values())), status="promoted" if promote else "refused", reason_codes=["ok"] if promote else codes)
