@@ -51,6 +51,15 @@ def wait_for_memory(need_gb: float, *, poll_s: float = 60.0, give_up_s: float = 
     return waited
 
 
+def pause_for_memory(model: Any, need_gb: float, **kw: Any) -> None:
+    """Between steps: give back cached GPU memory, then wait a while for other programs. The run holds several GB itself, so it never waits for good."""
+    model.release()
+    try:
+        wait_for_memory(need_gb, **{"give_up_s": 600, **kw})
+    except MemoryError as exc:
+        _say(f"{exc}; carrying on")
+
+
 def _out_of_memory(exc: BaseException) -> bool:
     text = str(exc).lower()
     return "out of memory" in text or "out_of_resources" in text or "out_of_device_memory" in text or "out_of_host_memory" in text
@@ -126,8 +135,7 @@ class Model:
                     raise
                 batch_size //= 2
                 _say(f"out of memory while scoring; retrying with batches of {batch_size}")
-                self.release()
-                wait_for_memory(1.5)
+                pause_for_memory(self, 1.5)
         self.release()
         if was:
             self.model.train()
@@ -204,7 +212,7 @@ def train(model: Model, seed: Seed, out: Path, arm: str, *, last_step: int, stop
         skipped += not did
         train_s += time.time() - t0
         if step in points:
-            wait_for_memory(min_free_gb)
+            pause_for_memory(model, min_free_gb)
             t1 = time.time()
             score_point(model, seed, points[step], folder / f"scores_{step:05d}.npz", batch_size)
             _say(f"seed {seed.seed} {arm} step {step}: scored {len(points[step]['rows'])} rows in {time.time() - t1:.0f} s")
@@ -214,7 +222,7 @@ def train(model: Model, seed: Seed, out: Path, arm: str, *, last_step: int, stop
             _save(ckpt, lambda tmp: torch.save({"step": step, "adapter": model.adapter(), "optimizer": optimizer.state_dict(), "scheduler": scheduler.state_dict(),
                                                 "scaler": scaler.state_dict() if scaler is not None else {}, "train_s": train_s}, tmp))
             _say(f"seed {seed.seed} {arm} step {step}/{last_step}: loss {np.mean(losses[-200:]):.3f}, {train_s / step:.2f} s/step, skipped updates {skipped}")
-            wait_for_memory(min_free_gb)
+            pause_for_memory(model, min_free_gb)
             if stop_at and time.time() > stop_at and step < last_step:
                 _say("time budget reached; stopping at a checkpoint")
                 return {"status": "partial", "step": step, "train_s": train_s}
@@ -241,7 +249,7 @@ def held(model: Model, seed: Seed, out: Path, *, batch_size: int = SCORE_BATCH, 
             if loaded != step:
                 model.load_adapter(torch.load(base / "continual" / f"adapter_{step:05d}.pt", map_location="cpu", weights_only=True))
                 loaded = step
-            wait_for_memory(min_free_gb)
+            pause_for_memory(model, min_free_gb)
             score_point(model, seed, p, path, batch_size)
             _say(f"seed {seed.seed} {arm} check {p['step']} scored with the step-{step} adapter")
 
@@ -385,6 +393,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     ap.add_argument("--precision", default="fp32", choices=("fp32", "fp16", "bf16"))
     ap.add_argument("--checkpointing", action="store_true", help="gradient checkpointing (less memory, slower; the gradients are the same)")
     ap.add_argument("--hours", type=float, help="stop at the first checkpoint after this many hours")
+    ap.add_argument("--score-batch", type=int, default=SCORE_BATCH, help="rows scored at once; lower needs less memory")
     ap.add_argument("--min-free-gb", type=float, default=2.0, help="RAM that must be available before the model is loaded")
     a = ap.parse_args(argv)
     from infinitune.streaming import experiment as E
@@ -397,14 +406,14 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     wait_for_memory(a.min_free_gb)
     model = Model(E.Settings(design="clean"), a.device, a.precision, seed.labels, a.seed, a.checkpointing)
     if a.command == "probe":
-        res = probe(model, seed)
+        res = probe(model, seed, batch_size=a.score_batch)
         (out / f"probe_{a.device}_{a.precision}{'_ckpt' if a.checkpointing else ''}.json").write_text(json.dumps(res, indent=2), encoding="utf-8")
         _say(json.dumps(res))
     elif a.command == "train":
-        res = train(model, seed, out, a.arm, last_step=seed.points[-1]["step"], stop_at=time.time() + 3600 * a.hours if a.hours else None)
+        res = train(model, seed, out, a.arm, last_step=seed.points[-1]["step"], stop_at=time.time() + 3600 * a.hours if a.hours else None, batch_size=a.score_batch)
         _say(json.dumps(res))
     else:
-        held(model, seed, out)
+        held(model, seed, out, batch_size=a.score_batch)
     return 0
 
 

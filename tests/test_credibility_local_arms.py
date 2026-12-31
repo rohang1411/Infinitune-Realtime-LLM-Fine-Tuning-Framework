@@ -131,3 +131,10 @@ def test_prior_correction_moves_predictions_towards_the_recent_categories(tmp_pa
     say = lambda arm: got[arm]["monitor"][0].tolist()                                   # noqa: E731
     assert say("local_continual") == [0, 1] and say("local_frozen_prior") == [1, 1]          # the recent stream is nearly all CAT01
     assert say("local_continual_balanced") == [0, 0] and "local_replay" not in got
+
+
+def test_a_pause_between_steps_releases_the_cache_and_never_fails_the_run():
+    freed = []
+    model = type("M", (), {"release": lambda self: freed.append(1)})()
+    L.pause_for_memory(model, 2.0, poll_s=1, give_up_s=2, available=lambda: 0.1, sleep=lambda _: None)
+    assert freed == [1]
