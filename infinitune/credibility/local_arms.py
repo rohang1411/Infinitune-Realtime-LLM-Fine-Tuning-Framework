@@ -71,6 +71,10 @@ def step_rows(stream: Sequence[Dict[str, Any]], step: int, seed: int, replay: bo
     return [rows[i:i + MICRO_BATCH] for i in range(0, len(rows), MICRO_BATCH)]
 
 
+# Rows scored at once. Each row is repeated once per label (27 here), so 32 rows need about 7 GB; the batch size does not change the scores.
+SCORE_BATCH = 8
+
+
 class Model:
     def __init__(self, settings: Any, device: str, precision: str, labels: Sequence[str], seed: int, checkpointing: bool) -> None:
         import random
@@ -161,7 +165,7 @@ def score_point(model: Model, seed: Seed, point: Dict[str, Any], path: Path, bat
         _save_scores(path, monitor=model.logp(point["rows"], batch_size), anchor=model.logp(seed.anchor, batch_size))
 
 
-def train(model: Model, seed: Seed, out: Path, arm: str, *, last_step: int, stop_at: Optional[float] = None, batch_size: int = 32, min_free_gb: float = 0.8,
+def train(model: Model, seed: Seed, out: Path, arm: str, *, last_step: int, stop_at: Optional[float] = None, batch_size: int = SCORE_BATCH, min_free_gb: float = 0.8,
           optimizer_lr: Optional[float] = None) -> Dict[str, Any]:
     import torch
 
@@ -219,7 +223,7 @@ def train(model: Model, seed: Seed, out: Path, arm: str, *, last_step: int, stop
     return info
 
 
-def held(model: Model, seed: Seed, out: Path, *, batch_size: int = 32, min_free_gb: float = 0.8) -> None:
+def held(model: Model, seed: Seed, out: Path, *, batch_size: int = SCORE_BATCH, min_free_gb: float = 0.8) -> None:
     """Score what the frozen and the yearly-push arms would still be serving at every check."""
     import torch
     base = out / f"seed_{seed.seed}"
@@ -242,7 +246,7 @@ def held(model: Model, seed: Seed, out: Path, *, batch_size: int = 32, min_free_
             _say(f"seed {seed.seed} {arm} check {p['step']} scored with the step-{step} adapter")
 
 
-def probe(model: Model, seed: Seed, *, steps: int = 24, warm: int = 4, batch_size: int = 32) -> Dict[str, Any]:
+def probe(model: Model, seed: Seed, *, steps: int = 24, warm: int = 4, batch_size: int = SCORE_BATCH) -> Dict[str, Any]:
     """Seconds per training step and per scored row on this machine, after a few warm-up steps."""
     import torch
 
