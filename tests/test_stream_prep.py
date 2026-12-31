@@ -148,3 +148,10 @@ def test_a_pool_too_small_for_the_gate_is_refused_before_any_gpu_time(tmp_path):
     raw = _raw(tmp_path / "r.json", n=4000)
     with pytest.raises(ValueError, match="insufficient_rows"):
         R.prepare(raw, tmp_path / "o", seeds=(1,), every_k_steps=2, log=lambda *_: None)
+
+
+def test_written_files_have_the_same_bytes_on_every_system(prepared):
+    """Hashes of these files are recorded and compared across machines, so none may get Windows line endings."""
+    out = prepared[0] / "out"
+    files = [p for p in out.rglob("*") if p.suffix in (".json", ".jsonl")]
+    assert files and not [p.name for p in files if b"\r\n" in p.read_bytes()]
