@@ -51,6 +51,11 @@ def wait_for_memory(need_gb: float, *, poll_s: float = 60.0, give_up_s: float = 
     return waited
 
 
+def _out_of_memory(exc: BaseException) -> bool:
+    text = str(exc).lower()
+    return "out of memory" in text or "out_of_resources" in text or "out_of_device_memory" in text or "out_of_host_memory" in text
+
+
 def yearly_step(check_step: int) -> int:
     """The adapter a once-a-year push would be serving at ``check_step`` (the same schedule as the recorded ``Y_yearly`` arm)."""
     return FREEZE_STEP + YEARLY_EVERY * ((check_step - FREEZE_STEP) // YEARLY_EVERY)
@@ -107,11 +112,26 @@ class Model:
         from infinitune.streaming import scoring as S
         was = self.model.training
         self.model.eval()
-        with self.torch.inference_mode(), self.autocast():
-            res = S.score_rows(self.model, self.tok, rows, self.spec, self.torch.device(self.device), batch_size=batch_size)
+        while True:
+            try:
+                with self.torch.inference_mode(), self.autocast():
+                    res = S.score_rows(self.model, self.tok, rows, self.spec, self.torch.device(self.device), batch_size=batch_size)
+                break
+            except RuntimeError as exc:                                    # the GPU shares the machine's memory with every other program
+                if not _out_of_memory(exc) or batch_size <= 4:
+                    raise
+                batch_size //= 2
+                _say(f"out of memory while scoring; retrying with batches of {batch_size}")
+                self.release()
+                wait_for_memory(1.5)
+        self.release()
         if was:
             self.model.train()
         return res.logp.astype(np.float32)
+
+    def release(self) -> None:
+        if self.device == "xpu":
+            self.torch.xpu.empty_cache()
 
     def adapter(self) -> Dict[str, Any]:
         from peft import get_peft_model_state_dict
