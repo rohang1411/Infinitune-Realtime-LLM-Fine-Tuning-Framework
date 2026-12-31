@@ -34,7 +34,7 @@ The 0.5B-and-smaller benchmarks, the gate and the speed studies ran on one free 
 | Statistical promotion gate for model updates (paired-bootstrap non-inferiority, 3-point margin) | on real LoRA fine-tunes: **0 of 15** heavily damaged updates promoted (25% or 50% of labels flipped, or under-trained), **4 of 5** clean ones promoted, 1 of 5 with 10% flipped labels | One model and dataset; margin chosen on an earlier run and confirmed with new training data on the same 500 test reviews; the product default margin is 0 |
 | Training loop keeps pace with the Hugging Face Trainer (LoRA, fp16) | T4, same rows and adapter, autocast on: tokens/s +4% on GPT-2 medium and +6% on Qwen2.5-0.5B, peak GPU memory +3% and -1% | Say "on par", not "faster": 60 steps, 2 rounds, one run of each model size |
 | Every result is traceable and nothing is invented | each run stores status, provenance, config and environment; a lint in the test suite blocks the patterns that faked results in v1 | |
-| Tested codebase | 695 tests passed on 2026-12-10 (52 skipped, 4 failing only because the model hub was blocked in that container, §8.1); CI on Linux, macOS and Windows | A passing suite shows the code does what the tests check |
+| Tested codebase | 1,395 tests passed and 19 skipped on Linux in CI on 2026-12-24 (1,328 passed on Windows, 1,327 on macOS; the rest skipped) | A passing suite shows the code does what the tests check |
 | Found an evaluation bug that moved a headline number | right-truncation dropped the task cue: the same adapter scores 0.8265 that way and 0.9055 with left truncation (4,000 rows, §1.4) | |
 
 ### Added by the first run-all run (MEASURED, Colab L4, 2026-12-24, code `26b1557`)
@@ -517,7 +517,7 @@ Read this narrowly: one run per cell, one small model (distilgpt2, 50k vocabular
 
 | Evidence | Result |
 |---|---|
-| Full test suite (`pytest tests`) | 695 passed, 52 skipped, 4 failed only because the Hugging Face Hub is blocked in the build container (2026-12-10, §8.1) |
+| Full test suite (`pytest tests`) | CI on `main`, 2026-12-24, Python 3.11 to 3.13: Linux 1,395 passed, 19 skipped; Windows 1,328 passed, 86 skipped; macOS 1,327 passed, 87 skipped. Earlier totals in §8.1 are history |
 | Fabrication lint (`tools/lint_fabrication.py`) | Clean after two reviewed allowlist entries (best-effort span locator; best-effort unwrap of a PEFT model) |
 | Golden chat templates on real tokenizers | 5 families pass; 2 real bugs fixed |
 | Catalog vs Hub `config.json` | 9 of 10 verified 2026-12-02; Llama-3.1-8B UNVERIFIED (gated) |
